@@ -51,6 +51,10 @@
   .\deploy-server.ps1 update
 
 .EXAMPLE
+  .\deploy-server.ps1 update -Service core-service
+  # Chi cap nhat ma nguon + build lai core-service, giu nguyen frontend/DB/tunnel.
+
+.EXAMPLE
   .\deploy-server.ps1 status
 #>
 [CmdletBinding()]
@@ -61,6 +65,9 @@ param(
   [string]$Domain = '',
   [string]$Email = '',
   [int]$Port = 80,
+
+  # (update) Compose service can build lai, vd 'core-service'. Bo trong = toan bo.
+  [string[]]$Service = @(),
 
   [string]$WslDistro = 'ACT-HKT-Ubuntu',
   [string]$WslRoot = "$env:SystemDrive\WSL",
@@ -558,7 +565,14 @@ function Invoke-FullDeploy([bool]$IsUpdate) {
   if (-not $Domain -and $script:PortExplicit) { $common += @('--port', [string]$Port) }
 
   if ($IsUpdate) {
-    Write-Step "Cap nhat & build lai"
+    $services = @()
+    foreach ($s in $Service) { foreach ($n in ($s -split ',')) { if ($n.Trim()) { $services += $n.Trim() } } }
+    foreach ($n in $services) { $common += @('--service', $n) }
+    if ($services.Count -gt 0) {
+      Write-Step "Cap nhat ma nguon & build lai: $($services -join ', ')"
+    } else {
+      Write-Step "Cap nhat & build lai"
+    }
     Invoke-Deploy (@('update') + $common)
   } else {
     Write-Step "Cai dat & khoi chay (lan dau co the mat vai phut)..."

@@ -36,6 +36,8 @@
 #   --domain <host>   Bật HTTPS tự động qua Caddy (DNS phải trỏ về server)
 #   --email <mail>    Email đăng ký Let's Encrypt (khi dùng --domain)
 #   --port <n>        Cổng HTTP khi KHÔNG dùng domain (mặc định 80)
+#   --service <name>  (update) Chỉ build lại dịch vụ này, vd core-service.
+#                     Lặp lại được cho nhiều dịch vụ; mặc định build toàn bộ.
 #   --dir <path>      Thư mục đặt mã nguồn (mặc định ~/act-hkt, hoặc /opt/act-hkt nếu root)
 #   --branch <name>   Nhánh git (mặc định main)
 #   --repo <url>      Repo git để clone
@@ -65,6 +67,7 @@ TUNNEL_URL=""
 READY_FAILED=0
 ASSUME_YES=0
 COMMAND="up"
+UPDATE_SERVICES=()
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" >/dev/null 2>&1 && pwd || pwd)"
@@ -105,6 +108,7 @@ while [ $# -gt 0 ]; do
     --domain)                  DOMAIN="${2:?Thiếu giá trị cho --domain}"; shift ;;
     --email)                   ACME_EMAIL="${2:?Thiếu giá trị cho --email}"; shift ;;
     --port)                    HTTP_PORT="${2:?Thiếu giá trị cho --port}"; HTTP_PORT_EXPLICIT=1; shift ;;
+    --service)                 UPDATE_SERVICES+=("${2:?Thiếu giá trị cho --service}"); shift ;;
     --dir)                     APP_DIR="${2:?Thiếu giá trị cho --dir}"; shift ;;
     --branch)                  BRANCH="${2:?Thiếu giá trị cho --branch}"; shift ;;
     --repo)                    REPO_URL="${2:?Thiếu giá trị cho --repo}"; shift ;;
@@ -748,8 +752,15 @@ cmd_update() {
   gen_caddyfile
   build_compose_args
 
-  info "Build lại & khởi chạy..."
-  dc up -d --build --remove-orphans
+  if [ ${#UPDATE_SERVICES[@]} -gt 0 ]; then
+    # Chỉ build/khởi động lại các dịch vụ được chỉ định; --no-deps giữ nguyên
+    # postgres/redis/frontend/cloudflared (URL tunnel không đổi).
+    info "Build lại & khởi chạy: ${UPDATE_SERVICES[*]}..."
+    dc up -d --build --no-deps "${UPDATE_SERVICES[@]}"
+  else
+    info "Build lại & khởi chạy..."
+    dc up -d --build --remove-orphans
+  fi
   wait_ready
   if [ "$ENABLE_TUNNEL" = "1" ]; then wait_tunnel_url || true; fi
   print_summary
