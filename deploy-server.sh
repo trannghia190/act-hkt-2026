@@ -152,7 +152,9 @@ detect_os() {
 install_pkg() {
   # install_pkg <tên gói...>  (tự dùng sudo bên trong)
   case "$PM" in
-    apt) $SUDO apt-get update -y >/dev/null; $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" ;;
+    # DPkg::Lock::Timeout: cho unattended-upgrades nhả lock thay vì fail ngay.
+    apt) $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y >/dev/null \
+           && $SUDO DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y "$@" ;;
     dnf) $SUDO dnf install -y "$@" ;;
     yum) $SUDO yum install -y "$@" ;;
     apk) $SUDO apk add --no-cache "$@" ;;
