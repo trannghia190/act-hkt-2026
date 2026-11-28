@@ -43,6 +43,7 @@ import {
   MessageCircle,
   Tag,
   Globe,
+  ScanFace,
 } from 'lucide-react';
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -79,6 +80,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   MessageCircle,
   Tag,
   Globe,
+  ScanFace,
 };
 
 interface SidebarProps {

@@ -77,6 +77,7 @@ export const CheckInPage: React.FC = () => {
   const [yesterdayMissingCheckout, setYesterdayMissingCheckout] = useState(false);
   const [yesterdayDate, setYesterdayDate] = useState('');
   const [faceEnrolled, setFaceEnrolled] = useState<boolean>(true);
+  const [facePending, setFacePending] = useState<boolean>(false);
   /** Trạng thái thiết bị hiện tại trên máy: đã duyệt / chờ duyệt / bị thu hồi (mockup T1). */
   const [deviceState, setDeviceState] = useState<'approved' | 'pending' | 'revoked' | 'unknown'>('unknown');
 
@@ -178,6 +179,9 @@ export const CheckInPage: React.FC = () => {
         if (d) {
           if (d.faceEnrolled !== undefined) {
             setFaceEnrolled(d.faceEnrolled);
+          }
+          if (d.facePending !== undefined) {
+            setFacePending(d.facePending);
           }
           if (d.today) {
             setAlreadyCheckedOut(!!d.today.hasCheckedOut);
@@ -669,10 +673,16 @@ export const CheckInPage: React.FC = () => {
         <div className="text-center">
           <button
             onClick={() => navigate('/auth/enroll-face')}
-            className="inline-flex items-center gap-1.5 text-xs text-status-danger bg-status-danger-soft hover:bg-status-danger-soft font-bold px-3.5 py-1.5 rounded-full border border-status-danger-line shadow-2xs cursor-pointer"
+            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-1.5 rounded-full border shadow-2xs cursor-pointer ${
+              facePending
+                ? 'text-status-warn bg-status-warn-soft hover:bg-status-warn-soft border-status-warn-line'
+                : 'text-status-danger bg-status-danger-soft hover:bg-status-danger-soft border-status-danger-line'
+            }`}
           >
             <ScanFace className="w-3.5 h-3.5" />
-            Chưa đăng ký khuôn mặt — đăng ký ngay để chấm công
+            {facePending
+              ? 'Hồ sơ khuôn mặt đang chờ HR duyệt — chưa thể chấm công'
+              : 'Chưa đăng ký khuôn mặt — đăng ký ngay để chấm công'}
           </button>
         </div>
       )}

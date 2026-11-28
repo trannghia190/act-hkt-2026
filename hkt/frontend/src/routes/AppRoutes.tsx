@@ -27,6 +27,7 @@ import { PolicyDocPage } from '../modules/attendance/rules/PolicyDocPage';
 import { MyDevicesPage } from '../modules/attendance/devices/MyDevicesPage';
 import { AddDevicePage } from '../modules/attendance/devices/AddDevicePage';
 import { AdminDevicesPage } from '../modules/attendance/devices/AdminDevicesPage';
+import { AdminFaceEnrollmentPage } from '../modules/attendance/devices/AdminFaceEnrollmentPage';
 import { PasskeySettingsPage } from '../modules/account/PasskeySettingsPage';
 import { ProfilePage } from '../modules/account/ProfilePage';
 import { LeaveTypesPage } from '../modules/attendance/leaves/LeaveTypesPage';
@@ -191,6 +192,7 @@ export const AppRoutes: React.FC = () => {
       <Route path="/attendance/disputes/:id" element={<ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}><DisputeDetailPage /></ProtectedRoute>} />
       <Route path="/attendance/leave-table" element={<ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}><LeaveTablePage /></ProtectedRoute>} />
       <Route path="/admin/devices" element={<ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}><AdminDevicesPage /></ProtectedRoute>} />
+      <Route path="/admin/face-enrollments" element={<ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}><AdminFaceEnrollmentPage /></ProtectedRoute>} />
       <Route path="/admin/leave-types" element={<ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}><LeaveTypesPage /></ProtectedRoute>} />
       <Route path="/account/notifications" element={<NotificationPrefsPage />} />
       {/* Giữ tương thích link cũ */}

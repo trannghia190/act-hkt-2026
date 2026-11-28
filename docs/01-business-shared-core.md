@@ -689,6 +689,7 @@ Sau khi lưu, hệ thống:
 | Cách đăng nhập | **Email công ty + mật khẩu** — không có Google/Keycloak, không có OAuth |
 | Xác định vai trò | **Tự động** từ tài khoản (`User.role` + `UserScope`) — **không có bước/màn hình chọn vai trò** ở bất kỳ luồng đăng nhập nào |
 | Lần đăng nhập đầu | Bắt buộc đổi mật khẩu → sau đó bắt buộc đăng ký khuôn mặt → vào thẳng **"Cần làm"** |
+| Duyệt khuôn mặt | Đăng ký **tạo yêu cầu chờ HR duyệt**, chưa có hiệu lực chấm công. HR/ADMIN khác người đăng ký duyệt/từ chối (kèm lý do); ảnh thô bị xoá ngay sau quyết định, chỉ giữ vector trong `face_profiles` |
 | Chính sách mật khẩu | Tối thiểu **8 ký tự**, có 1 chữ hoa · 1 chữ thường · 1 chữ số · 1 ký tự đặc biệt; **không trùng mật khẩu cũ** |
 | Giới hạn thử | Tối đa **5 lần thử trong 10 phút / IP** → khoá tạm 10 phút; sai **10 lần** → khoá vĩnh viễn, HR mở khóa |
 | HR reset mật khẩu | Sinh mật khẩu tạm mới + `must_change_password = true` + gửi email; **thu hồi toàn bộ phiên đang có** |

@@ -26,6 +26,8 @@ public class ProfileResponse {
     private String hireDate;
     private String status;
     private Boolean faceEnrolled;
+    /** Có yêu cầu đăng ký khuôn mặt đang chờ HR duyệt (khác với faceEnrolled = đã active). */
+    private Boolean facePending;
     private Boolean mustChangePassword;
     private Boolean hasPasskey;
 }

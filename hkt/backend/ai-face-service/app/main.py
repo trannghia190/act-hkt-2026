@@ -1,5 +1,6 @@
 import os
 import sys
+import hmac
 import json
 import base64
 import logging
@@ -60,6 +61,16 @@ DATABASE_URL = os.environ.get(
     "DATABASE_URL",
     "postgresql://postgres:postgres123@localhost:5432/pulse_db",
 )
+# Token nội bộ cho endpoint kích hoạt khuôn mặt sau khi HR duyệt. Endpoint
+# /internal/* bị nginx chặn từ ngoài; giá trị mặc định dùng cho dev local.
+INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "act-pulse-internal-dev")
+
+
+def require_internal_token(token: Optional[str]) -> None:
+    """Các endpoint quản trị sinh trắc học chỉ Core Service được gọi."""
+    if not token or not hmac.compare_digest(token, INTERNAL_API_TOKEN):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Chỉ Core Service được phép truy cập.")
 SIMILARITY_THRESHOLD = float(os.environ.get("FACE_SIMILARITY_THRESHOLD", "0.85"))
 SFACE_SIMILARITY_THRESHOLD = float(os.environ.get("SFACE_SIMILARITY_THRESHOLD", "0.85"))
 # Official SFace cosine similarity decision threshold (cv::FaceRecognizerSF::FR_COSINE default is 0.363)
@@ -150,6 +161,18 @@ def _vector_literal(vec: List[float]) -> str:
     return "[" + ",".join(f"{v:.6f}" for v in vec) + "]"
 
 
+def _parse_timestamp(value: Any) -> Optional[datetime]:
+    """Core Service gửi ISO-8601 dạng chuỗi — asyncpg yêu cầu datetime thật."""
+    if value is None or isinstance(value, datetime):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 async def init_db() -> None:
     """Kết nối PostgreSQL/pgvector và nạp danh sách khuôn mặt đã đăng ký."""
     global _db_pool
@@ -235,11 +258,11 @@ async def init_db() -> None:
         seed_default_employees()
 
 
-async def persist_employee_to_db(employee_code: str, vec: List[float]) -> None:
-    """Lưu/cập nhật vector vào bảng face_profiles nếu có Postgres."""
+async def persist_employee_to_db(employee_code: str, vec: List[float],
+                                 consent_at: Optional[str] = None) -> bool:
+    """Lưu/cập nhật vector đã được HR duyệt vào face_profiles. Trả về True nếu ghi được."""
     if _db_pool is None:
-        save_db()
-        return
+        return False
     try:
         vec_512 = vec.copy()
         if len(vec_512) < 512:
@@ -247,28 +270,60 @@ async def persist_employee_to_db(employee_code: str, vec: List[float]) -> None:
         async with _db_pool.acquire() as conn:
             result = await conn.execute(
                 """
-                INSERT INTO face_profiles (user_id, embedding, status, enrolled_at)
-                SELECT id, $2::vector, 'active', NOW() FROM users WHERE LOWER(employee_code) = LOWER($1)
+                INSERT INTO face_profiles (user_id, embedding, status, enrolled_at, consent_at)
+                SELECT id, $2::vector, 'active', NOW(), $3::timestamptz
+                FROM users WHERE LOWER(employee_code) = LOWER($1)
                 ON CONFLICT (user_id) DO UPDATE
                   SET embedding = EXCLUDED.embedding,
                       status = 'active',
                       enrolled_at = NOW(),
+                      consent_at = COALESCE(EXCLUDED.consent_at, face_profiles.consent_at),
                       updated_at = NOW()
                 """,
                 employee_code,
                 _vector_literal(vec_512),
+                _parse_timestamp(consent_at),
             )
             if result.endswith("0"):
-                logger.warning("Không tìm thấy nhân viên %s trong bảng users khi lưu vector", employee_code)
-            else:
-                # Đồng bộ cờ hiển thị trên hồ sơ/ danh sách nhân sự.
-                await conn.execute(
-                    "UPDATE users SET face_enrolled = TRUE WHERE LOWER(employee_code) = LOWER($1)",
-                    employee_code,
-                )
+                logger.warning("Không tìm thấy nhân viên %s trong bảng users khi kích hoạt vector",
+                               employee_code)
+                return False
+            # Đồng bộ cờ hiển thị trên hồ sơ/ danh sách nhân sự.
+            await conn.execute(
+                "UPDATE users SET face_enrolled = TRUE WHERE LOWER(employee_code) = LOWER($1)",
+                employee_code,
+            )
+        return True
     except Exception as e:
         logger.error("Lỗi khi lưu vector vào PostgreSQL: %s", e)
-    save_db()
+        return False
+
+
+def _store_identity_local(employee_code: str, full_name: str, department: str,
+                          vec_list: List[float]) -> None:
+    """Ghi danh tính đã duyệt vào SQLite + bộ nhớ tìm kiếm (Postgres do Core/AI ghi riêng)."""
+    emb_bytes = np.asarray(vec_list, dtype=np.float32).tobytes()
+    with sqlite3.connect(SQLITE_DB_FILE) as conn:
+        conn.execute(
+            """
+            INSERT INTO face_identities (tenant_id, user_id, full_name, department, embedding)
+            VALUES ('default', ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, user_id) DO UPDATE SET
+                full_name = excluded.full_name,
+                department = excluded.department,
+                embedding = excluded.embedding,
+                created_at = CURRENT_TIMESTAMP
+            """,
+            (employee_code, full_name, department, emb_bytes),
+        )
+        conn.commit()
+    employee_db[employee_code] = {
+        "employee_code": employee_code,
+        "full_name": full_name,
+        "department": department,
+        "vector": vec_list,
+        "enrolled_at": datetime.now().isoformat(),
+    }
 
 
 def seed_default_employees():
@@ -365,6 +420,15 @@ class EnrollJsonRequest(BaseModel):
     frontal_image: str = Field(..., description="Frontal face image data URL or Base64")
     left_image: Optional[str] = Field(None, description="Left angle face image")
     right_image: Optional[str] = Field(None, description="Right angle face image")
+
+
+class ActivateIdentityRequest(BaseModel):
+    """Kích hoạt hồ sơ khuôn mặt đã được HR duyệt (chỉ Core gọi, có internal token)."""
+    employee_code: str = Field(..., description="Employee ID code e.g. 136ACT")
+    full_name: Optional[str] = Field(None, description="Employee full name")
+    department: Optional[str] = Field(None, description="Department name")
+    embedding: List[float] = Field(..., description="Vector 128D đã trích xuất lúc đăng ký")
+    consent_at: Optional[str] = Field(None, description="Thời điểm nhân viên đồng ý (ISO-8601)")
 
 
 
@@ -662,9 +726,10 @@ def health_check():
     }
 
 
-@app.get("/api/v1/face/employees", summary="List Enrolled Employees", tags=["Biometrics"])
-def list_enrolled_employees():
-    """Lists all employee face identities registered in SQLite and memory."""
+@app.get("/internal/face/identities", summary="List Enrolled Employees (internal)", tags=["Internal"])
+def list_enrolled_employees(x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token")):
+    """Danh sách hồ sơ sinh trắc học — chỉ Core Service gọi, phục vụ màn quản lý của HR."""
+    require_internal_token(x_internal_token)
     results = {}
     with sqlite3.connect(SQLITE_DB_FILE) as conn:
         cursor = conn.execute(
@@ -692,41 +757,11 @@ def list_enrolled_employees():
     return list(results.values())
 
 
-@app.get("/api/v1/face/employees/{employee_code}", summary="Get Enrolled Employee Face Detail", tags=["Biometrics"])
-def get_enrolled_employee(employee_code: str):
-    """Retrieves biometric profile information for a specific employee."""
-    code = employee_code.strip()
-    with sqlite3.connect(SQLITE_DB_FILE) as conn:
-        cursor = conn.execute(
-            "SELECT user_id, full_name, department, created_at FROM face_identities WHERE tenant_id = 'default' AND LOWER(user_id) = LOWER(?)",
-            (code,),
-        )
-        row = cursor.fetchone()
-        if row:
-            return {
-                "employee_code": row[0],
-                "full_name": row[1],
-                "department": row[2] or "Khối Kỹ Thuật",
-                "has_face_vector": True,
-                "enrolled_at": row[3],
-            }
-
-    for k, info in employee_db.items():
-        if k.lower() == code.lower():
-            return {
-                "employee_code": info["employee_code"],
-                "full_name": info["full_name"],
-                "department": info["department"],
-                "has_face_vector": "vector" in info,
-                "enrolled_at": info.get("enrolled_at"),
-            }
-
-    raise HTTPException(status_code=404, detail=f"Không tìm thấy hồ sơ khuôn mặt cho nhân viên {code}")
-
-
-@app.delete("/api/v1/face/employees/{employee_code}", summary="Delete Enrolled Face Profile", tags=["Biometrics"])
-async def delete_enrolled_employee(employee_code: str):
-    """Deletes face identity from SQLite, in-memory cache, and PostgreSQL."""
+@app.delete("/internal/face/identities/{employee_code}", summary="Delete Enrolled Face Profile (internal)", tags=["Internal"])
+async def delete_enrolled_employee(employee_code: str,
+                                   x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token")):
+    """Xoá hồ sơ khuôn mặt khỏi SQLite, cache trong RAM và PostgreSQL — chỉ Core Service gọi."""
+    require_internal_token(x_internal_token)
     code = employee_code.strip()
     deleted = False
 
@@ -1034,43 +1069,19 @@ async def enroll_face_json(payload: EnrollJsonRequest, authorization: Optional[s
         avg_feature = avg_feature / norm
 
     full_name = payload.full_name or f"Nhân Viên {payload.employee_code}"
-    department = payload.department or "Khối Kỹ Thuật"
-    emb_bytes = avg_feature.astype(np.float32).tobytes()
-
-    # Save to SQLite
-    with sqlite3.connect(SQLITE_DB_FILE) as conn:
-        conn.execute(
-            """
-            INSERT INTO face_identities (tenant_id, user_id, full_name, department, embedding)
-            VALUES ('default', ?, ?, ?, ?)
-            ON CONFLICT(tenant_id, user_id) DO UPDATE SET
-                full_name = excluded.full_name,
-                department = excluded.department,
-                embedding = excluded.embedding,
-                created_at = CURRENT_TIMESTAMP
-            """,
-            (payload.employee_code, full_name, department, emb_bytes),
-        )
-        conn.commit()
-
-    # Save to memory and JSON/PostgreSQL
     vec_list = avg_feature.tolist()
-    employee_db[payload.employee_code] = {
-        "employee_code": payload.employee_code,
-        "full_name": full_name,
-        "department": department,
-        "vector": vec_list,
-        "enrolled_at": datetime.now().isoformat(),
-    }
-    await persist_employee_to_db(payload.employee_code, vec_list)
-
     dim = len(avg_feature)
-    logger.info("Successfully enrolled biometric profile for %s (%s) [%dD]", full_name, payload.employee_code, dim)
+
+    # KHÔNG ghi hồ sơ ở đây: đăng ký chỉ trích xuất vector để Core lưu vào
+    # face_enrollment_requests (pending). Hồ sơ chỉ được kích hoạt khi HR duyệt
+    # qua POST /internal/face/identity/activate.
+    logger.info("Extracted biometric vector for %s (%s) [%dD] — awaiting HR approval",
+                full_name, payload.employee_code, dim)
     return EnrollResponse(
-        status="SUCCESS",
+        status="EXTRACTED",
         employee_code=payload.employee_code,
         full_name=full_name,
-        message=f"Đăng ký thành công mẫu khuôn mặt {dim}D cho nhân viên {full_name} ({payload.employee_code})",
+        message=f"Đã trích xuất vector khuôn mặt {dim}D cho {full_name} ({payload.employee_code}). Hồ sơ chờ HR duyệt.",
         vector_dimensions=dim,
         embedding=vec_list,
     )
@@ -1105,6 +1116,51 @@ async def enroll_face_multipart(
     )
     return await enroll_face_json(payload)
 
+
+# ====================================================
+# INTERNAL — chỉ Core Service gọi sau khi HR duyệt khuôn mặt
+# ====================================================
+@app.post("/internal/face/identity/activate",
+          summary="Kích hoạt hồ sơ khuôn mặt đã được HR duyệt",
+          tags=["Internal"])
+async def activate_identity(payload: ActivateIdentityRequest,
+                            x_internal_token: Optional[str] = Header(None)):
+    """Ghi danh tính thành hồ sơ active. Idempotent — gọi lại sau retry vẫn an toàn."""
+    if not x_internal_token or not hmac.compare_digest(x_internal_token, INTERNAL_API_TOKEN):
+        raise HTTPException(status_code=403, detail="Internal token không hợp lệ.")
+
+    vec = [float(v) for v in payload.embedding]
+    if len(vec) < 32:
+        raise HTTPException(status_code=400, detail="Vector khuôn mặt không hợp lệ.")
+
+    arr = np.asarray(vec, dtype=np.float32)
+    norm = float(np.linalg.norm(arr))
+    if norm > 0:
+        arr = arr / norm
+    vec_list = arr.tolist()
+
+    full_name = payload.full_name or f"Nhân Viên {payload.employee_code}"
+    department = payload.department or "Khối Kỹ Thuật"
+
+    stored = await persist_employee_to_db(payload.employee_code, vec_list, payload.consent_at)
+    if not stored:
+        raise HTTPException(
+            status_code=503,
+            detail="Không ghi được hồ sơ khuôn mặt vào PostgreSQL — kiểm tra kết nối CSDL của AI Face Service.",
+        )
+
+    _store_identity_local(payload.employee_code, full_name, department, vec_list)
+    save_db()
+
+    logger.info("Activated HR-approved biometric profile for %s (%s) [%dD]",
+                full_name, payload.employee_code, len(vec_list))
+    return {
+        "status": "ACTIVE",
+        "employee_code": payload.employee_code,
+        "full_name": full_name,
+        "vector_dimensions": len(vec_list),
+        "message": "Đã kích hoạt hồ sơ khuôn mặt để chấm công.",
+    }
 
 
 if __name__ == "__main__":

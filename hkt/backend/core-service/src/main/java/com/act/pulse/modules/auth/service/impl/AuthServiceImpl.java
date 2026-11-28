@@ -14,6 +14,7 @@ import com.act.pulse.modules.auth.entity.LoginAttempt;
 import com.act.pulse.modules.auth.entity.RefreshToken;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.entity.FaceProfile;
+import com.act.pulse.modules.auth.repository.FaceEnrollmentRequestRepository;
 import com.act.pulse.modules.auth.repository.FaceProfileRepository;
 import com.act.pulse.modules.auth.repository.LoginAttemptRepository;
 import com.act.pulse.modules.auth.repository.RefreshTokenRepository;
@@ -67,6 +68,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final LoginAttemptService loginAttemptService;
     private final FaceProfileRepository faceProfileRepository;
+    private final FaceEnrollmentRequestRepository faceEnrollmentRequestRepository;
     private final TeamRepository teamRepository;
     private final PasskeyCredentialRepository passkeyCredentialRepository;
     private final com.act.pulse.modules.notification.service.NotificationDispatcher notificationDispatcher;
@@ -166,9 +168,9 @@ public class AuthServiceImpl implements AuthService {
                 .role(user.getRole())
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .build();
     }
 
@@ -219,9 +221,9 @@ public class AuthServiceImpl implements AuthService {
                 .role(user.getRole())
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .build();
     }
 
@@ -297,56 +299,6 @@ public class AuthServiceImpl implements AuthService {
         if (!(hasUpper && hasLower && hasDigit && hasSpecial)) {
             throw new RuntimeException("Mật khẩu phải có ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt");
         }
-    }
-
-    @Override
-    @Transactional
-    public boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore) {
-        return enrollFace(employeeCode, faceDataUrl, confidenceScore, null);
-    }
-
-    @Override
-    @Transactional
-    public boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore, float[] embedding) {
-        User user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(employeeCode)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy nhân viên: " + employeeCode));
-
-        user.setFaceEnrolled(true);
-        user.setStatus("ACTIVE");
-        if (user.getActivatedAt() == null) {
-            user.setActivatedAt(LocalDateTime.now());
-        }
-        userRepository.save(user);
-
-        // Vector do AI Face Service ghi vào face_profiles trước khi gọi endpoint này.
-        // Core chỉ bật hồ sơ (status/enrolled_at) — KHÔNG ghi embedding.
-        FaceProfile fp = faceProfileRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Chưa có hồ sơ khuôn mặt từ dịch vụ AI. Vui lòng chụp lại và đăng ký lại."));
-        fp.setStatus("active");
-        fp.setEnrolledAt(LocalDateTime.now());
-        faceProfileRepository.save(fp);
-
-        log.info("Enrolled face profile for employee: {}", employeeCode);
-        return true;
-    }
-
-    @Override
-    @Transactional
-    public boolean resetFace(String employeeCode) {
-        User user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(employeeCode)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy nhân viên: " + employeeCode));
-
-        user.setFaceEnrolled(false);
-        userRepository.save(user);
-
-        faceProfileRepository.findByUserId(user.getId()).ifPresent(fp -> {
-            fp.setStatus("reset");
-            faceProfileRepository.save(fp);
-        });
-
-        log.info("Reset face profile for employee: {}", employeeCode);
-        return true;
     }
 
     @Override
@@ -620,9 +572,10 @@ public class AuthServiceImpl implements AuthService {
                 .managerName(manager != null ? manager.getFullName() : null)
                 .hireDate(hireDate != null ? hireDate.toString() : null)
                 .status(user.getStatus())
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // face_profiles là nguồn sự thật: chỉ hồ sơ đã được HR duyệt mới có
+                // status='active'; yêu cầu đang chờ được tách riêng ở facePending.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .mustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()))
                 .hasPasskey(passkeyCredentialRepository
                         .countByUserIdAndRevokedAtIsNull(user.getId()) > 0)

@@ -272,14 +272,22 @@ export const MyDevicesPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[13.5px] font-bold text-ink">Hồ sơ khuôn mặt</span>
               <Badge variant={user?.faceEnrolled ? 'ok' : 'warn'}>
-                {user?.faceEnrolled ? 'đã đăng ký' : 'chưa đăng ký'}
+                {user?.faceEnrolled
+                  ? 'đã đăng ký'
+                  : user?.facePending
+                    ? 'chờ HR duyệt'
+                    : 'chưa đăng ký'}
               </Badge>
             </div>
             <div className="text-[11.5px] text-ink-muted">
               {user?.employeeCode || '—'} · {user?.fullName || '—'}
             </div>
             {!user?.faceEnrolled && (
-              <div className="text-[11px] text-ink-secondary">Chưa có mẫu khuôn mặt — đăng ký để xác thực khi chấm công.</div>
+              <div className="text-[11px] text-ink-secondary">
+                {user?.facePending
+                  ? 'Hồ sơ đang chờ HR duyệt — sau khi duyệt mới dùng được để chấm công.'
+                  : 'Chưa có mẫu khuôn mặt — đăng ký để xác thực khi chấm công.'}
+              </div>
             )}
           </div>
           <Link

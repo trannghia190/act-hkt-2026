@@ -28,13 +28,6 @@ public interface AuthService {
     /** Nhân viên tự cập nhật tên hiển thị / số điện thoại / avatar. */
     ProfileResponse updateMyProfile(UpdateProfileRequest request);
 
-    boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore);
-
-    boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore, float[] embedding);
-
-    /** Reset / delete enrolled face profile for user. */
-    boolean resetFace(String employeeCode);
-
     /** Thu hồi toàn bộ phiên của tài khoản (đổi mật khẩu / đăng xuất). */
     void revokeAllSessions(UUID userId, String reason);
 

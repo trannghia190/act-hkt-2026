@@ -97,7 +97,27 @@ export function useNavBadges() {
       } catch (e) {}
     }
 
+    // Badge menu HR "Duyệt khuôn mặt" — endpoint đếm nhẹ, chỉ gọi khi có quyền HR/ADMIN.
+    const isHr = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+    async function fetchFaceBadge() {
+      if (!isHr) return;
+      try {
+        const headers: Record<string, string> = {};
+        if (user?.accessToken) headers['Authorization'] = `Bearer ${user.accessToken}`;
+        const res = await fetch('/api/v1/admin/face-enrollments/pending-count', { headers });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && typeof json.data?.count === 'number' && isMounted) {
+            setBadges((prev) => ({ ...prev, face: json.data.count }));
+          }
+        }
+      } catch {
+        // Giữ số cũ — badge không phải dữ liệu nghiệp vụ.
+      }
+    }
+
     fetchBadges();
+    fetchFaceBadge();
 
     // Listen to real-time custom events from /todo and notification actions
     const handleTodoUpdated = (e: any) => {
@@ -105,11 +125,17 @@ export function useNavBadges() {
         setBadges((prev) => ({ ...prev, todo: Number(e.detail.count) }));
       }
     };
+    // Màn duyệt phát sự kiện này sau mỗi lần duyệt/từ chối để badge giảm ngay.
+    const handleFaceUpdated = () => fetchFaceBadge();
+    const timer = window.setInterval(fetchFaceBadge, 60_000);
 
     window.addEventListener('act_todo_updated', handleTodoUpdated);
+    window.addEventListener('act_face_enrollments_updated', handleFaceUpdated);
     return () => {
       isMounted = false;
+      window.clearInterval(timer);
       window.removeEventListener('act_todo_updated', handleTodoUpdated);
+      window.removeEventListener('act_face_enrollments_updated', handleFaceUpdated);
     };
   }, [user]);
 
