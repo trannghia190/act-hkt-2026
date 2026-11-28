@@ -962,7 +962,8 @@ public class BusinessGapController {
     }
 
     /** Trừ quỹ phép giống luồng duyệt đơn nghỉ (1 ngày, nửa ngày = 0.5; bỏ qua cuối tuần/ngày lễ). */
-    private void deductLeaveForDispute(UUID userId, java.time.LocalDate day, String leaveType, String halfDay) {
+    private void deductLeaveForDispute(UUID userId, java.time.LocalDate day, String leaveType,
+                                       String halfDay, UUID requestId) {
         boolean workday = day.getDayOfWeek().getValue() < 6
                 && holidayRepository.findAll().stream().noneMatch(h -> h.covers(day));
         if (!workday) return;
@@ -970,7 +971,8 @@ public class BusinessGapController {
                 .map(LeaveLedgerEntry::getAmount).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
         java.math.BigDecimal amount = java.math.BigDecimal.valueOf(halfDay == null ? -1 : -0.5);
         leaveLedgerRepository.save(LeaveLedgerEntry.builder()
-                .userId(userId).leaveType(leaveType).action("USED").amount(amount)
+                .userId(userId).requestId(requestId).leaveType(leaveType).action("USED").amount(amount)
+                .effectiveDate(day)
                 .balanceAfter(prev.add(amount))
                 .reason("Duyệt khiếu nại ngày " + day + " thành nghỉ " + leaveType)
                 .performedBy(CurrentUser.userId()).performedBySystem(false).build());
@@ -1443,12 +1445,10 @@ public class BusinessGapController {
                     throw new RuntimeException("Loại nghỉ " + leaveCfg.getName() + " (" + leaveType
                             + ") bắt buộc có giấy tờ đính kèm — khiếu nại này chưa có giấy tờ nên chưa duyệt được");
                 }
-                if ("LEAVE".equals(kind)) {
-                    deductLeaveForDispute(d.getUserId(), d.getWorkDate(), leaveType, halfDay);
-                }
                 RequestEntity created = createApprovedRequest(d.getUserId(), d.getWorkDate(), kind, leaveType, reason, halfDay);
                 // Giấy tờ nhân viên gửi kèm khiếu nại được chuyển sang đơn đã duyệt để HR xem/tải lại.
                 if ("LEAVE".equals(kind)) {
+                    deductLeaveForDispute(d.getUserId(), d.getWorkDate(), leaveType, halfDay, created.getId());
                     copyDisputeAttachmentsToRequest(d.getId(), created.getId());
                 }
                 // Bỏ ô công đánh tay cũ để ngày này hiển thị theo đơn đã duyệt, không bị ô cũ đè.

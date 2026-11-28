@@ -116,7 +116,7 @@ const BASE_CATALOG: CatalogItem[] = [
 
   // Quy định (kết quả tìm kiếm mẫu)
   { title: 'Quy định Đi muộn, về sớm', subtitle: 'Chính sách · Quota 2 lần/tháng, tối đa 60 phút', kind: 'rule', url: '/attendance/policy-doc', keywords: 'dieu di muon muon som 60 phut 2 lan', roles: ALL_ROLES },
-  { title: 'Quy định Phép tồn & chuyển phép năm', subtitle: 'Chính sách · Hạn bảo lưu phép tồn đến 31/03', kind: 'rule', url: '/attendance/policy-doc', keywords: 'phep phep ton nghi phep phep nam 31 03', roles: ALL_ROLES },
+  { title: 'Quy định Phép tồn & chuyển phép năm', subtitle: 'Chính sách · Mốc bảo lưu và hết hạn phép tồn', kind: 'rule', url: '/attendance/policy-doc', keywords: 'phep phep ton nghi phep phep nam bao luu het han', roles: ALL_ROLES },
   { title: 'Quy định Làm việc từ xa (WFH)', subtitle: 'Chính sách · Tối đa 2 ngày/tuần, báo cáo cuối ngày', kind: 'rule', url: '/attendance/policy-doc', keywords: 'wfh lam viec tu xa online bao cao', roles: ALL_ROLES },
   { title: 'Quy định Bổ sung chấm công quên quét', subtitle: 'Chính sách · Bổ sung trong 3 ngày, tối đa 5 lần/tháng', kind: 'rule', url: '/attendance/policy-doc', keywords: 'bo sung quen cham cong quen quet adjust', roles: ALL_ROLES },
 

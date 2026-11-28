@@ -1,5 +1,6 @@
 package com.act.pulse.modules.notification.service;
 
+import com.act.pulse.modules.attendance.service.LeaveBalanceService;
 import com.act.pulse.modules.auth.controller.TodoController;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
@@ -32,6 +33,7 @@ public class NotificationDigestJob {
     private final TodoController todoController;
     private final UserRepository userRepository;
     private final NotificationEmailService emailService;
+    private final LeaveBalanceService leaveBalanceService;
 
     @Scheduled(cron = "0 0 8 * * *")
     public void scheduledDigest() {
@@ -87,10 +89,15 @@ public class NotificationDigestJob {
 
         if (tasks.isEmpty()) return false;
 
+        // Số dư thật từ sổ phép — email digest không được hiển thị số 0 (hoặc số mẫu)
+        // khi người dùng còn phép. Dùng chung nguồn với trang Phép năm.
+        Map<String, Object> balance = leaveBalanceService.balanceOf(user.getId());
         Map<String, Object> leave = new LinkedHashMap<>();
-        leave.put("totalRemaining", 0);
-        leave.put("carriedRemaining", 0);
-        leave.put("annualRemaining", 0);
+        leave.put("totalRemaining", balance.getOrDefault("remaining", 0));
+        leave.put("carriedRemaining", balance.getOrDefault("carriedRemaining", 0));
+        leave.put("annualRemaining", balance.getOrDefault("annualRemaining", 0));
+        leave.put("carriedYear", balance.getOrDefault("carriedYear", java.time.LocalDate.now().getYear() - 1));
+        leave.put("annualYear", balance.getOrDefault("annualYear", java.time.LocalDate.now().getYear()));
 
         boolean sent = emailService.sendDeferredDigest(user, tasks, leave) > 0;
         if (sent && !deferred.isEmpty()) {

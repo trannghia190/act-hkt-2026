@@ -18,6 +18,8 @@ interface EnterpriseLeaveLedgerItem {
   approvedBy: string;
   leaveType?: string;
   createdAt?: string;
+  /** Ngày nghỉ thực tế (USED) — hiển thị thay cho ngày ghi sổ khi có. */
+  effectiveDate?: string;
 }
 
 interface LeaveTableRow {
@@ -69,10 +71,10 @@ export const AdminLeaveLedgerPage: React.FC = () => {
         if (Array.isArray(j?.data)) {
           const mapped = j.data.map((e: any) => ({
             id: e.id, employeeCode: code, employeeName: employees.find(x => x.employeeCode === code)?.fullName || code,
-            department: '', date: e.createdAt ? new Date(e.createdAt).toLocaleDateString('vi-VN') : '—',
+            department: '', date: (e.effectiveDate || e.createdAt) ? new Date(e.effectiveDate || e.createdAt).toLocaleDateString('vi-VN') : '—',
             type: e.action, amount: Number(e.amount || 0), balanceAfter: Number(e.balanceAfter || 0),
             reason: e.reason || e.leaveType, approvedBy: e.performedBySystem ? 'Hệ thống' : 'HR',
-            leaveType: e.leaveType, createdAt: e.createdAt,
+            leaveType: e.leaveType, createdAt: e.createdAt, effectiveDate: e.effectiveDate,
           }));
           const runningByType: Record<string, number> = {};
           const byId: Record<string, number> = {};

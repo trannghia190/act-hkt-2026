@@ -21,6 +21,20 @@ import {
   Zap,
 } from 'lucide-react';
 
+/** Ngày lễ có thể kéo dài nhiều ngày: trải holidayDate..endDate thành danh sách ISO. */
+const expandHolidayDates = (items: any[]): string[] => {
+  const out: string[] = [];
+  for (const h of items || []) {
+    const start = h?.holidayDate;
+    if (!start) continue;
+    const end = h?.endDate && h.endDate >= start ? h.endDate : start;
+    const d = new Date(start + 'T00:00:00');
+    const e = new Date(end + 'T00:00:00');
+    for (; d <= e; d.setDate(d.getDate() + 1)) out.push(d.toLocaleDateString('en-CA'));
+  }
+  return out;
+};
+
 export const RequestsPage: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
@@ -60,7 +74,7 @@ export const RequestsPage: React.FC = () => {
     fetch('/api/v1/leave-types', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setLeaveTypes(j.data); }).catch(() => undefined);
     fetch('/api/v1/leaves/my-balance', { headers }).then(r => r.json()).then(j => { if (j?.data) setLeaveBalance(j.data); }).catch(() => undefined);
     fetch('/api/v1/attendance/my-timesheet', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setPunchLogs(j.data); }).catch(() => undefined);
-    fetch('/api/v1/admin/holidays', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setHolidays(j.data.map((h: any) => h.holidayDate)); }).catch(() => undefined);
+    fetch('/api/v1/admin/holidays', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setHolidays(expandHolidayDates(j.data)); }).catch(() => undefined);
     fetch('/api/v1/rules', { headers }).then(r => r.json()).then(j => {
       const map: Record<string, any> = {};
       (j?.data || []).forEach((r: any) => { try { map[r.ruleKey] = JSON.parse(r.currentValue || '{}'); } catch { /* ignore */ } });
@@ -194,6 +208,12 @@ export const RequestsPage: React.FC = () => {
     setTimeout(() => setToast(null), 4000);
   };
 
+  const isWorkingDay = (iso: string): boolean => {
+    if (!iso) return false;
+    const day = new Date(iso + 'T00:00:00').getDay();
+    return day !== 0 && day !== 6 && !holidays.includes(iso);
+  };
+
   const workingDays = (start: string, end: string): number => {
     if (!start || !end || end < start) return 0;
     const s = new Date(start + 'T00:00:00');
@@ -207,9 +227,11 @@ export const RequestsPage: React.FC = () => {
     return count;
   };
 
-  const leaveDays = newReq.type === 'LEAVE' ? (leaveUnit === 'HALF_DAY' ? 0.5 : workingDays(newReq.startDate, newReq.endDate)) : 0;
+  // Nửa ngày chỉ có nghĩa vào ngày làm việc; chọn trúng lễ/cuối tuần = 0 ngày.
+  const halfDayCount = isWorkingDay(newReq.startDate) ? 0.5 : 0;
+  const leaveDays = newReq.type === 'LEAVE' ? (leaveUnit === 'HALF_DAY' ? halfDayCount : workingDays(newReq.startDate, newReq.endDate)) : 0;
   const wfhDaysCount = newReq.type === 'WFH'
-    ? (leaveUnit === 'HALF_DAY' ? 0.5 : workingDays(newReq.startDate, newReq.endDate))
+    ? (leaveUnit === 'HALF_DAY' ? halfDayCount : workingDays(newReq.startDate, newReq.endDate))
     : 0;
   const wfhWorkingDates = (start: string, end: string): string[] => {
     if (!start || !end || end < start) return [];
@@ -234,6 +256,11 @@ export const RequestsPage: React.FC = () => {
   const selectedLeaveCfg = leaveTypes.find((lt: any) => lt.code === newReq.leaveType);
   const leaveNeedsAttachment = newReq.type === 'LEAVE' && Boolean(selectedLeaveCfg?.requiresAttachment);
   const leaveSubmitDays = Number(selectedLeaveCfg?.submitWithinDays ?? rulesCfg?.leave_type_defaults?.submit_within_days ?? 3);
+  // Phép năm chỉ đặt trong năm hiện tại và tối đa N ngày tới — khớp guard backend.
+  const leaveMaxAdvanceDays = Number(rulesCfg?.leave_request?.max_advance_days ?? 180);
+  const currentYearEnd = `${new Date().getFullYear()}-12-31`;
+  const maxAdvanceIso = isoDaysFromToday(leaveMaxAdvanceDays);
+  const leaveMaxDate = maxAdvanceIso < currentYearEnd ? maxAdvanceIso : currentYearEnd;
   const wfhBackfillDays = Number(rulesCfg?.wfh?.submit_within_days ?? 3);
   // Quỹ phép năm: "remaining" là sổ phép; "availableForLeave" đã trừ ngày của đơn đang chờ duyệt.
   const leaveDeductsAnnual = newReq.type === 'LEAVE' && Boolean(selectedLeaveCfg?.deductsAnnualLeave);
@@ -294,6 +321,10 @@ export const RequestsPage: React.FC = () => {
     e.preventDefault();
     if (!newReq.reason.trim()) return;
     if (newReq.type === 'LATE_EARLY' && !lateEarlyValid) return;
+    if (newReq.type === 'LEAVE' && leaveUnit === 'HALF_DAY' && !isWorkingDay(newReq.startDate)) {
+      showToast('Ngày đã chọn là ngày lễ hoặc cuối tuần — không thể nghỉ nửa ngày. Chọn ngày làm việc khác.', 'error');
+      return;
+    }
     if (!asDraft && leaveShortfall) {
       showToast(leaveExhausted
         ? 'Đã hết ngày phép — không thể gửi đơn nghỉ phép năm tới quản lý'
@@ -1248,7 +1279,7 @@ export const RequestsPage: React.FC = () => {
                     type="date"
                     required
                     min={minDateForSelected}
-                    max={newReq.type === 'ADJUST' ? isoDaysFromToday(0) : undefined}
+                    max={newReq.type === 'LEAVE' && leaveDeductsAnnual ? leaveMaxDate : newReq.type === 'ADJUST' ? isoDaysFromToday(0) : undefined}
                     value={newReq.startDate}
                     onChange={e => { const start = e.target.value; setNewReq(prev => ({ ...prev, startDate: start, endDate: prev.endDate < start ? start : prev.endDate })); }}
                     className="w-full p-2 border border-line rounded-lg bg-surface text-ink font-mono"
@@ -1261,6 +1292,7 @@ export const RequestsPage: React.FC = () => {
                       type="date"
                       required
                       min={newReq.startDate}
+                      max={newReq.type === 'LEAVE' && leaveDeductsAnnual ? leaveMaxDate : undefined}
                       value={newReq.endDate}
                       onChange={e => setNewReq({ ...newReq, endDate: e.target.value })}
                       className="w-full p-2 border border-line rounded-lg bg-surface text-ink font-mono"
@@ -1270,7 +1302,8 @@ export const RequestsPage: React.FC = () => {
               </div>
 
               <div className="text-[11px] bg-canvas border border-line rounded-lg px-2 py-1.5 text-ink-secondary">
-                {newReq.type === 'LEAVE' && <>Hạn gửi loại nghỉ này: <b>{leaveSubmitDays} ngày</b> kể từ ngày nghỉ — chọn từ <b>{minDateForSelected}</b>.</>}
+                {newReq.type === 'LEAVE' && <>Hạn gửi loại nghỉ này: <b>{leaveSubmitDays} ngày</b> kể từ ngày nghỉ — chọn từ <b>{minDateForSelected}</b>
+                  {leaveDeductsAnnual && <> đến muộn nhất <b>{leaveMaxDate}</b> (tối đa {leaveMaxAdvanceDays} ngày tới)</>}.</>}
               </div>
 
               {newReq.type === 'LEAVE' || newReq.type === 'WFH' ? (
@@ -1279,11 +1312,15 @@ export const RequestsPage: React.FC = () => {
                   <div className="w-full p-2 border border-line rounded-lg bg-canvas text-ink">
                     {newReq.type === 'LEAVE' ? (
                       leaveUnit === 'HALF_DAY'
-                        ? <>0.5 ngày{halfDayWindow ? ` — ${halfDayWindow.text}` : ''}</>
+                        ? (isWorkingDay(newReq.startDate)
+                            ? <>0.5 ngày{halfDayWindow ? ` — ${halfDayWindow.text}` : ''}</>
+                            : <span className="font-semibold text-status-danger">0 ngày — ngày lễ/cuối tuần không thể nghỉ nửa ngày</span>)
                         : <>{leaveDays} ngày làm việc</>
                     ) : (
                       leaveUnit === 'HALF_DAY'
-                        ? <>0.5 ngày — WFH buổi {halfDayPeriod === 'MORNING' ? 'sáng' : 'chiều'}</>
+                        ? (isWorkingDay(newReq.startDate)
+                            ? <>0.5 ngày — WFH buổi {halfDayPeriod === 'MORNING' ? 'sáng' : 'chiều'}</>
+                            : <span className="font-semibold text-status-danger">0 ngày — ngày lễ/cuối tuần</span>)
                         : <>{wfhDaysCount} ngày làm việc</>
                     )}
                   </div>

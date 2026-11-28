@@ -15,6 +15,10 @@ interface Row {
   annualRemaining: number; // phép năm còn lại
   carriedRemaining: number;// phép tồn còn lại
   sickUsed: number;        // phép ốm đã dùng
+  // Mốc cắt tồn lấy từ rule leave_carryover (API trả về) để không hardcode 01/04, 5 ngày, 01/07.
+  carryCapFrom?: string;
+  carryExpireFrom?: string;
+  carryMaxKeepDays?: number;
 }
 
 // Luôn lấy từ API — không dùng dữ liệu mẫu.
@@ -34,9 +38,9 @@ const numericCols: { key: keyof Row; label: string; hint: string; cls?: string }
   { key: 'grantedThisYear', label: 'Đã cấp', hint: 'Tổng phép năm được cấp trong năm đến hiện tại (gồm điều chỉnh của HR, không gồm phép tồn & thâm niên)' },
   { key: 'carriedGrant', label: 'Tồn cũ', hint: 'Tổng phép tồn được bảo lưu từ năm trước' },
   { key: 'seniority', label: 'Thâm niên', hint: 'Tổng phép thâm niên được cấp theo thâm niên làm việc' },
-  { key: 'annualUsed', label: 'Đã dùng', hint: 'Số ngày nghỉ phép năm đã dùng (không gồm nghỉ ốm)' },
+  { key: 'annualUsed', label: 'Đã dùng', hint: 'Số ngày trừ vào quỹ phép năm (không gồm nghỉ ốm và phần nghỉ từ phép tồn)' },
   { key: 'annualRemaining', label: 'Năm còn', hint: 'Phép năm của năm nay còn lại', cls: 'font-semibold text-ink' },
-  { key: 'carriedRemaining', label: 'Tồn còn', hint: 'Phép tồn còn lại sau hạn 01/04 (tối đa 5 ngày) và 01/07 (về 0)', cls: 'font-semibold text-ink' },
+  { key: 'carriedRemaining', label: 'Tồn còn', hint: 'Phép tồn còn lại sau các mốc cắt của quy chế bảo lưu phép tồn', cls: 'font-semibold text-ink' },
   { key: 'sickUsed', label: 'Ốm', hint: 'Số ngày nghỉ ốm đã dùng' },
 ];
 
@@ -61,6 +65,9 @@ export const LeaveTablePage: React.FC = () => {
             annualRemaining: Number(u.annualRemaining ?? 0),
             carriedRemaining: Number(u.carriedRemaining ?? u.carriedOver ?? 0),
             sickUsed: Number(u.sickUsed ?? 0),
+            carryCapFrom: String(u.carryCapFrom || '01/04'),
+            carryExpireFrom: String(u.carryExpireFrom || '01/07'),
+            carryMaxKeepDays: Number(u.carryMaxKeepDays ?? 5),
           })));
         }
       })
@@ -316,7 +323,8 @@ export const LeaveTablePage: React.FC = () => {
 
       <div className="rounded-[13px] border border-line bg-canvas p-3.5 text-[11px] leading-relaxed text-ink-muted">
         <b className="text-ink-secondary">Đọc số:</b> “Năm còn” = phép năm được cấp − đã dùng; “Tồn còn” là phép năm cũ
-        còn hiệu lực sau hạn 01/04 (tối đa 5 ngày) và 01/07 (về 0). Sắp hết = tổng còn dưới 2 ngày; đã hết = 0 ngày.
+        còn hiệu lực sau mốc {data[0]?.carryCapFrom || '01/04'} (tối đa {data[0]?.carryMaxKeepDays ?? 5} ngày)
+        và về 0 từ {data[0]?.carryExpireFrom || '01/07'}. Sắp hết = tổng còn dưới 2 ngày; đã hết = 0 ngày.
       </div>
     </div>
   );

@@ -28,6 +28,12 @@ public interface RequestRepository extends JpaRepository<RequestEntity, UUID>, J
             "and r.workDate <= :day and coalesce(r.endDate, r.workDate) >= :day")
     List<RequestEntity> findApprovedAbsencesOn(@Param("day") LocalDate day);
 
+    /** Đơn nghỉ đã duyệt giao với khoảng ngày lễ vừa thay đổi — cần tính lại sổ phép. */
+    @Query("select r from RequestEntity r where r.status = 'APPROVED' and r.requestType = 'LEAVE' " +
+            "and r.workDate <= :to and coalesce(r.endDate, r.workDate) >= :from")
+    List<RequestEntity> findApprovedLeavesOverlapping(@Param("from") LocalDate from,
+                                                      @Param("to") LocalDate to);
+
     @Query("select r from RequestEntity r where r.userId = :userId " +
             "and (:fromDate is null or r.workDate >= :fromDate) " +
             "and (:toDate is null or r.workDate <= :toDate) " +

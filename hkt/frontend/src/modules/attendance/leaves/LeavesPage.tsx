@@ -21,6 +21,8 @@ interface LeaveLedgerEntry {
   balanceAfter: number;
   leaveType?: string;
   createdAt?: string;
+  /** Ngày nghỉ thực tế (USED) — hiển thị thay cho ngày ghi sổ khi có. */
+  effectiveDate?: string;
 }
 
 interface BalanceState {
@@ -42,6 +44,10 @@ interface BalanceState {
   carryStatus: string;
   annualYear: number;
   carriedYear: number;
+  carriedExpiryDate: string;
+  carryMaxKeepDays: number;
+  carryCapFrom: string;
+  carryExpireFrom: string;
   annualEntitlement: number;
   annualUsed: number;
   pendingLeaveDays: number;
@@ -71,6 +77,10 @@ export const LeavesPage: React.FC = () => {
     carryStatus: 'AVAILABLE',
     annualYear: new Date().getFullYear(),
     carriedYear: new Date().getFullYear() - 1,
+    carriedExpiryDate: '',
+    carryMaxKeepDays: 5,
+    carryCapFrom: '01/04',
+    carryExpireFrom: '01/07',
     annualEntitlement: 0,
     annualUsed: 0,
     pendingLeaveDays: 0,
@@ -108,6 +118,10 @@ export const LeavesPage: React.FC = () => {
           carryStatus: String(j.data.carryStatus || 'AVAILABLE'),
           annualYear: Number(j.data.annualYear ?? b.annualYear),
           carriedYear: Number(j.data.carriedYear ?? b.carriedYear),
+          carriedExpiryDate: String(j.data.carriedExpiryDate || ''),
+          carryMaxKeepDays: Number(j.data.carryMaxKeepDays ?? 5),
+          carryCapFrom: String(j.data.carryCapFrom || '01/04'),
+          carryExpireFrom: String(j.data.carryExpireFrom || '01/07'),
           annualEntitlement: Number(j.data.annualEntitlement ?? 0),
           annualUsed: Number(j.data.annualUsed ?? 0),
           pendingLeaveDays: Number(j.data.pendingLeaveDays ?? 0),
@@ -124,8 +138,8 @@ export const LeavesPage: React.FC = () => {
     fetch('/api/v1/leaves/my-ledger', { headers }).then(r => r.json()).then(j => {
       if (Array.isArray(j?.data)) {
         setLedger(j.data.map((e: any) => ({
-          id: e.id, date: e.createdAt ? new Date(e.createdAt).toLocaleDateString('vi-VN') : '—',
-          type: e.action, description: e.reason || e.leaveType, amount: Number(e.amount || 0), leaveType: e.leaveType, createdAt: e.createdAt,
+          id: e.id, date: (e.effectiveDate || e.createdAt) ? new Date(e.effectiveDate || e.createdAt).toLocaleDateString('vi-VN') : '—',
+          type: e.action, description: e.reason || e.leaveType, amount: Number(e.amount || 0), leaveType: e.leaveType, createdAt: e.createdAt, effectiveDate: e.effectiveDate,
           balanceAfter: Number(e.balanceAfter || 0),
         })));
       }
@@ -189,11 +203,18 @@ export const LeavesPage: React.FC = () => {
 
   const FILTER_CHIPS = ['Tất cả', 'Phép năm', 'Phép tồn', 'Phép ốm', 'Nghỉ bù', 'Chức vụ', 'Thâm niên'];
 
-  const carryNotice = balance.carryStatus === 'EXPIRED' || balance.expiringOnMarch31 <= 0
-    ? <>Phép tồn năm {balance.carriedYear} đã <strong>hết hiệu lực từ 01/07</strong> theo quy chế (01/04 giữ tối đa 5 ngày · 01/07 về 0). Số dư hiện tại không còn phép tồn.</>
+  // Mốc ngày/ số ngày lấy từ rule leave_carryover qua API — không hardcode để đổi quy chế là UI theo ngay.
+  const hasCarry = balance.carriedGrant > 0 || balance.carriedRemaining > 0;
+  const capDate = balance.carryCapFrom;
+  const carryExpiry = balance.carriedExpiryDate || balance.carryExpireFrom;
+  const maxKeep = balance.carryMaxKeepDays;
+  const carryNotice = !hasCarry
+    ? <>Bạn không có phép tồn năm {balance.carriedYear}.</>
+    : balance.carryStatus === 'EXPIRED' || balance.carriedRemaining <= 0
+    ? <>Phép tồn năm {balance.carriedYear} đã <strong>hết hiệu lực từ {carryExpiry}</strong> theo quy chế ({capDate} giữ tối đa {maxKeep} ngày · {carryExpiry} về 0). Số dư hiện tại không còn phép tồn.</>
     : balance.carryStatus === 'CAPPED'
-      ? <>Đã qua <strong>01/04</strong>: chỉ được giữ tối đa <strong>5 ngày phép tồn</strong>. Bạn còn <strong>{balance.expiringOnMarch31} ngày</strong>; phần vượt sẽ hết hiệu lực từ <strong>01/07</strong>.</>
-      : <>Bạn có <strong>{balance.expiringOnMarch31} ngày phép tồn</strong>; dùng trước <strong>01/04</strong>. Từ 01/04 chỉ giữ tối đa 5 ngày, từ <strong>01/07</strong> về 0.</>;
+      ? <>Đã qua <strong>{capDate}</strong>: chỉ được giữ tối đa <strong>{maxKeep} ngày phép tồn</strong>. Bạn còn <strong>{balance.carriedRemaining} ngày</strong>; số còn lại sẽ hết hiệu lực từ <strong>{carryExpiry}</strong>.</>
+      : <>Bạn có <strong>{balance.carriedRemaining} ngày phép tồn</strong>; dùng trước <strong>{capDate}</strong>. Từ {capDate} chỉ giữ tối đa {maxKeep} ngày, từ <strong>{carryExpiry}</strong> về 0.</>;
 
   const statCards = [
     {
@@ -223,9 +244,10 @@ export const LeavesPage: React.FC = () => {
       icon: Clock,
       accent: false,
       tone: 'warn',
-      delta: balance.carryStatus === 'EXPIRED' ? 'Đã hết hiệu lực từ 01/07/2026'
-        : balance.carryStatus === 'CAPPED' ? 'Từ 01/04 chỉ giữ tối đa 5 ngày'
-        : 'Dùng trước 01/04 · giữ tối đa 5 từ 01/04',
+      delta: !hasCarry ? 'Chưa có phép tồn được kết chuyển'
+        : balance.carryStatus === 'EXPIRED' ? `Đã hết hiệu lực từ ${carryExpiry}`
+        : balance.carryStatus === 'CAPPED' ? `Từ ${capDate} chỉ giữ tối đa ${maxKeep} ngày`
+        : `Dùng trước ${capDate} · giữ tối đa ${maxKeep} ngày từ ${capDate}`,
     },
     {
       key: 'sick',
@@ -286,7 +308,7 @@ export const LeavesPage: React.FC = () => {
       <div className="flex items-start gap-2.5 rounded-[13px] border border-status-warn-line bg-status-warn-soft p-3 text-xs leading-relaxed text-status-warn shadow-2xs">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
-          <div className="font-bold">Luật phép tồn: 01/04 giữ tối đa 5 ngày · 01/07 về 0</div>
+          <div className="font-bold">Luật phép tồn: {capDate} giữ tối đa {maxKeep} ngày · {carryExpiry} về 0</div>
           <p className="mt-0.5">{carryNotice}</p>
         </div>
       </div>

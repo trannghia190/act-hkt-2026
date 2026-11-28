@@ -7,5 +7,6 @@ import java.util.UUID;
 
 public interface LeaveLedgerRepository extends JpaRepository<LeaveLedgerEntry, UUID> {
     List<LeaveLedgerEntry> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<LeaveLedgerEntry> findByRequestIdOrderByCreatedAtAsc(UUID requestId);
     boolean existsByLeaveTypeIgnoreCase(String leaveType);
 }

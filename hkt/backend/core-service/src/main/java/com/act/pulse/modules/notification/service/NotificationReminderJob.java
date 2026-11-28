@@ -2,18 +2,18 @@ package com.act.pulse.modules.notification.service;
 
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
 import com.act.pulse.modules.attendance.entity.Holiday;
-import com.act.pulse.modules.attendance.entity.LeaveLedgerEntry;
 import com.act.pulse.modules.attendance.entity.RequestEntity;
 import com.act.pulse.modules.attendance.entity.Shift;
 import com.act.pulse.modules.attendance.entity.Timesheet;
 import com.act.pulse.modules.attendance.entity.TimesheetDispute;
 import com.act.pulse.modules.attendance.repository.AttendanceLogRepository;
 import com.act.pulse.modules.attendance.repository.HolidayRepository;
-import com.act.pulse.modules.attendance.repository.LeaveLedgerRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.repository.TimesheetDisputeRepository;
 import com.act.pulse.modules.attendance.repository.TimesheetRepository;
 import com.act.pulse.modules.attendance.service.AttendancePendingService;
+import com.act.pulse.modules.attendance.service.LeaveCarryCalculator;
+import com.act.pulse.modules.attendance.service.LeaveCarryService;
 import com.act.pulse.modules.attendance.service.RuleService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.auth.entity.User;
@@ -30,7 +30,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -52,6 +51,8 @@ public class NotificationReminderJob {
 
     private static final int GRACE_MINUTES = 30;
     private static final Set<String> NON_WORKING_STATUS = Set.of("RESIGNED", "SUSPENDED");
+    private static final java.time.format.DateTimeFormatter LEAVE_DATE =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final UserRepository userRepository;
     private final AttendanceLogRepository attendanceLogRepository;
@@ -60,8 +61,8 @@ public class NotificationReminderJob {
     private final TimesheetRepository timesheetRepository;
     private final TimesheetDisputeRepository timesheetDisputeRepository;
     private final RequestRepository requestRepository;
-    private final LeaveLedgerRepository leaveLedgerRepository;
     private final RuleService ruleService;
+    private final LeaveCarryService leaveCarryService;
     private final AttendancePendingService attendancePending;
     private final NotificationDispatcher dispatcher;
     private final OKRPhaseService okrPhaseService;
@@ -226,44 +227,20 @@ public class NotificationReminderJob {
     }
 
     private void scanLeaveExpiry(LocalDate today, List<User> workers, Map<String, Integer> counts) {
-        Map<String, Object> rule = ruleService.get("leave_carryover");
-        String expireFrom = rule.get("expire_from") == null ? "07-01" : String.valueOf(rule.get("expire_from"));
-        LocalDate expireDate;
-        try {
-            String[] parts = expireFrom.split("-");
-            expireDate = LocalDate.of(today.getYear(), Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
-        } catch (Exception ex) {
-            return;
-        }
-        long daysLeft = ChronoUnit.DAYS.between(today, expireDate);
-        if (daysLeft < 0 || daysLeft > 15) return;
-
         for (User u : workers) {
-            BigDecimal carried = carriedRemaining(u.getId());
-            if (carried.signum() <= 0) continue;
+            // Dùng chung trạng thái phép tồn với cron cắt tồn và màn hình số dư —
+            // trước đây job tự cộng trừ nên báo "còn tồn" cả khi sổ đã ghi EXPIRED.
+            LeaveCarryCalculator.Result carry = leaveCarryService.stateOf(u.getId(), today);
+            if (carry.carryYear() == null || carry.remaining().signum() <= 0 || carry.expiryDate() == null) continue;
+            long daysLeft = ChronoUnit.DAYS.between(today, carry.expiryDate());
+            if (daysLeft < 0 || daysLeft > 15) continue;
             send(counts, "LEAVE_EXPIRY_SOON", u.getId(),
                     "Phép tồn sắp hết hạn",
-                    "Bạn còn " + carried.stripTrailingZeros().toPlainString()
-                            + " ngày phép tồn, hết hạn vào " + expireFrom + ". Hãy dùng trước hạn.",
-                    "/attendance/leaves", "leave-expiry:" + u.getId() + ":" + today.getYear());
+                    "Bạn còn " + carry.remaining().stripTrailingZeros().toPlainString()
+                            + " ngày phép tồn năm " + (carry.carryYear() - 1)
+                            + ", hết hạn vào " + carry.expiryDate().format(LEAVE_DATE) + ". Hãy dùng trước hạn.",
+                    "/attendance/leaves", "leave-expiry:" + u.getId() + ":" + carry.carryYear());
         }
-    }
-
-    /** Phép tồn còn lại — cùng nguyên tắc trừ dồn của bảng cân bằng phép. */
-    private BigDecimal carriedRemaining(UUID userId) {
-        BigDecimal granted = BigDecimal.ZERO;
-        BigDecimal used = BigDecimal.ZERO;
-        for (LeaveLedgerEntry e : leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
-            String reason = e.getReason() == null ? "" : e.getReason().toLowerCase();
-            boolean carryGrant = "GRANT".equals(e.getAction())
-                    && (reason.contains("tồn") || reason.contains("bảo lưu"));
-            if (carryGrant) granted = granted.add(e.getAmount());
-            if ("USED".equals(e.getAction()) && !"S".equalsIgnoreCase(e.getLeaveType())) {
-                used = used.add(e.getAmount().abs());
-            }
-        }
-        if (granted.signum() <= 0) return BigDecimal.ZERO;
-        return granted.subtract(used.min(granted)).max(BigDecimal.ZERO);
     }
 
     // ── Bảng công & HR ─────────────────────────────────────────────────────

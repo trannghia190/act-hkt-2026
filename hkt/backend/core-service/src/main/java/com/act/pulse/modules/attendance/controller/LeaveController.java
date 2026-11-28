@@ -169,9 +169,6 @@ public class LeaveController {
         List<Map<String, Object>> rows = userRepository.findAll().stream().map(u -> {
             // Dùng đúng số liệu của sổ phép cá nhân để bảng tổng hợp và sổ cá nhân không lệch nhau.
             Map<String, Object> b = balanceOf(u.getId());
-            BigDecimal baseAnnual = (BigDecimal) b.get("baseAnnual");
-            BigDecimal adjust = (BigDecimal) b.get("adjust");
-            BigDecimal carriedGrant = (BigDecimal) b.get("carriedGrant");
             BigDecimal seniority = (BigDecimal) b.get("seniority");
             BigDecimal used = (BigDecimal) b.get("used");
             BigDecimal sickUsed = (BigDecimal) b.get("sickUsed");
@@ -180,8 +177,11 @@ public class LeaveController {
             b.put("teamName", u.getTeamId() == null ? null
                     : teamRepository.findById(u.getTeamId()).map(Team::getName).orElse(null));
             // 7 chỉ tiêu chi tiết của sổ phép.
-            b.put("grantedThisYear", baseAnnual.add(adjust)); // cấp trong năm + điều chỉnh HR
-            b.put("annualUsed", used);                        // nghỉ phép đã dùng (không gồm ốm)
+            // annualEntitlement = phép năm (gồm chức vụ) + thâm niên + điều chỉnh HR;
+            // bảng tách thâm niên thành cột riêng nên trừ ra để không cộng hai lần.
+            b.put("grantedThisYear", ((BigDecimal) b.get("annualEntitlement")).subtract(seniority));
+            // "Đã dùng" ở đây là phần trừ vào quỹ phép năm (balanceOf đã tách phần nghỉ từ phép tồn),
+            // nhờ vậy cột này trừ thẳng với "Năm còn" mà không lệch.
             // Khoá cũ giữ lại để client khác không gãy.
             b.put("carriedOver", b.get("carriedRemaining"));
             b.put("totalUsed", used.add(sickUsed));

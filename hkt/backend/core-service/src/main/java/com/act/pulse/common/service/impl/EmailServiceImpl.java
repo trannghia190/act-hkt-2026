@@ -586,21 +586,26 @@ public class EmailServiceImpl implements EmailService {
         }
 
         String leaveHtml = "";
-        if (leaveSummary != null) {
-            Object total = leaveSummary.getOrDefault("totalRemaining", 10.5);
-            Object carried = leaveSummary.getOrDefault("carriedRemaining", 3.5);
-            Object annual = leaveSummary.getOrDefault("annualRemaining", 7.0);
+        // Chỉ hiển thị khi có số dư thật — trước đây job truyền số 0 nên email hiện
+        // "0 ngày", còn nếu map rỗng thì lộ số mẫu 10,5 / 3,5 / 7,0 của năm cũ.
+        if (leaveSummary != null && !leaveSummary.isEmpty()
+                && leaveSummary.get("totalRemaining") != null) {
+            Object total = leaveSummary.getOrDefault("totalRemaining", 0);
+            Object carried = leaveSummary.getOrDefault("carriedRemaining", 0);
+            Object annual = leaveSummary.getOrDefault("annualRemaining", 0);
+            Object carriedYear = leaveSummary.getOrDefault("carriedYear", java.time.LocalDate.now().getYear() - 1);
+            Object annualYear = leaveSummary.getOrDefault("annualYear", java.time.LocalDate.now().getYear());
             leaveHtml = String.format("""
                 <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 18px; margin: 20px 0;">
                     <div style="font-size: 11px; font-weight: 700; color: #166534; text-transform: uppercase;">🌴 THÔNG TIN PHÉP NĂM CÁ NHÂN</div>
                     <div style="font-size: 18px; font-weight: 800; color: #047857; margin-top: 4px;">
-                        %s ngày phép khả dụng
+                        %s ngày phép còn lại
                     </div>
                     <div style="font-size: 12px; color: #15803d; margin-top: 2px;">
-                        (Phép tồn 2025: <strong>%s</strong> ngày · Phép năm 2026: <strong>%s</strong> ngày)
+                        (Phép tồn %s: <strong>%s</strong> ngày · Phép năm %s: <strong>%s</strong> ngày)
                     </div>
                 </div>
-            """, total, carried, annual);
+            """, total, carriedYear, carried, annualYear, annual);
         }
 
         String body = String.format("""

@@ -27,11 +27,15 @@ TOKEN = None
 FAILED = []
 
 # Dọn dữ liệu test trước mỗi lần chạy (mỗi ngày tối đa 2 đơn khiếu nại, kỳ 2020-01 phải mở lại được).
-import subprocess as _sp
+import os, subprocess as _sp
 def psql(sql):
-    return _sp.run(['psql', '-h', '127.0.0.1', '-p', '5432', '-U',
-                    _sp.check_output(['whoami']).decode().strip(), '-d', 'pulse_db', '-c', sql],
-                   capture_output=True, text=True).stdout.strip()
+    # Cho phép trỏ vào DB test đang chạy ở cổng khác (docker-compose dùng 5433).
+    port = os.environ.get("PGPORT", "5432")
+    user = os.environ.get("PGUSER") or _sp.check_output(['whoami']).decode().strip()
+    db = os.environ.get("PGDATABASE", "pulse_db")
+    return _sp.run(['psql', '-h', os.environ.get("PGHOST", "127.0.0.1"), '-p', port, '-U', user, '-d', db, '-c', sql],
+                   capture_output=True, text=True,
+                   env={**os.environ, "PGPASSWORD": os.environ.get("PGPASSWORD", "")}).stdout.strip()
 
 
 def call(method, path, body=None, expect=200, token=True):
@@ -312,8 +316,11 @@ inbox = data.get("data") or []
 check("hộp thư duyệt có tên + mã nhân viên", all(r.get("employeeCode") and r.get("employeeName") for r in inbox) if inbox else True)
 
 # 15. Vòng đời đơn nháp: lưu nháp → gửi duyệt → hủy
+# Dùng ngày hợp lệ trong năm nay: đơn nháp lưu được cả ngày xa, nhưng lúc gửi
+# vẫn phải qua cửa sổ đặt phép (max_advance_days) nên 2030 sẽ bị chặn.
 TOKEN = emp_token
-status, data = call("POST", "/requests", {"type": "LEAVE", "leaveType": "AL", "workDate": "2030-01-07",
+lifecycle_date = date.today().isoformat()
+status, data = call("POST", "/requests", {"type": "LEAVE", "leaveType": "AL", "workDate": lifecycle_date,
                                           "reason": "Kiểm thử vòng đời đơn nháp", "payload": "{}", "draft": True})
 draft = data.get("data") or {}
 check("lưu nháp tạo DRAFT", status == 200 and draft.get("status") == "DRAFT")

@@ -17,6 +17,7 @@ import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.repository.RuleRepository;
 import com.act.pulse.modules.attendance.repository.ShiftRepository;
 import com.act.pulse.modules.attendance.service.LeaveAccrualService;
+import com.act.pulse.modules.attendance.service.LeaveHolidayReconciliationService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.attendance.repository.TeamRepository;
 import com.act.pulse.modules.auth.entity.User;
@@ -65,6 +66,9 @@ public class OrgStructureController {
 
     @Autowired
     private LeaveAccrualService leaveAccrualService;
+
+    @Autowired
+    private LeaveHolidayReconciliationService leaveHolidayReconciliationService;
 
     @Autowired
     private RequestRepository requestRepository;
@@ -1844,7 +1848,11 @@ public class OrgStructureController {
             User creator = userRepository.findById(creatorId).orElse(null);
             if (creator != null) holiday.setCreatedByName(creator.getFullName());
         }
-        return ApiResponse.ok(holidayRepository.save(holiday), "Thêm ngày lễ thành công");
+        Holiday saved = holidayRepository.save(holiday);
+        int adjusted = leaveHolidayReconciliationService.reconcile(saved.dates(),
+                "thêm ngày lễ \"" + saved.getName() + "\"");
+        return ApiResponse.ok(saved, "Thêm ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @PutMapping("/admin/holidays/{id}")
@@ -1852,6 +1860,7 @@ public class OrgStructureController {
     public ApiResponse<Holiday> updateHoliday(@PathVariable java.util.UUID id, @RequestBody Holiday req) {
         Holiday h = holidayRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy ngày lễ"));
+        Set<LocalDate> changedDates = new LinkedHashSet<>(h.dates());
         if (req.getName() != null) {
             if (req.getName().isBlank()) throw new RuntimeException("Nhập tên ngày nghỉ lễ");
             h.setName(req.getName().trim());
@@ -1865,7 +1874,12 @@ public class OrgStructureController {
                 .ifPresent(other -> {
                     throw new RuntimeException("Đã có ngày lễ khác bắt đầu ngày " + h.getHolidayDate());
                 });
-        return ApiResponse.ok(holidayRepository.save(h), "Cập nhật ngày lễ thành công");
+        Holiday saved = holidayRepository.save(h);
+        changedDates.addAll(saved.dates());
+        int adjusted = leaveHolidayReconciliationService.reconcile(changedDates,
+                "cập nhật ngày lễ \"" + saved.getName() + "\"");
+        return ApiResponse.ok(saved, "Cập nhật ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @DeleteMapping("/admin/holidays/{id}")
@@ -1873,8 +1887,14 @@ public class OrgStructureController {
     public ApiResponse<String> deleteHoliday(@PathVariable java.util.UUID id) {
         Holiday h = holidayRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy ngày lễ"));
+        List<LocalDate> removedDates = h.dates();
+        String name = h.getName();
         holidayRepository.delete(h);
-        return ApiResponse.ok("Đã xóa ngày lễ " + h.getName(), "Xóa ngày lễ thành công");
+        holidayRepository.flush();
+        int adjusted = leaveHolidayReconciliationService.reconcile(removedDates,
+                "xóa ngày lễ \"" + name + "\"");
+        return ApiResponse.ok("Đã xóa ngày lễ " + name, "Xóa ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @PostMapping(value = { "/admin/teams", "/admin/departments" })
@@ -2321,7 +2341,7 @@ public class OrgStructureController {
                     "/okr/my-okr?section=assessment"));
             results.add(Map.of("title", "Quy định Đi muộn, về sớm", "subtitle", "Chính sách · 2 lần/tháng", "kind",
                     "rule", "url", "/admin/policy-doc"));
-            results.add(Map.of("title", "Quy định Phép tồn & chuyển phép", "subtitle", "Chính sách · Hạn 31/03", "kind",
+            results.add(Map.of("title", "Quy định Phép tồn & chuyển phép", "subtitle", "Chính sách · Mốc bảo lưu và hết hạn", "kind",
                     "rule", "url", "/admin/policy-doc"));
             return ApiResponse.ok(results, "Tìm kiếm nhanh thành công");
         }
@@ -2331,8 +2351,8 @@ public class OrgStructureController {
                 Map.of("title", "Quy định Đi muộn, về sớm", "keywords", "dieu di muon muon som 60 phut 2 lan", "url",
                         "/admin/policy-doc", "sub", "Chính sách · Quota 2 lần/tháng, tối đa 60 phút"),
                 Map.of("title", "Quy định Phép tồn & chuyển phép năm", "keywords",
-                        "phep phep ton nghi phep phep nam 31 03", "url", "/admin/policy-doc", "sub",
-                        "Chính sách · Hạn bảo lưu phép tồn đến 31/03"),
+                        "phep phep ton nghi phep phep nam bao luu het han", "url", "/admin/policy-doc", "sub",
+                        "Chính sách · Mốc bảo lưu và hết hạn phép tồn"),
                 Map.of("title", "Quy định Làm việc từ xa (WFH)", "keywords", "wfh lam viec tu xa online bao cao", "url",
                         "/admin/policy-doc", "sub", "Chính sách · Tối đa 2 ngày/tuần, báo cáo cuối ngày"),
                 Map.of("title", "Quy định Bổ sung chấm công quên quét", "keywords",

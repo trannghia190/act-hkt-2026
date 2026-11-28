@@ -58,6 +58,8 @@ public final class NotificationEventCatalog {
                 "REQUEST_SUBMITTED", "Đơn mới được nộp (cần duyệt)", CATEGORY_REQUEST, true, true, true);
         def("REQUEST_APPROVED", "Đơn của tôi được duyệt", CATEGORY_REQUEST, true, true, true);
         def("REQUEST_REJECTED", "Đơn của tôi bị từ chối / trả lại", CATEGORY_REQUEST, true, true, true);
+        def("LEAVE_LEDGER_ADJUSTED", "Sổ phép được điều chỉnh do ngày lễ thay đổi",
+                CATEGORY_REQUEST, true, true, false);
         defFor(Set.of(ROLE_MANAGER),
                 "REQUEST_WITHDRAWN", "Đơn chờ duyệt bị rút lại / hủy", CATEGORY_REQUEST, true, true, true);
         defFor(Set.of(ROLE_MANAGER),
