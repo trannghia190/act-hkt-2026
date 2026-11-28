@@ -316,6 +316,9 @@ function Ensure-Distro {
 }
 
 function Initialize-Distro {
+  # WSL chay tren may ca nhan: tat apt tu dong (unattended-upgrades) de khong
+  # giu dpkg lock dung luc deploy -> apt-get install that bai, dong thoi bot tai.
+  Invoke-Wsl "systemctl mask --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true; printf 'APT::Periodic::Enable \"0\";\nAPT::Periodic::Unattended-Upgrade \"0\";\n' > /etc/apt/apt.conf.d/20auto-upgrades; true"
   # Idempotent: chi cau hinh + khoi dong lai khi chua bat systemd, de lenh
   # update khong kill toan bo container dang chay.
   $confOk = Invoke-WslCapture "grep -q '^systemd=true' /etc/wsl.conf 2>/dev/null && echo ok"
@@ -336,7 +339,14 @@ function Initialize-Distro {
 # ------------------------------ Buoc 3: app -----------------------------------
 function Ensure-App {
   Write-Step "Cai cong cu Linux trong WSL (curl, git, openssl)"
-  Invoke-Wsl "export DEBIAN_FRONTEND=noninteractive; apt-get update -y >/dev/null && apt-get install -y curl git ca-certificates openssl >/dev/null"
+  # Cho dpkg lock: unattended-upgr co the dang chay ngay sau khi boot WSL.
+  # DPkg::Lock::Timeout (apt >= 1.9) cho apt tu doi; van retry neu qua han.
+  $aptCmd = "export DEBIAN_FRONTEND=noninteractive; " +
+    "for i in 1 2 3; do " +
+    "apt-get -o DPkg::Lock::Timeout=600 update -y >/dev/null && " +
+    "apt-get -o DPkg::Lock::Timeout=600 install -y curl git ca-certificates openssl >/dev/null && exit 0; " +
+    "sleep 15; done; exit 1"
+  Invoke-Wsl $aptCmd
   Write-Ok "Da cai cong cu"
 
   $dir = $AppDir.Replace("'", "'\''")
