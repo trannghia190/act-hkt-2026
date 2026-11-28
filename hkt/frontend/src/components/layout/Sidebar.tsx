@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { getNavForRole } from '../../config/sidebar.config';
+import { getNavForRole, type NavItem } from '../../config/sidebar.config';
 import { useNavBadges } from '../../hooks/useNavBadges';
 import { useAuth } from '../../context/AuthContext';
 import { ActHktLogo } from '../common/ActHktLogo';
@@ -81,6 +81,22 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Tag,
   Globe,
   ScanFace,
+};
+
+type BadgeTone = NonNullable<NavItem['badgeColor']>;
+
+// Badge trong rail dùng cùng một hình dáng (pill bo tròn, viền mảnh) và chỉ đổi
+// sắc thái theo loại việc: accent = việc thường ngày, danger = gấp, warning = chờ xử lý.
+const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
+  accent: 'border-rail-active/25 bg-rail-badge-bg text-rail-badge-ink',
+  danger: 'border-status-danger/25 bg-status-danger text-on-danger',
+  warning: 'border-status-warn/25 bg-status-warn text-on-warn',
+};
+
+const BADGE_DOT_CLASS: Record<BadgeTone, string> = {
+  accent: 'bg-rail-badge-ink',
+  danger: 'bg-status-danger',
+  warning: 'bg-status-warn',
 };
 
 interface SidebarProps {
@@ -196,6 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   const isSubExpanded = !!expandedSubmenus[item.id];
                   const badgeValue = item.badgeKey ? badges[item.badgeKey] : undefined;
                   const showBadge = badgeValue !== undefined && badgeValue > 0;
+                  const badgeTone = item.badgeColor ?? 'accent';
 
                   return (
                     <div key={item.id} className="space-y-0.5">
@@ -224,17 +241,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <span className="relative shrink-0 flex items-center justify-end min-w-[18px]">
                               {showBadge && (
                                 <span
-                                  className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md leading-none transition-opacity ${
-                                    item.badgeColor === 'danger'
-                                      ? 'bg-status-danger text-on-danger'
-                                      : item.badgeColor === 'warning'
-                                        ? 'bg-status-warn text-on-warn'
-                                        : item.badgeColor === 'gray'
-                                          ? 'bg-rail-hover text-rail-muted'
-                                          : 'bg-rail-badge-bg text-rail-badge-ink'
-                                  } ${item.screenId ? 'group-hover:opacity-0' : ''}`}
+                                  className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border px-1.5 text-[10px] font-semibold leading-none tabular-nums shadow-2xs transition-opacity ${BADGE_TONE_CLASS[badgeTone]} ${
+                                    item.screenId ? 'group-hover:opacity-0' : ''
+                                  }`}
                                 >
-                                  {badgeValue}
+                                  {badgeValue > 99 ? '99+' : badgeValue}
                                 </span>
                               )}
                               {item.screenId && (
@@ -264,7 +275,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           </>
                         ) : (
                           showBadge && (
-                            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-status-danger animate-pulse" />
+                            <span
+                              className={`absolute right-1.5 top-1.5 h-[7px] w-[7px] rounded-full ring-2 ring-rail-bg ${BADGE_DOT_CLASS[badgeTone]}`}
+                            />
                           )
                         )}
                       </NavLink>

@@ -14,7 +14,7 @@ export interface NavItem {
   path: string;
   icon: string;
   badgeKey?: 'todo' | 'notif' | 'reqs' | 'checkin' | 'approve' | 'dispute' | 'face';
-  badgeColor?: 'accent' | 'danger' | 'warning' | 'gray';
+  badgeColor?: 'accent' | 'danger' | 'warning';
   screenId: string;
   children?: NavChildItem[];
 }
@@ -45,6 +45,7 @@ export const COMMON_GROUPS: NavGroup[] = [
         path: '/attendance/requests',
         icon: 'FilePlus',
         badgeKey: 'reqs',
+        badgeColor: 'accent',
         screenId: 'S08',
       },
       { id: 'cal', label: 'Lịch công', path: '/attendance/calendar', icon: 'Calendar', screenId: 'S06' },
@@ -59,7 +60,7 @@ export const COMMON_GROUPS: NavGroup[] = [
     items: [
       { id: 'myokr', label: 'Tổng quan OKR', path: '/okr/dashboard', icon: 'Target', screenId: 'S20' },
       // Một workspace duy nhất: thiết lập, check-in và tự đánh giá đổi theo phase (S21/S22/S23)
-      { id: 'newokr', label: 'OKR của tôi', path: '/okr/my-okr', icon: 'Edit3', badgeKey: 'checkin', screenId: 'S21' },
+      { id: 'newokr', label: 'OKR của tôi', path: '/okr/my-okr', icon: 'Edit3', badgeKey: 'checkin', badgeColor: 'accent', screenId: 'S21' },
     ],
   },
   {
