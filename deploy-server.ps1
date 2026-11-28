@@ -318,7 +318,12 @@ function Ensure-Distro {
 function Initialize-Distro {
   # WSL chay tren may ca nhan: tat apt tu dong (unattended-upgrades) de khong
   # giu dpkg lock dung luc deploy -> apt-get install that bai, dong thoi bot tai.
-  Invoke-Wsl "systemctl mask --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true; printf 'APT::Periodic::Enable \"0\";\nAPT::Periodic::Unattended-Upgrade \"0\";\n' > /etc/apt/apt.conf.d/20auto-upgrades; true"
+  # Noi dung file apt config duoi dang base64 de khoi phai thoat dau nhay
+  # long nhau giua PowerShell va bash.
+  #   APT::Periodic::Enable "0";
+  #   APT::Periodic::Unattended-Upgrade "0";
+  $aptCfg = 'QVBUOjpQZXJpb2RpYzo6RW5hYmxlICIwIjsKQVBUOjpQZXJpb2RpYzo6VW5hdHRlbmRlZC1VcGdyYWRlICIwIjsK'
+  Invoke-Wsl "systemctl mask --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true; echo $aptCfg | base64 -d > /etc/apt/apt.conf.d/20auto-upgrades; true"
   # Idempotent: chi cau hinh + khoi dong lai khi chua bat systemd, de lenh
   # update khong kill toan bo container dang chay.
   $confOk = Invoke-WslCapture "grep -q '^systemd=true' /etc/wsl.conf 2>/dev/null && echo ok"
