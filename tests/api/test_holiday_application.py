@@ -5,10 +5,10 @@
 import json, urllib.request, urllib.error, sys, subprocess
 
 B = 'http://localhost:8080/api/v1'
-HOLIDAY_NAME = 'ZZ Holiday Apply 2027'
-LEAVE_START, LEAVE_END = '2027-01-04', '2027-01-08'   # Mon–Fri
-HOL_START, HOL_END = '2027-01-05', '2027-01-07'       # Tue–Thu (3 ngày)
-MONTH = '2027-01'
+HOLIDAY_NAME = 'ZZ Holiday Apply 2026-12'
+LEAVE_START, LEAVE_END = '2026-12-07', '2026-12-11'   # Mon–Fri
+HOL_START, HOL_END = '2026-12-08', '2026-12-10'       # Tue–Thu (3 ngày)
+MONTH = '2026-12'
 
 
 def call(method, path, token=None, body=None, expect=None):
@@ -46,9 +46,12 @@ def psql(sql):
 
 
 def cleanup():
-    psql(f"delete from holidays where name='{HOLIDAY_NAME}'")
+    psql("delete from holidays where name like 'ZZ Holiday Apply%'")
+    # Xóa sổ phép trước requests để không bỏ sót bút toán ADJUST do đối soát sinh ra.
+    psql("delete from leave_ledger where request_id in "
+         "(select id from requests where reason like 'ZZ holiday apply%')")
+    psql("delete from leave_ledger where reason like '%ZZ Holiday Apply 2026-12%'")
     psql("delete from requests where reason like 'ZZ holiday apply%'")
-    psql("delete from leave_ledger where reason like 'Duyệt đơn nghỉ AL ngày 2027-01-04%'")
 
 
 cleanup()
@@ -57,7 +60,7 @@ E = login('137ACT')   # nhân viên nghỉ phép
 W = login('138ACT')   # nhân viên WFH
 E2 = login('ACT0042')  # nhân viên nghỉ trọn ngày lễ
 
-# ── Thêm kỳ lễ 3 ngày 05–07/01/2027 ─────────────────────────────
+# ── Thêm kỳ lễ 3 ngày 08–10/12/2026 ─────────────────────────────
 c, j = call('POST', '/admin/holidays', H,
             {'name': HOLIDAY_NAME, 'holidayDate': HOL_START, 'endDate': HOL_END, 'isPaid': True}, expect=200)
 check('Tạo kỳ lễ 3 ngày', j['data']['endDate'] == HOL_END)
@@ -67,12 +70,12 @@ c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', E, expect=200)
 d = j['data']
 hol_days = [x for x in d['days'] if x.get('isHoliday')]
 check('Lịch cá nhân: holidayDays = 3', d.get('holidayDays') == 3, d.get('holidayDays'))
-check('Lịch cá nhân: đủ 3 ngày 05–07/01 là NL', sorted(x['date'] for x in hol_days) ==
-      ['2027-01-05', '2027-01-06', '2027-01-07'], [x['date'] for x in hol_days])
+check('Lịch cá nhân: đủ 3 ngày 08–10/12 là NL', sorted(x['date'] for x in hol_days) ==
+      ['2026-12-08', '2026-12-09', '2026-12-10'], [x['date'] for x in hol_days])
 check('Lịch cá nhân: ngày lễ gắn ký hiệu NL', all(x['symbol'] == 'NL' for x in hol_days))
-check('Lịch cá nhân: standardDays loại ngày lễ (21−3=18)', d.get('standardDays') == 18, d.get('standardDays'))
+check('Lịch cá nhân: standardDays loại ngày lễ (23−3=20)', d.get('standardDays') == 20, d.get('standardDays'))
 
-# ── 2. Đơn nghỉ phép 04–08/01 chỉ tính 2 ngày làm việc ─────────
+# ── 2. Đơn nghỉ phép 07–11/12 chỉ tính 2 ngày làm việc ─────────
 c, j = call('POST', '/requests', E, {'type': 'LEAVE', 'leaveType': 'AL',
                                      'workDate': LEAVE_START, 'endDate': LEAVE_END,
                                      'reason': 'ZZ holiday apply leave', 'payload': '{}'})
@@ -84,16 +87,16 @@ check('Đơn nghỉ trừ đúng 2 ngày làm việc (bỏ 3 ngày lễ)', j['da
 call('POST', f'/requests/{leave_id}/approve', H, {'comment': 'ZZ holiday apply'}, expect=200)
 ledger = psql("select coalesce(sum(amount),0) from leave_ledger where user_id="
               "(select id from users where employee_code='137ACT') "
-              "and reason like 'Duyệt đơn nghỉ AL ngày 2027-01-04%'")
+              "and reason like 'Duyệt đơn nghỉ AL ngày 2026-12-07%'")
 check('Duyệt đơn: quỹ phép chỉ trừ 2 ngày', float(ledger) == -2.0, ledger)
 
 c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', E, expect=200)
 days = {x['date']: x for x in j['data']['days']}
-check('Bảng công: 04 & 08/01 là AL', days['2027-01-04']['symbol'].startswith('AL')
-      and days['2027-01-08']['symbol'].startswith('AL'), [days['2027-01-04'], days['2027-01-08']])
+check('Bảng công: 07 & 11/12 là AL', days['2026-12-07']['symbol'].startswith('AL')
+      and days['2026-12-11']['symbol'].startswith('AL'), [days['2026-12-07'], days['2026-12-11']])
 check('Bảng công: ngày lễ không bị đè bởi đơn nghỉ',
-      all(days[d0]['symbol'] == 'NL' for d0 in ('2027-01-05', '2027-01-06', '2027-01-07')),
-      [days[d0] for d0 in ('2027-01-05', '2027-01-06', '2027-01-07')])
+      all(days[d0]['symbol'] == 'NL' for d0 in ('2026-12-08', '2026-12-09', '2026-12-10')),
+      [days[d0] for d0 in ('2026-12-08', '2026-12-09', '2026-12-10')])
 
 # ── 3. WFH: quota tuần tính ngày làm việc, bỏ ngày lễ ─────────
 c, j = call('POST', '/requests', W, {'type': 'WFH', 'workDate': LEAVE_START, 'endDate': LEAVE_END,
@@ -105,16 +108,16 @@ check('WFH hiển thị 2.0 ngày làm việc', j['data']['durationText'] == '2.
 call('POST', f'/requests/{wfh_id}/approve', H, {'comment': 'ZZ holiday apply'}, expect=200)
 c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', W, expect=200)
 days = {x['date']: x for x in j['data']['days']}
-check('Bảng công WFH: 04 & 08/01 là R', days['2027-01-04']['symbol'].startswith('R')
-      and days['2027-01-08']['symbol'].startswith('R'), [days['2027-01-04'], days['2027-01-08']])
-check('Bảng công WFH: 05–07/01 vẫn là NL', all(days[d0]['symbol'] == 'NL'
-      for d0 in ('2027-01-05', '2027-01-06', '2027-01-07')))
+check('Bảng công WFH: 07 & 11/12 là R', days['2026-12-07']['symbol'].startswith('R')
+      and days['2026-12-11']['symbol'].startswith('R'), [days['2026-12-07'], days['2026-12-11']])
+check('Bảng công WFH: 08–10/12 vẫn là NL', all(days[d0]['symbol'] == 'NL'
+      for d0 in ('2026-12-08', '2026-12-09', '2026-12-10')))
 
 # ── 3b. Đơn nghỉ rơi hoàn toàn vào ngày lễ → 0 ngày, không trừ quỹ ──
 c, j = call('POST', '/requests', E2, {'type': 'LEAVE', 'leaveType': 'AL',
                                      'workDate': HOL_START, 'endDate': HOL_END,
                                      'reason': 'ZZ holiday apply leave2', 'payload': '{}'})
-check('Tạo đơn nghỉ trọn ngày lễ 05–07/01', c in (200, 201), str(j)[:200])
+check('Tạo đơn nghỉ trọn ngày lễ 08–10/12', c in (200, 201), str(j)[:200])
 leave2_id = j['data']['id']
 c, j = call('GET', f'/requests/{leave2_id}', E2, expect=200)
 check('Đơn nghỉ trọn ngày lễ = 0.0 ngày làm việc', j['data']['durationText'] == '0.0 ngày làm việc',
@@ -122,28 +125,28 @@ check('Đơn nghỉ trọn ngày lễ = 0.0 ngày làm việc', j['data']['durat
 call('POST', f'/requests/{leave2_id}/approve', H, {'comment': 'ZZ holiday apply'}, expect=200)
 ledger = psql("select coalesce(sum(amount),0) from leave_ledger where user_id="
               "(select id from users where employee_code='ACT0042') "
-              "and reason like 'Duyệt đơn nghỉ AL ngày 2027-01-05%'")
+              "and reason like 'Duyệt đơn nghỉ AL ngày 2026-12-08%'")
 check('Duyệt đơn trọn ngày lễ: không trừ quỹ phép', ledger in ('', '0'), ledger)
 c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', E2, expect=200)
 days = {x['date']: x for x in j['data']['days']}
 check('Đơn trọn ngày lễ không đè ký hiệu NL', all(days[d0]['symbol'] == 'NL'
-      for d0 in ('2027-01-05', '2027-01-06', '2027-01-07')))
+      for d0 in ('2026-12-08', '2026-12-09', '2026-12-10')))
 
 # ── 4. Bảng công HR S15 ───────────────────────────────────────
 c, j = call('GET', f'/timesheets?month={MONTH}', H, expect=200)
 row = next((r for r in j['data']['rows'] if r.get('employeeCode') == '137ACT'), None)
 check('S15 có dòng nhân viên', row is not None)
-check('S15: standardDays trừ 3 ngày lễ (18)', row.get('standardDays') == 18, row.get('standardDays'))
+check('S15: standardDays trừ 3 ngày lễ (20)', row.get('standardDays') == 20, row.get('standardDays'))
 check('S15: holidayDates trả đủ 3 ngày lễ để UI tô màu cột',
-      sorted(j['data'].get('holidayDates') or []) == ['2027-01-05', '2027-01-06', '2027-01-07'],
+      sorted(j['data'].get('holidayDates') or []) == ['2026-12-08', '2026-12-09', '2026-12-10'],
       j['data'].get('holidayDates'))
 grid = row.get('days') or row.get('daySymbols') or {}
 cells = grid if isinstance(grid, dict) else {str(x.get('day')): x.get('symbol') for x in grid}
-check('S15: ngày 05–07/01 ký hiệu NL',
+check('S15: ngày 08–10/12 ký hiệu NL',
       all(str(cells.get(str(d0))) == 'NL' or (isinstance(cells.get(str(d0)), dict) and cells[str(d0)].get('symbol') == 'NL')
-          for d0 in (5, 6, 7)), {k: cells.get(k) for k in ('4', '5', '6', '7', '8')})
-check('S15: ngày 04 & 08/01 là AL',
-      all('AL' in str(cells.get(str(d0))) for d0 in (4, 8)), {k: cells.get(k) for k in ('4', '5', '6', '7', '8')})
+          for d0 in (8, 9, 10)), {k: cells.get(k) for k in ('7', '8', '9', '10', '11')})
+check('S15: ngày 07 & 11/12 là AL',
+      all('AL' in str(cells.get(str(d0))) for d0 in (7, 11)), {k: cells.get(k) for k in ('7', '8', '9', '10', '11')})
 
 # ── 5. Xóa ngày lễ → trả lại ngày làm việc ─────────────────────
 hol_id = psql(f"select id from holidays where name='{HOLIDAY_NAME}'")
@@ -151,7 +154,25 @@ call('DELETE', f'/admin/holidays/{hol_id}', H, expect=200)
 c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', E, expect=200)
 d = j['data']
 check('Sau khi xóa lễ: holidayDays = 0', d.get('holidayDays') == 0, d.get('holidayDays'))
-check('Sau khi xóa lễ: standardDays trở lại 21', d.get('standardDays') == 21, d.get('standardDays'))
+check('Sau khi xóa lễ: standardDays trở lại 23', d.get('standardDays') == 23, d.get('standardDays'))
+
+
+def ledger_sum(request_id):
+    return float(psql(f"select coalesce(sum(amount),0) from leave_ledger where request_id='{request_id}'"))
+
+
+# ── 5b. Đối soát sổ phép: xóa lễ → đơn 2 ngày thành 5 ngày ─────
+check('Xóa lễ: sổ đơn 07–11/12 trừ đủ 5 ngày', ledger_sum(leave_id) == -5.0, ledger_sum(leave_id))
+check('Xóa lễ: đơn trọn ngày lễ bị trừ 3 ngày', ledger_sum(leave2_id) == -3.0, ledger_sum(leave2_id))
+
+# ── 5c. Thêm lại kỳ lễ → hoàn đúng phần chênh lệch, không trừ đúp ──
+c, j = call('POST', '/admin/holidays', H,
+            {'name': HOLIDAY_NAME, 'holidayDate': HOL_START, 'endDate': HOL_END, 'isPaid': True}, expect=200)
+check('Thêm lại kỳ lễ 3 ngày', j['data']['endDate'] == HOL_END)
+check('Thêm lại lễ: sổ đơn 07–11/12 về 2 ngày', ledger_sum(leave_id) == -2.0, ledger_sum(leave_id))
+check('Thêm lại lễ: đơn trọn ngày lễ về 0 ngày', ledger_sum(leave2_id) == 0.0, ledger_sum(leave2_id))
+c, j = call('GET', f'/attendance/my-timesheet?month={MONTH}', E, expect=200)
+check('Thêm lại lễ: lịch trở về 3 ngày NL', j['data'].get('holidayDays') == 3, j['data'].get('holidayDays'))
 
 cleanup()
 print('\nALL HOLIDAY APPLICATION CHECKS PASSED')
