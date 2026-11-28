@@ -554,7 +554,7 @@ Không form, không chọn ca, không nút "Xác nhận" thêm.
 | Nút | Tròn Ø **112px**, ở giữa màn hình (vùng chạm tự nhiên khi cầm 1 tay) |
 | Camera khuôn mặt | **Camera trước hiển thị ngay**, khung oval hướng dẫn; khớp hồ sơ ≥ 85% + liveness → hiện "✓ Khớp 98%" |
 | Xác thực | **5 bước chạy song song** (thiết bị · mạng nội bộ · GPS · ca · **khuôn mặt**) — **hiện từng bước ngay khi bắt đầu** |
-| Chưa đăng ký khuôn mặt | Không chấm được — hiện nút [Đăng ký khuôn mặt] (3 góc + liveness, trong mạng công ty) |
+| Chưa đăng ký khuôn mặt | Không chấm được — hiện nút [Đăng ký khuôn mặt] (3 góc + liveness, trong mạng công ty); hồ sơ mới **chờ HR duyệt** cũng chưa có hiệu lực |
 | Phản hồi rung | Rung ngay khi bấm · thành công 2 nhịp ngắn · lỗi 2 nhịp dài |
 | Chấm công khi offline | Lưu lại trên máy, đồng bộ lại khi có mạng, đánh dấu `synced_offline`; **chặn** nếu offline quá 24h |
 | GPS | Bán kính ≥ **150m**; độ chính xác GPS > 100m → **chặn**, hướng dẫn thử lại |

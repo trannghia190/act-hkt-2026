@@ -120,7 +120,10 @@ Khi bấm VÀO/RA, hệ thống chụp 1 frame và đối chiếu với **hồ s
 
 - Chưa có hồ sơ → màn hình chấm công hiện **"Chưa đăng ký khuôn mặt"** + nút [Đăng ký khuôn mặt]; **chưa chấm công được**.
 - Chụp **3 góc** (thẳng · quay trái · quay phải) + liveness; **chỉ đăng ký trong mạng nội bộ công ty**.
-- Chỉ lưu **vector đặc trưng**, không lưu ảnh thô; phải có đồng ý sinh trắc học trước khi chụp.
+- Gửi đăng ký **tạo yêu cầu `pending`** — hồ sơ **chưa có hiệu lực chấm công** cho tới khi **HR/ADMIN khác người đăng ký duyệt** (trang "Duyệt khuôn mặt"). Ảnh thô chỉ lưu tạm để HR đối chiếu, bị xoá ngay khi duyệt/từ chối; chỉ **vector đặc trưng** vào `face_profiles`.
+- HR **từ chối** kèm lý do → nhân viên thấy lý do trên trang đăng ký và có thể gửi lại ảnh mới. Không ai được tự duyệt hồ sơ của chính mình.
+- **Thông báo**: gửi yêu cầu → HR/ADMIN nhận thông báo "có hồ sơ chờ duyệt" (badge + hộp thư); duyệt/từ chối → nhân viên nhận kết quả kèm lý do. Mọi kênh bật/tắt được trong Cài đặt thông báo.
+- Phải có đồng ý sinh trắc học trước khi chụp.
 - HR **reset hồ sơ** khi nhận diện sai kéo dài (đổi diện mạo, đeo kính khác…) kèm lý do + audit log → nhân viên đăng ký lại.
 
 **Không đạt → xử lý:**

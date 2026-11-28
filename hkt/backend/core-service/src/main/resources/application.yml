@@ -76,6 +76,9 @@ app:
     dev-log: ${MAIL_DEV_LOG:false}
   services:
     ai-face-service-url: ${AI_FACE_SERVICE_URL:http://localhost:8000}
+    # Token nội bộ Core → AI cho endpoint kích hoạt khuôn mặt sau khi HR duyệt.
+    # Nginx chặn /ai-face/internal/ nên token chỉ dùng trong mạng nội bộ.
+    internal-token: ${INTERNAL_API_TOKEN:act-pulse-internal-dev}
   webauthn:
     # RP ID phải là host của origin (không gồm scheme/port). Khi demo qua tunnel HTTPS,
     # đặt WEBAUTHN_RP_ID=<tunnel-host> và WEBAUTHN_ALLOWED_ORIGINS=https://<tunnel-host>.

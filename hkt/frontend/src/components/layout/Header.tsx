@@ -132,15 +132,25 @@ export const Header: React.FC<HeaderProps> = ({
         <NotificationDropdown />
 
         {/* Face Enrollment Quick Button — chỉ nhắc khi tài khoản chưa có mẫu mặt */}
-        {user?.faceEnrolled === false && (
+        {user?.faceEnrolled !== true && (
           <button
             onClick={() => navigate('/auth/enroll-face')}
             className="grid h-9 w-9 sm:w-auto sm:px-2.5 place-items-center sm:flex sm:items-center gap-1.5 text-xs rounded-lg border bg-status-warn-soft text-status-warn border-status-warn-line font-bold transition-colors cursor-pointer"
-            title="Tài khoản chưa đăng ký khuôn mặt — bấm để đăng ký"
-            aria-label="Tài khoản chưa đăng ký khuôn mặt — bấm để đăng ký"
+            title={
+              user?.facePending
+                ? 'Hồ sơ khuôn mặt đang chờ HR duyệt'
+                : 'Tài khoản chưa đăng ký khuôn mặt — bấm để đăng ký'
+            }
+            aria-label={
+              user?.facePending
+                ? 'Hồ sơ khuôn mặt đang chờ HR duyệt'
+                : 'Tài khoản chưa đăng ký khuôn mặt — bấm để đăng ký'
+            }
           >
             <Camera className="w-3.5 h-3.5 text-accent" />
-            <span className="hidden lg:inline">Chưa ĐK Mặt</span>
+            <span className="hidden lg:inline">
+              {user?.facePending ? 'Chờ duyệt mặt' : 'Chưa ĐK Mặt'}
+            </span>
           </button>
         )}
 

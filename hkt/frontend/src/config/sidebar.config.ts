@@ -13,8 +13,8 @@ export interface NavItem {
   label: string;
   path: string;
   icon: string;
-  badgeKey?: 'todo' | 'notif' | 'reqs' | 'checkin' | 'approve' | 'dispute';
-  badgeColor?: 'accent' | 'danger' | 'warning' | 'gray';
+  badgeKey?: 'todo' | 'notif' | 'reqs' | 'checkin' | 'approve' | 'dispute' | 'face';
+  badgeColor?: 'accent' | 'danger' | 'warning';
   screenId: string;
   children?: NavChildItem[];
 }
@@ -45,6 +45,7 @@ export const COMMON_GROUPS: NavGroup[] = [
         path: '/attendance/requests',
         icon: 'FilePlus',
         badgeKey: 'reqs',
+        badgeColor: 'accent',
         screenId: 'S08',
       },
       { id: 'cal', label: 'Lịch công', path: '/attendance/calendar', icon: 'Calendar', screenId: 'S06' },
@@ -59,7 +60,7 @@ export const COMMON_GROUPS: NavGroup[] = [
     items: [
       { id: 'myokr', label: 'Tổng quan OKR', path: '/okr/dashboard', icon: 'Target', screenId: 'S20' },
       // Một workspace duy nhất: thiết lập, check-in và tự đánh giá đổi theo phase (S21/S22/S23)
-      { id: 'newokr', label: 'OKR của tôi', path: '/okr/my-okr', icon: 'Edit3', badgeKey: 'checkin', screenId: 'S21' },
+      { id: 'newokr', label: 'OKR của tôi', path: '/okr/my-okr', icon: 'Edit3', badgeKey: 'checkin', badgeColor: 'accent', screenId: 'S21' },
     ],
   },
   {
@@ -109,6 +110,7 @@ export const HR_GROUPS: NavGroup[] = [
       { id: 'shift', label: 'Ca làm việc & ngày lễ', path: '/admin/shifts', icon: 'Clock', screenId: 'S26' },
       { id: 'leavetypes', label: 'Loại nghỉ phép', path: '/admin/leave-types', icon: 'Tag', screenId: 'S32' },
       { id: 'hrdev', label: 'Quản lý thiết bị', path: '/admin/devices', icon: 'MonitorSmartphone', screenId: 'S28' },
+      { id: 'hrface', label: 'Duyệt khuôn mặt', path: '/admin/face-enrollments', icon: 'ScanFace', badgeKey: 'face', badgeColor: 'warning', screenId: 'S27b' },
     ],
   },
   {
@@ -163,6 +165,7 @@ export const DEFAULT_BADGES: Record<string, number> = {
   checkin: 0,
   approve: 0,
   dispute: 0,
+  face: 0,
 };
 
 /**

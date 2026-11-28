@@ -94,7 +94,7 @@ export const NotificationDropdown: React.FC = () => {
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-status-danger text-[10px] font-bold text-on-danger flex items-center justify-center animate-pulse">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold tabular-nums text-on-accent ring-2 ring-surface shadow-2xs">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -113,7 +113,7 @@ export const NotificationDropdown: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-xs text-ink">Trung Tâm Thông Báo</span>
                 {unreadCount > 0 && (
-                  <span className="text-[10px] bg-status-danger-soft text-status-danger px-1.5 py-0.5 rounded font-bold">
+                  <span className="inline-flex h-[18px] items-center rounded-full border border-accent-line/60 bg-accent-soft px-1.5 text-[10px] font-semibold tabular-nums text-accent-dark">
                     {unreadCount > 99 ? '99+' : unreadCount} mới
                   </span>
                 )}

@@ -13,6 +13,7 @@ import com.act.pulse.modules.attendance.service.DeviceOwnerLabels;
 import com.act.pulse.modules.attendance.service.RuleService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.auth.entity.User;
+import com.act.pulse.modules.auth.repository.FaceEnrollmentRequestRepository;
 import com.act.pulse.modules.auth.repository.FaceProfileRepository;
 import com.act.pulse.modules.auth.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -55,6 +56,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final RuleService ruleService;
     private final FaceProfileRepository faceProfileRepository;
+    private final FaceEnrollmentRequestRepository faceEnrollmentRequestRepository;
     private final UserRepository userRepository;
     private final ShiftResolver shiftResolver;
     private final RequestRepository requestRepository;
@@ -422,11 +424,16 @@ public class AttendanceServiceImpl implements AttendanceService {
         double threshold = ruleService.getInt("attendance_security", "face_match_threshold", 85) / 100.0;
         int maxAttempts = ruleService.getInt("attendance_security", "face_max_attempts", 3);
 
-        // Chưa đăng ký khuôn mặt → chặn, có nút đăng ký (S27 / S01-B)
+        // Chưa có hồ sơ active → chặn. Phân biệt "đang chờ HR duyệt" (V72) với
+        // "chưa đăng ký" để nhân viên không tưởng mất dữ liệu và đăng ký lại.
         boolean enrolled = faceProfileRepository.existsByUserIdAndStatus(userId, "active");
         if (!enrolled) {
-            layers.add(layer("FACE", "Khuôn mặt khớp hồ sơ", false,
-                    "Bạn chưa đăng ký khuôn mặt — hãy đăng ký trước khi chấm công"));
+            boolean pending =
+                    faceEnrollmentRequestRepository.existsByUserIdAndStatus(userId, "pending");
+            String message = pending
+                    ? "Hồ sơ khuôn mặt đang chờ HR duyệt — chưa thể chấm công"
+                    : "Bạn chưa đăng ký khuôn mặt — hãy đăng ký trước khi chấm công";
+            layers.add(layer("FACE", "Khuôn mặt khớp hồ sơ", false, message));
             return new FaceOutcome("not_required", null, false, null, null, false, 1, maxAttempts, null);
         }
 
@@ -665,10 +672,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         yesterdayMap.put("missingCheckout", yCheckIn && !yCheckOut);
 
         boolean faceEnrolled = faceProfileRepository.existsByUserIdAndStatus(userId, "active");
+        boolean facePending =
+                faceEnrollmentRequestRepository.existsByUserIdAndStatus(userId, "pending");
 
         out.put("today", todayMap);
         out.put("yesterday", yesterdayMap);
         out.put("faceEnrolled", faceEnrolled);
+        out.put("facePending", facePending);
         return out;
     }
 }
