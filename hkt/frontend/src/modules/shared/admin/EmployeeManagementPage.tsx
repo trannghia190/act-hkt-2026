@@ -3,7 +3,7 @@ import { Panel } from '../../../components/common/Panel';
 import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
 import { Modal } from '../../../components/common/Modal';
-import { GitPullRequest, UserCheck, AlertTriangle, ArrowRight, ShieldAlert, CheckCircle2, UserPlus, Mail, Key, Copy, Check, Eye, EyeOff, Edit2, User, Phone, Calendar, Shield, Building2, Users, UserX, X, RefreshCw, FileSpreadsheet, UploadCloud, Download, AlertCircle, FileCheck, CheckCircle } from 'lucide-react';
+import { GitPullRequest, UserCheck, AlertTriangle, ArrowRight, ShieldAlert, CheckCircle2, UserPlus, Mail, Key, Copy, Check, Eye, EyeOff, Edit2, User, Phone, Calendar, Shield, Building2, Users, UserX, X, RefreshCw, FileSpreadsheet, UploadCloud, Download, AlertCircle, FileCheck, CheckCircle, Lock, Unlock } from 'lucide-react';
 
 interface Employee {
   id: string;
@@ -646,18 +646,85 @@ export const EmployeeManagementPage: React.FC = () => {
     }
   };
 
-  // Vô hiệu hóa / Xóa mềm tài khoản nhân viên
-  const handleDeleteUser = async (emp: Employee) => {
+  // TẠM KHÓA: chặn đăng nhập & thu hồi phiên, nhưng GIỮ nguyên vị trí tổ chức (khác "Đã nghỉ").
+  const handleLock = async (emp: Employee) => {
     const reason = window.prompt(
-      `Xác nhận vô hiệu hóa / xóa tài khoản nhân sự ${emp.fullName} (${emp.employeeCode})?\n\n`
-      + `Hệ thống sẽ:\n`
-      + `• Đánh dấu ngừng hoạt động (INACTIVE)\n`
-      + `• Tự động gỡ vị trí trưởng nhóm & chuyển giao toàn bộ đơn chờ duyệt sang quản lý kế tiếp\n`
-      + `• Thu hồi toàn bộ phiên đăng nhập\n\n`
-      + `Lý do (bắt buộc):`,
-      'Vô hiệu hóa nhân sự'
+      `Tạm khóa tài khoản ${emp.fullName} (${emp.employeeCode})?\n\n`
+      + `• Chặn đăng nhập và thu hồi mọi phiên hiện tại.\n`
+      + `• Giữ nguyên nhóm, quản lý và lịch sử — mở khóa lại bất cứ lúc nào.\n\n`
+      + `Lý do tạm khóa:`,
+      'Tạm khóa tài khoản'
     );
-    if (!reason || !reason.trim()) return;
+    if (reason === null) return;
+    if (!reason.trim()) { setAddError('Cần nhập lý do tạm khóa'); return; }
+    try {
+      const res = await fetch(`/api/v1/admin/users/${emp.id}/lock`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAddError(json.message || 'Không tạm khóa được tài khoản');
+        return;
+      }
+      showToast(json.message || `Đã tạm khóa ${emp.fullName}.`);
+      fetchEmployees();
+      fetchActiveUsers();
+    } catch {
+      setAddError('Không kết nối được tới máy chủ — tài khoản chưa bị khóa.');
+    }
+  };
+
+  // MỞ KHÓA: LOCKED → ACTIVE
+  const handleUnlock = async (emp: Employee) => {
+    const reason = window.prompt(
+      `Mở khóa tài khoản ${emp.fullName} (${emp.employeeCode})?\n\nLý do mở khóa:`,
+      'Mở khóa tài khoản'
+    );
+    if (reason === null) return;
+    try {
+      const res = await fetch(`/api/v1/admin/users/${emp.id}/unlock`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ reason: reason.trim() || 'Mở khóa tài khoản' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(json.message || 'Không mở khóa được tài khoản');
+        return;
+      }
+      showToast(json.message || `Đã mở khóa ${emp.fullName}.`);
+      fetchEmployees();
+      fetchActiveUsers();
+    } catch {
+      alert('Không kết nối được tới máy chủ.');
+    }
+  };
+
+  // XÓA VĨNH VIỄN: xóa cứng nhân sự + toàn bộ dữ liệu liên quan (KHÔNG khôi phục được).
+  // Khác với "Đã nghỉ" (INACTIVE) chỉ cho nghỉ mà giữ lịch sử.
+  const handleDeleteUser = async (emp: Employee) => {
+    const typed = window.prompt(
+      `⚠️ XÓA VĨNH VIỄN nhân sự ${emp.fullName} (${emp.employeeCode})?\n\n`
+      + `Thao tác này KHÔNG THỂ khôi phục. Hệ thống sẽ xóa hẳn khỏi cơ sở dữ liệu:\n`
+      + `• Tài khoản & hồ sơ nhân sự (gỡ khỏi danh sách nhân viên)\n`
+      + `• Toàn bộ chấm công, sổ phép, đơn từ, bảng công\n`
+      + `• OKR, thông báo, thiết bị, dữ liệu khuôn mặt\n\n`
+      + `Nếu chỉ muốn cho nghỉ việc mà GIỮ lịch sử, hãy dùng nút "Đã nghỉ".\n\n`
+      + `Để xác nhận, gõ lại đúng mã nhân viên: ${emp.employeeCode}`,
+      ''
+    );
+    if (typed === null) return;
+    if (typed.trim() !== emp.employeeCode) {
+      alert('Mã nhân viên không khớp — đã hủy xóa.');
+      return;
+    }
+    const reason = window.prompt('Nhập lý do xóa (bắt buộc):', 'Xóa vĩnh viễn nhân sự');
+    if (!reason || !reason.trim()) {
+      alert('Cần nhập lý do — đã hủy xóa.');
+      return;
+    }
     try {
       const res = await fetch(`/api/v1/admin/users/${emp.id}?reason=${encodeURIComponent(reason.trim())}`, {
         method: 'DELETE',
@@ -665,7 +732,7 @@ export const EmployeeManagementPage: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        showToast(data.message || `Đã vô hiệu hóa ${emp.fullName} thành công.`);
+        showToast(data.message || `Đã xóa vĩnh viễn ${emp.fullName}.`);
         fetchEmployees();
         fetchActiveUsers();
       } else {
@@ -1118,16 +1185,28 @@ export const EmployeeManagementPage: React.FC = () => {
                           <Building2 className="w-3 h-3 text-status-info group-hover:text-canvas" />
                           <span>Chuyển nhóm</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAdminResetPassword(emp)}
-                          className="px-2.5 py-1 rounded-lg bg-status-warn-soft hover:bg-status-warn hover:text-on-warn text-status-warn border border-status-warn-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
-                          title="Cấp lại mật khẩu và gửi email kích hoạt"
-                        >
-                          <Key className="w-3 h-3 text-status-warn group-hover:text-canvas" />
-                          <span>Cấp lại pass</span>
-                        </button>
-                        {emp.status === 'INACTIVE' || emp.status === 'LOCKED' ? (
+                        {emp.status !== 'INACTIVE' && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdminResetPassword(emp)}
+                            className="px-2.5 py-1 rounded-lg bg-status-warn-soft hover:bg-status-warn hover:text-on-warn text-status-warn border border-status-warn-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
+                            title="Cấp lại mật khẩu và gửi email kích hoạt"
+                          >
+                            <Key className="w-3 h-3 text-status-warn group-hover:text-canvas" />
+                            <span>Cấp lại pass</span>
+                          </button>
+                        )}
+                        {emp.status === 'LOCKED' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleUnlock(emp)}
+                            className="px-2.5 py-1 rounded-lg bg-status-ok-soft hover:bg-status-ok hover:text-on-ok text-status-ok border border-status-ok-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
+                            title="Mở khóa tài khoản đang tạm khóa (LOCKED)"
+                          >
+                            <Unlock className="w-3 h-3 text-status-ok group-hover:text-canvas" />
+                            <span>Mở khóa</span>
+                          </button>
+                        ) : emp.status === 'INACTIVE' ? (
                           <button
                             type="button"
                             onClick={() => handleReactivate(emp)}
@@ -1141,6 +1220,15 @@ export const EmployeeManagementPage: React.FC = () => {
                           <>
                             <button
                               type="button"
+                              onClick={() => handleLock(emp)}
+                              className="px-2.5 py-1 rounded-lg bg-status-warn-soft hover:bg-status-warn hover:text-on-warn text-status-warn border border-status-warn-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
+                              title="Tạm khóa: chặn đăng nhập & thu hồi phiên, giữ nguyên vị trí tổ chức (khác Đã nghỉ)"
+                            >
+                              <Lock className="w-3 h-3 text-status-warn group-hover:text-canvas" />
+                              <span>Tạm khóa</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleResign(emp)}
                               className="px-2.5 py-1 rounded-lg bg-surface-secondary hover:bg-ink-muted hover:text-canvas text-ink border border-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
                               title="Đánh dấu đã nghỉ việc: rời khỏi tổ chức nhưng giữ lịch sử chấm công. Mã nhân viên vẫn giữ (không cấp lại được), email thì có thể cấp cho nhân viên mới."
@@ -1152,10 +1240,10 @@ export const EmployeeManagementPage: React.FC = () => {
                               type="button"
                               onClick={() => handleDeleteUser(emp)}
                               className="px-2.5 py-1 rounded-lg bg-status-danger-soft hover:bg-status-danger hover:text-white text-status-danger border border-status-danger-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
-                              title="Vô hiệu hóa tài khoản nhân sự và tự động chuyển giao đơn chờ"
+                              title="Xóa vĩnh viễn khỏi hệ thống — không thể khôi phục (khác với Đã nghỉ)"
                             >
                               <X className="w-3 h-3 text-status-danger group-hover:text-white" />
-                              <span>Xóa</span>
+                              <span>Xóa hẳn</span>
                             </button>
                           </>
                         )}
@@ -1298,9 +1386,9 @@ export const EmployeeManagementPage: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteUser(emp)}
                         className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[9px] border border-status-danger-line bg-status-danger-soft px-2.5 text-[11.5px] font-semibold text-status-danger transition-colors hover:bg-status-danger hover:text-white"
-                        title="Vô hiệu hóa tài khoản"
+                        title="Xóa vĩnh viễn — không thể khôi phục (khác với Đã nghỉ)"
                       >
-                        <X className="h-3 w-3" /> Xóa
+                        <X className="h-3 w-3" /> Xóa hẳn
                       </button>
                     </>
                   )}

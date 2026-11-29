@@ -224,8 +224,18 @@ public class AuthController {
     @PostMapping("/change-password")
     @Operation(summary = "Đổi mật khẩu tài khoản lần đầu (S01-A) hoặc định kỳ")
     public ApiResponse<Boolean> changePassword(@RequestBody ChangePasswordPayload request) {
+        // Chống IDOR: chỉ Admin/HR mới được đổi hộ người khác; còn lại luôn đổi
+        // mật khẩu của CHÍNH tài khoản đang đăng nhập, bỏ qua employeeCode client gửi.
+        String role = CurrentUser.role();
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        String targetCode = (isAdmin && request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank())
+                ? request.getEmployeeCode()
+                : CurrentUser.employeeCode();
+        if (targetCode == null || targetCode.isBlank()) {
+            throw new IllegalStateException("Chưa đăng nhập");
+        }
         boolean changed = authService.changePasswordForUser(
-                request.getEmployeeCode(),
+                targetCode,
                 request.getOldPassword(),
                 request.getNewPassword()
         );
@@ -269,8 +279,14 @@ public class AuthController {
         if (otp == null && payload != null) otp = payload.get("token");
         String newPassword = payload != null ? payload.get("newPassword") : null;
         if (newPassword == null && payload != null) newPassword = payload.get("password");
-        if (newPassword == null) newPassword = "Password@2026";
-        if (otp == null) otp = "123456";
+
+        // Bắt buộc client phải cung cấp OTP & mật khẩu mới. Trước đây endpoint
+        // mặc định otp="123456"/password="Password@2026" khi thiếu trường — biến
+        // một request ẩn danh thành chiếm tài khoản bất kỳ (kể cả Admin).
+        if (email == null || email.isBlank() || otp == null || otp.isBlank()
+                || newPassword == null || newPassword.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng cung cấp đầy đủ email, mã OTP và mật khẩu mới.");
+        }
 
         boolean ok = authService.resetPasswordWithOtp(email, otp, newPassword);
         return ApiResponse.ok(ok, "Thiết lập lại mật khẩu mới thành công!");

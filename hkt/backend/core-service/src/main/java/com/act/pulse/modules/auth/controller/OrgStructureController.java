@@ -94,6 +94,9 @@ public class OrgStructureController {
     @Autowired
     private com.act.pulse.modules.auth.service.AuthService authService;
 
+    @Autowired
+    private com.act.pulse.modules.auth.service.UserPurgeService userPurgeService;
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -1129,6 +1132,9 @@ public class OrgStructureController {
     @Operation(summary = "Admin cấp lại mật khẩu & Mở khóa Brute-Force (S40-C)")
     public ApiResponse<String> adminResetPassword(@PathVariable String id) {
         User user = findUserByIdOrCode(id);
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Nhân viên đã nghỉ việc — không thể cấp lại mật khẩu. Hãy kích hoạt lại tài khoản trước.");
+        }
         String tempPass = generateSecureRandomPassword();
         user.setMustChangePassword(true);
         user.setStatus("ACTIVE");
@@ -1350,40 +1356,125 @@ public class OrgStructureController {
                         + "Đã chuyển " + transferred + " đơn chờ duyệt sang cấp quản lý kế tiếp.");
     }
 
-    @DeleteMapping("/admin/users/{id}")
-    @Operation(summary = "Xóa mềm / Vô hiệu hóa tài khoản nhân sự (S40 / A3)")
-    public ApiResponse<Map<String, Object>> deleteEmployee(
-            @PathVariable String id,
-            @RequestParam(required = false) String replacementManagerId,
-            @RequestParam(required = false, defaultValue = "Vô hiệu hóa nhân viên khỏi hệ thống") String reason) {
+    @PostMapping("/admin/users/{id}/lock")
+    @Operation(summary = "Tạm khóa tài khoản (LOCKED) — chặn đăng nhập & thu hồi phiên, GIỮ NGUYÊN vị trí tổ chức")
+    public ApiResponse<EmployeeDto> lockEmployee(@PathVariable String id,
+                                                 @RequestBody(required = false) Map<String, Object> req) {
         User u = findUserByIdOrCode(id);
+        if (CurrentUser.userId() != null && CurrentUser.userId().equals(u.getId())) {
+            throw new RuntimeException("Không thể tự tạm khóa tài khoản của chính mình");
+        }
+        if ("INACTIVE".equalsIgnoreCase(u.getStatus())) {
+            throw new RuntimeException("Nhân viên " + u.getEmployeeCode() + " đã nghỉ việc — không thể tạm khóa");
+        }
+        if ("LOCKED".equalsIgnoreCase(u.getStatus())) {
+            return ApiResponse.ok(toEmployeeDto(u), "Tài khoản " + u.getEmployeeCode() + " đã ở trạng thái tạm khóa");
+        }
+        String reason = req != null && req.get("reason") != null && !String.valueOf(req.get("reason")).isBlank()
+                ? String.valueOf(req.get("reason")).trim()
+                : "Tạm khóa tài khoản từ trang quản lý nhân sự";
         String oldStatus = u.getStatus();
-        u.setStatus("INACTIVE");
-        u.setTeamId(null);
-        u.setManagerId(null);
+        u.setStatus("LOCKED");
         userRepository.save(u);
+        // Khác "Đã nghỉ": tạm khóa KHÔNG chuyển cấp dưới/đơn chờ; chỉ chặn phiên hiện tại.
+        authService.revokeAllSessions(u.getId(), "TẠM KHÓA: " + reason);
 
-        int transferred = cleanupDeactivatedUser(u, replacementManagerId, reason);
-
-        AuditLog audit = AuditLog.builder()
-                .action("DELETE_USER")
+        auditLogRepository.save(AuditLog.builder()
+                .action("LOCK_USER")
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: " + oldStatus)
-                .newValue("Trạng thái: INACTIVE (Vô hiệu hóa)")
+                .newValue("Trạng thái: LOCKED")
+                .reason(reason)
+                .ipAddress("127.0.0.1")
+                .build());
+
+        return ApiResponse.ok(toEmployeeDto(u),
+                "Đã tạm khóa " + u.getFullName() + " (" + u.getEmployeeCode() + "). Toàn bộ phiên đăng nhập đã bị thu hồi.");
+    }
+
+    @PostMapping("/admin/users/{id}/unlock")
+    @Operation(summary = "Mở khóa tài khoản đang tạm khóa (LOCKED) → ACTIVE")
+    public ApiResponse<EmployeeDto> unlockEmployee(@PathVariable String id,
+                                                   @RequestBody(required = false) Map<String, Object> req) {
+        User u = findUserByIdOrCode(id);
+        if (!"LOCKED".equalsIgnoreCase(u.getStatus())) {
+            throw new RuntimeException("Tài khoản " + u.getEmployeeCode() + " không ở trạng thái tạm khóa");
+        }
+        String reason = req != null && req.get("reason") != null && !String.valueOf(req.get("reason")).isBlank()
+                ? String.valueOf(req.get("reason")).trim()
+                : "Mở khóa tài khoản từ trang quản lý nhân sự";
+        u.setStatus("ACTIVE");
+        userRepository.save(u);
+
+        auditLogRepository.save(AuditLog.builder()
+                .action("UNLOCK_USER")
+                .entityName("USER")
+                .entityId(u.getId().toString())
+                .userId(CurrentUser.userId())
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userName(resolveActorName())
+                .oldValue("Trạng thái: LOCKED")
+                .newValue("Trạng thái: ACTIVE")
+                .reason(reason)
+                .ipAddress("127.0.0.1")
+                .build());
+
+        return ApiResponse.ok(toEmployeeDto(u),
+                "Đã mở khóa tài khoản " + u.getFullName() + " (" + u.getEmployeeCode() + ").");
+    }
+
+    @DeleteMapping("/admin/users/{id}")
+    @Operation(summary = "Xóa VĨNH VIỄN nhân sự cùng toàn bộ dữ liệu liên quan (không khôi phục được)")
+    public ApiResponse<Map<String, Object>> deleteEmployee(
+            @PathVariable String id,
+            @RequestParam(required = false) String replacementManagerId,
+            @RequestParam(required = false, defaultValue = "Xóa vĩnh viễn nhân sự khỏi hệ thống") String reason) {
+        User u = findUserByIdOrCode(id);
+
+        // Không cho HR tự xóa chính mình — tránh mất phiên quản trị đang dùng.
+        UUID actorId = CurrentUser.userId();
+        if (actorId != null && actorId.equals(u.getId())) {
+            throw new RuntimeException("Không thể xóa chính tài khoản đang đăng nhập.");
+        }
+
+        // Chụp lại thông tin cần cho audit/response TRƯỚC khi xóa bản ghi.
+        String oldStatus = u.getStatus();
+        String employeeCode = u.getEmployeeCode();
+        String fullName = u.getFullName();
+        String userIdStr = u.getId().toString();
+
+        // 1) Chuyển cấp dưới & đơn chờ sang quản lý kế tiếp + thu hồi phiên (tổ chức không mồ côi).
+        int transferred = cleanupDeactivatedUser(u, replacementManagerId, reason);
+
+        // 2) Ghi audit TRƯỚC khi xóa — audit_logs không FK tới user bị xóa.
+        AuditLog audit = AuditLog.builder()
+                .action("HARD_DELETE_USER")
+                .entityName("USER")
+                .entityId(userIdStr)
+                .userId(actorId)
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userName(resolveActorName())
+                .oldValue("Trạng thái: " + oldStatus + ", Mã: " + employeeCode + ", Tên: " + fullName)
+                .newValue("XÓA VĨNH VIỄN khỏi hệ thống")
                 .reason(reason)
                 .ipAddress("127.0.0.1")
                 .build();
         auditLogRepository.save(audit);
+        auditLogRepository.flush();
+
+        // 3) Xóa CỨNG: user + toàn bộ dữ liệu liên quan, NULL hóa tham chiếu chéo.
+        long deletedRecords = userPurgeService.purge(u);
 
         Map<String, Object> resp = new HashMap<>();
-        resp.put("userId", u.getId().toString());
-        resp.put("employeeCode", u.getEmployeeCode());
+        resp.put("userId", userIdStr);
+        resp.put("employeeCode", employeeCode);
         resp.put("transferredRequestsCount", transferred);
-        return ApiResponse.ok(resp, "Đã vô hiệu hóa tài khoản " + u.getFullName() + " (" + u.getEmployeeCode() + ") thành công. Đã chuyển " + transferred + " đơn chờ duyệt.");
+        resp.put("deletedRecords", deletedRecords);
+        return ApiResponse.ok(resp, "Đã xóa vĩnh viễn " + fullName + " (" + employeeCode + ") cùng " + deletedRecords + " bản ghi liên quan. Đã chuyển " + transferred + " đơn chờ duyệt.");
     }
 
     @PostMapping("/admin/users/bulk-assign-manager")
@@ -1559,12 +1650,18 @@ public class OrgStructureController {
         }
         if (req.containsKey("status") && req.get("status") != null) {
             String newStatus = String.valueOf(req.get("status")).toUpperCase().trim();
+            if (!java.util.Set.of("ACTIVE", "PENDING_ACTIVATION", "LOCKED", "INACTIVE").contains(newStatus)) {
+                throw new RuntimeException("Trạng thái không hợp lệ: " + newStatus);
+            }
             if (!newStatus.equals(u.getStatus())) {
                 u.setStatus(newStatus);
-                if ("INACTIVE".equalsIgnoreCase(newStatus) || "LOCKED".equalsIgnoreCase(newStatus)) {
+                if ("INACTIVE".equalsIgnoreCase(newStatus)) {
                     String replacementMgr = req.containsKey("replacementManagerId")
                             ? String.valueOf(req.get("replacementManagerId")).trim() : null;
                     cleanupDeactivatedUser(u, replacementMgr, "Cập nhật trạng thái người dùng thành " + newStatus);
+                } else if ("LOCKED".equalsIgnoreCase(newStatus)) {
+                    // Tạm khóa: chỉ chặn đăng nhập & thu hồi phiên, không chuyển cấp dưới/đơn chờ.
+                    authService.revokeAllSessions(u.getId(), "Cập nhật trạng thái người dùng thành LOCKED");
                 }
             }
         }

@@ -35,6 +35,12 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AI_DIR="$ROOT_DIR/hkt/backend/ai-face-service"
 CORE_DIR="$ROOT_DIR/hkt/backend/core-service"
+
+# Bí mật CHỈ DÙNG CHO DEV, dùng chung cho Core và AI (access token của Core phải
+# verify được ở AI nên hai bên cần cùng JWT_SECRET). Production dùng .env do
+# deploy-server.sh sinh ngẫu nhiên.
+export JWT_SECRET="${JWT_SECRET:-dev-jwt-secret-please-change-me-0123456789abcdef0123456789abcdef}"
+export INTERNAL_API_TOKEN="${INTERNAL_API_TOKEN:-dev-internal-token-please-change-me}"
 FRONTEND_DIR="$ROOT_DIR/hkt/frontend"
 RUN_DIR="$ROOT_DIR/.run-local"
 LOG_DIR="$RUN_DIR/logs"
@@ -324,6 +330,7 @@ start_core() {
     AI_FACE_SERVICE_URL="http://127.0.0.1:${AI_PORT}" \
     MANAGEMENT_HEALTH_MAIL_ENABLED=false \
     MAIL_DEV_LOG="${MAIL_DEV_LOG:-true}" \
+    OPENAPI_ENABLED="${OPENAPI_ENABLED:-true}" \
     SPRING_FLYWAY_OUT_OF_ORDER=true \
     exec mvn spring-boot:run
   ) >"$LOG_DIR/core-service.log" 2>&1 &

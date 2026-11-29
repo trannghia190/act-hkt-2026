@@ -16,19 +16,9 @@
     <!--
       Áp theme từ cache TRƯỚC khi React render — tránh nháy màn hình trắng.
       Mặc định (midnight-rail) đã set trên <html> và trong :root của index.css.
+      File tĩnh (không phải inline) để CSP chỉ cần `script-src 'self'`.
     -->
-    <script>
-      (function () {
-        try {
-          var t = localStorage.getItem('act_theme');
-          if (t === 'ascend-clean' || t === 'midnight-rail' || t === 'bento-studio') {
-            document.documentElement.dataset.theme = t;
-          }
-        } catch (e) {
-          /* private mode — dùng theme mặc định */
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

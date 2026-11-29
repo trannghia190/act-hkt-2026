@@ -3,6 +3,16 @@ server:
   servlet:
     context-path: /api/v1
 
+# Swagger/OpenAPI mặc định TẮT để không phơi bày toàn bộ bề mặt API ở
+# production. Bật khi cần: OPENAPI_ENABLED=true (chỉ dùng ở môi trường dev).
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /swagger-ui.html
+
 spring:
   application:
     name: pulse-core-service
@@ -66,8 +76,10 @@ app:
     # Tự động xoá thông báo ĐÃ ĐỌC cũ hơn số ngày này; chưa đọc luôn được giữ.
     retention-days: ${NOTIFICATION_RETENTION_DAYS:90}
   jwt:
-    # HS512 yêu cầu tối thiểu 64 byte (512 bit). Thay bằng secret riêng khi triển khai.
-    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    # HS512 yêu cầu tối thiểu 64 byte (512 bit). KHÔNG có giá trị mặc định:
+    # production BẮT BUỘC đặt JWT_SECRET (deploy-server.sh tự sinh). Khi trống,
+    # JwtService dùng khoá ngẫu nhiên tạm thời cho mỗi lần khởi động.
+    secret: ${JWT_SECRET:}
     expiration-ms: 900000          # 15 phút — business docs/01 §3.2
     refresh-expiration-ms: 604800000 # 7 ngày — business docs/01 §3.2
   mail:
@@ -97,9 +109,3 @@ app:
       public-key: ${VAPID_PUBLIC_KEY:}
       private-key: ${VAPID_PRIVATE_KEY:}
       subject: ${VAPID_SUBJECT:mailto:it@act-corp.internal}
-
-springdoc:
-  api-docs:
-    path: /v3/api-docs
-  swagger-ui:
-    path: /swagger-ui.html

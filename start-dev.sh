@@ -20,6 +20,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="$ROOT_DIR/hkt/deploy/docker/docker-compose.yml"
 FRONTEND_DIR="$ROOT_DIR/hkt/frontend"
 
+# Bí mật CHỈ DÙNG CHO DEV — Docker Compose đọc các biến này để truyền cho cả
+# core-service và ai-face-service (phải trùng nhau để AI verify được JWT).
+export JWT_SECRET="${JWT_SECRET:-dev-jwt-secret-please-change-me-0123456789abcdef0123456789abcdef}"
+export INTERNAL_API_TOKEN="${INTERNAL_API_TOKEN:-dev-internal-token-please-change-me}"
+
 print_banner() {
   echo -e "${CYAN}${BOLD}"
   echo "  █████╗  ██████╗████████╗     ██╗  ██╗██╗  ██╗████████╗    ██████╗  ██████╗ ██████╗  ██████╗ "

@@ -2,6 +2,8 @@ import os
 import sys
 import hmac
 import json
+import time
+import hashlib
 import base64
 import logging
 import asyncio
@@ -33,12 +35,16 @@ app = FastAPI(
     version="2.1.0",
 )
 
+_ai_allowed_origins = [o.strip() for o in os.environ.get(
+    "AI_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173",
+).split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_ai_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Internal-Token"],
 )
 
 # ====================================================
@@ -64,6 +70,9 @@ DATABASE_URL = os.environ.get(
 # Token nội bộ cho endpoint kích hoạt khuôn mặt sau khi HR duyệt. Endpoint
 # /internal/* bị nginx chặn từ ngoài; giá trị mặc định dùng cho dev local.
 INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "act-pulse-internal-dev")
+# Cùng secret HS512 với Core Service để xác thực chữ ký access token của người
+# dùng (trình duyệt gọi trực tiếp /ai-face/api/v1/face/verify-json).
+JWT_SECRET = os.environ.get("JWT_SECRET", "").encode("utf-8")
 
 
 def require_internal_token(token: Optional[str]) -> None:
@@ -397,20 +406,53 @@ class VerifyJsonRequest(BaseModel):
     similarity_threshold: Optional[float] = Field(None, description="Dynamic similarity threshold from rules (e.g. 0.85)")
 
 
-def extract_claims_from_token(token: str) -> Optional[dict]:
-    """Extracts payload claims from JWT token without throwing exceptions."""
+def _b64url_decode(part: str) -> bytes:
+    rem = len(part) % 4
+    if rem > 0:
+        part += "=" * (4 - rem)
+    return base64.urlsafe_b64decode(part.encode("utf-8"))
+
+
+def verify_access_token(token: str) -> Optional[dict]:
+    """Xác thực chữ ký HS512 + hạn dùng của access token do Core Service phát hành.
+
+    Trước đây service chỉ base64-decode payload mà KHÔNG kiểm tra chữ ký, nên ai
+    cũng có thể tự tạo token với role=ADMIN. Hàm này thay thế hoàn toàn việc đó.
+    """
+    if not JWT_SECRET:
+        logger.error("JWT_SECRET chưa được cấu hình — không thể xác thực token người dùng")
+        return None
     try:
         parts = token.strip().split(".")
-        if len(parts) >= 2:
-            payload_b64 = parts[1]
-            rem = len(payload_b64) % 4
-            if rem > 0:
-                payload_b64 += "=" * (4 - rem)
-            payload_json = base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8")
-            return json.loads(payload_json)
+        if len(parts) != 3:
+            return None
+        signing_input = f"{parts[0]}.{parts[1]}".encode("utf-8")
+        expected_sig = hmac.new(JWT_SECRET, signing_input, hashlib.sha512).digest()
+        if not hmac.compare_digest(expected_sig, _b64url_decode(parts[2])):
+            return None
+        claims = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
+        if claims.get("typ") != "access":
+            return None
+        exp = claims.get("exp")
+        if exp is not None and float(exp) < time.time():
+            return None
+        return claims
     except Exception as e:
-        logger.warning("Failed to decode token claims: %s", e)
-    return None
+        logger.warning("Xác thực token thất bại: %s", e)
+        return None
+
+
+def authorize_face_caller(authorization: Optional[str], x_internal_token: Optional[str]) -> dict:
+    """Chấp nhận Core Service (token nội bộ) hoặc người dùng đã đăng nhập (JWT hợp lệ)."""
+    if x_internal_token and hmac.compare_digest(x_internal_token, INTERNAL_API_TOKEN):
+        return {"internal": True, "admin": True, "ec": None}
+    if authorization and authorization.startswith("Bearer "):
+        claims = verify_access_token(authorization.split(" ", 1)[1].strip())
+        if claims:
+            role = (claims.get("role") or "").upper()
+            return {"internal": False, "admin": role in ("ADMIN", "HR_ADMIN"), "ec": claims.get("ec")}
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Yêu cầu đăng nhập để sử dụng dịch vụ khuôn mặt.")
 
 
 class EnrollJsonRequest(BaseModel):
@@ -802,8 +844,11 @@ async def delete_enrolled_employee(employee_code: str,
 
 
 @app.post("/api/v1/face/verify-json", response_model=VerifyResponse, summary="1:N Face Verification (JSON)", tags=["Biometrics"])
-def verify_face_json(payload: VerifyJsonRequest):
-    """1:N automated facial identification. Searches all enrolled employees to find best match."""
+def verify_face_json(payload: VerifyJsonRequest,
+                     authorization: Optional[str] = Header(None),
+                     x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token")):
+    """1:N automated facial identification. Requires an authenticated caller."""
+    auth_ctx = authorize_face_caller(authorization, x_internal_token)
     img = decode_image_from_base64_or_bytes(payload.image)
     quality_ok, quality_err = check_image_quality(img)
     if not quality_ok:
@@ -882,7 +927,16 @@ def verify_face_json(payload: VerifyJsonRequest):
         else float(os.environ.get("FACE_SIMILARITY_THRESHOLD", "0.85"))
     )
 
-    expected_code = payload.expected_employee_code.strip().lower() if payload.expected_employee_code else None
+    # Người dùng thường chỉ được đối chiếu với CHÍNH mình — tránh dò danh tính
+    # đồng nghiệp từ ảnh. Core (internal) và Admin/HR được phép 1:N để phát hiện
+    # chấm công hộ.
+    allow_cross_identity = auth_ctx["internal"] or auth_ctx["admin"]
+    if not allow_cross_identity:
+        expected_code = (auth_ctx.get("ec") or "").strip().lower() or None
+        if not expected_code:
+            raise HTTPException(status_code=403, detail="Tài khoản chưa gắn mã nhân viên để đối chiếu khuôn mặt.")
+    else:
+        expected_code = payload.expected_employee_code.strip().lower() if payload.expected_employee_code else None
 
     # Step 1: Targeted 1:1 check for logged-in user
     expected_candidate = candidates.get(expected_code) if expected_code else None
@@ -927,7 +981,7 @@ def verify_face_json(payload: VerifyJsonRequest):
             )
 
         # Case B: Face does NOT match logged-in user, but matches another enrolled employee strongly
-        if best_cand is not None and best_cand["employee_code"].lower() != expected_code and best_conf >= effective_threshold and best_conf > (expected_conf + 0.10):
+        if allow_cross_identity and best_cand is not None and best_cand["employee_code"].lower() != expected_code and best_conf >= effective_threshold and best_conf > (expected_conf + 0.10):
             return VerifyResponse(
                 is_matched=False,
                 similarity_score=best_conf,
@@ -991,29 +1045,30 @@ def verify_face_json(payload: VerifyJsonRequest):
 async def verify_face_multipart(
     image: UploadFile = File(...),
     expected_employee_code: Optional[str] = Form(None),
+    authorization: Optional[str] = Header(None),
+    x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token"),
 ):
     """Multipart form-data wrapper for face verification."""
     data = await image.read()
     b64_str = base64.b64encode(data).decode("utf-8")
     payload = VerifyJsonRequest(image=b64_str, expected_employee_code=expected_employee_code)
-    return verify_face_json(payload)
+    return verify_face_json(payload, authorization, x_internal_token)
 
 
 @app.post("/api/v1/face/enroll-json", response_model=EnrollResponse, summary="Biometric Enrollment (JSON)", tags=["Biometrics"])
-async def enroll_face_json(payload: EnrollJsonRequest, authorization: Optional[str] = Header(None)):
-    """Registers an employee biometric profile using a single or multi-angle face photo."""
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.split(" ")[1]
-        claims = extract_claims_from_token(token)
-        if claims:
-            token_ec = claims.get("ec")
-            token_role = claims.get("role")
-            is_admin_user = token_role in ["ADMIN", "HR_ADMIN"]
-            if not is_admin_user and token_ec and token_ec.strip().lower() != payload.employee_code.strip().lower():
-                raise HTTPException(
-                    status_code=403,
-                    detail=f"Không được đăng ký khuôn mặt hộ người khác. Tài khoản đăng nhập là {token_ec}, không thể đăng ký cho {payload.employee_code}."
-                )
+async def enroll_face_json(payload: EnrollJsonRequest,
+                           authorization: Optional[str] = Header(None),
+                           x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token")):
+    """Registers an employee biometric profile. Requires an authenticated caller."""
+    auth_ctx = authorize_face_caller(authorization, x_internal_token)
+    if not auth_ctx["internal"]:
+        # Chỉ chính chủ hoặc Admin/HR mới được đăng ký khuôn mặt.
+        token_ec = (auth_ctx.get("ec") or "").strip().lower()
+        if not auth_ctx["admin"] and token_ec != payload.employee_code.strip().lower():
+            raise HTTPException(
+                status_code=403,
+                detail=f"Không được đăng ký khuôn mặt hộ người khác. Tài khoản đăng nhập là {auth_ctx.get('ec')}, không thể đăng ký cho {payload.employee_code}."
+            )
 
     img = decode_image_from_base64_or_bytes(payload.frontal_image)
     quality_ok, quality_err = check_image_quality(img)
@@ -1095,6 +1150,8 @@ async def enroll_face_multipart(
     frontal_image: UploadFile = File(...),
     left_image: Optional[UploadFile] = File(None),
     right_image: Optional[UploadFile] = File(None),
+    authorization: Optional[str] = Header(None),
+    x_internal_token: Optional[str] = Header(None, alias="X-Internal-Token"),
 ):
     """Multipart form-data wrapper for biometric enrollment."""
     data = await frontal_image.read()
@@ -1114,7 +1171,7 @@ async def enroll_face_multipart(
         left_image=l_b64,
         right_image=r_b64,
     )
-    return await enroll_face_json(payload)
+    return await enroll_face_json(payload, authorization, x_internal_token)
 
 
 # ====================================================

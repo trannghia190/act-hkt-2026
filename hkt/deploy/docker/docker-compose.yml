@@ -27,7 +27,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
     ports:
       # Production: PUBLISH_HOST=127.0.0.1 để DB không lộ ra internet.
-      - "${PUBLISH_HOST:-0.0.0.0}:${POSTGRES_PORT:-5432}:5432"
+      - "${PUBLISH_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -43,7 +43,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "${PUBLISH_HOST:-0.0.0.0}:${REDIS_PORT:-16379}:6379"
+      - "${PUBLISH_HOST:-127.0.0.1}:${REDIS_PORT:-16379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -61,7 +61,7 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "${PUBLISH_HOST:-0.0.0.0}:${CORE_PORT:-8080}:8080"
+      - "${PUBLISH_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pulse_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
@@ -73,10 +73,13 @@ services:
       SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
       SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
       MAIL_DEV_LOG: ${MAIL_DEV_LOG:-false}
-      # PHẢI đặt secret riêng trong production (deploy-server.sh tự sinh).
-      # Default trùng application.yml để dev không phải cấu hình gì.
-      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      # BẮT BUỘC đặt secret riêng (deploy-server.sh tự sinh). Không có default:
+      # dev dùng run-local.sh / start-dev.sh export JWT_SECRET dùng chung với AI;
+      # production lấy từ .env.
+      JWT_SECRET: ${JWT_SECRET:-}
       AI_FACE_SERVICE_URL: http://ai-face-service:8000
+      # Phải TRÙNG với biến của ai-face-service (bên dưới) để Core gọi nội bộ được.
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-act-pulse-internal-dev}
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Ascend Tech}
       WEBAUTHN_ALLOWED_ORIGINS: ${WEBAUTHN_ALLOWED_ORIGINS:-http://localhost:3000}
@@ -106,10 +109,15 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "${PUBLISH_HOST:-0.0.0.0}:${AI_PORT:-8000}:8000"
+      - "${PUBLISH_HOST:-127.0.0.1}:${AI_PORT:-8000}:8000"
     environment:
       # Mật khẩu production nên là chuỗi URL-safe (script sinh hex) vì nằm trong URL.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres123}@postgres:5432/${POSTGRES_DB:-pulse_db}
+      # Dùng chung với core-service để xác thực JWT người dùng & token nội bộ.
+      JWT_SECRET: ${JWT_SECRET:-}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-act-pulse-internal-dev}
+      # Origin được phép gọi trực tiếp AI (CORS); mặc định chỉ localhost.
+      AI_ALLOWED_ORIGINS: ${AI_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
     depends_on:
       postgres:
         condition: service_healthy

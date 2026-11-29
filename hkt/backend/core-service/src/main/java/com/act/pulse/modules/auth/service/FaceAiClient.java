@@ -65,7 +65,9 @@ public class FaceAiClient {
             body.put("right_image", rightImage);
         }
 
-        JsonNode json = post(baseUrl() + "/api/v1/face/enroll-json", body, null, 60);
+        // Trích vector là thao tác server-to-server → phải gửi token nội bộ; AI
+        // service sẽ từ chối mọi request enroll không có chứng thực.
+        JsonNode json = post(baseUrl() + "/api/v1/face/enroll-json", body, internalToken, 60);
         JsonNode emb = json.path("embedding");
         if (!emb.isArray() || emb.size() < 32) {
             throw new IllegalStateException("AI Face Service không trả về vector khuôn mặt hợp lệ.");

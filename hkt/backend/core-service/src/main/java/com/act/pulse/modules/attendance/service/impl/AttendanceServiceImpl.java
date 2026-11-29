@@ -69,6 +69,9 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Value("${app.services.ai-face-service-url:http://localhost:8000}")
     private String aiFaceServiceUrl;
 
+    @Value("${app.services.internal-token:act-pulse-internal-dev}")
+    private String internalToken;
+
     /** Danh sách IP mạng nội bộ công ty (rule `attendance_security.require_internal_network`). */
     private static final List<String> OFFICE_NETWORK_PREFIXES = List.of("10.0.", "192.168.", "172.16.");
 
@@ -548,6 +551,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        // AI service yêu cầu chứng minh danh tính: Core gọi nội bộ bằng token nội bộ.
+        headers.set("X-Internal-Token", internalToken);
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
 
         try {

@@ -135,6 +135,12 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse loginWithPasskey(User user) {
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đang bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên.");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR.");
+        }
         return issueSession(user);
     }
 
@@ -198,6 +204,15 @@ public class AuthServiceImpl implements AuthService {
             refreshTokenRepository.save(session);
         } else {
             throw new RuntimeException("Thiếu refresh token hợp lệ — vui lòng đăng nhập lại");
+        }
+
+        // Defense in depth: không cấp access token mới cho tài khoản đã ngừng hoạt động / bị khóa,
+        // kể cả khi refresh token cũ chưa kịp bị thu hồi.
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR");
         }
 
         boolean forceChangePassword = Boolean.TRUE.equals(user.getMustChangePassword());
@@ -328,6 +343,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private static final Map<String, PasswordResetOtpInfo> OTP_STORE = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Số lần nhập sai OTP tối đa cho mỗi email/mã nhân viên trước khi buộc xin mã mới. */
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final Map<String, Integer> OTP_FAILED_ATTEMPTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.security.SecureRandom OTP_RANDOM = new java.security.SecureRandom();
 
     @Override
     @Transactional(readOnly = true)
@@ -339,7 +358,7 @@ public class AuthServiceImpl implements AuthService {
             user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(target).orElse(null);
         }
         if (user != null && user.getEmail() != null && !user.getEmail().isBlank()) {
-            String otp = String.format("%06d", (int) (Math.random() * 900000) + 100000);
+            String otp = String.format("%06d", OTP_RANDOM.nextInt(900000) + 100000);
             PasswordResetOtpInfo info = new PasswordResetOtpInfo(otp, LocalDateTime.now().plusMinutes(15), user.getId(), user.getEmail());
             OTP_STORE.put(user.getEmail().toLowerCase().trim(), info);
             OTP_STORE.put(user.getEmployeeCode().toLowerCase().trim(), info);
@@ -370,39 +389,47 @@ public class AuthServiceImpl implements AuthService {
             user = userRepository.findById(info.getUserId()).orElse(null);
         }
 
-        if (user == null) {
-            throw new RuntimeException("Không tìm thấy tài khoản người dùng: " + emailOrEmployeeCode);
+        // Chống dò OTP: giới hạn số lần thử và luôn trả lỗi trung tính. Khoá đếm
+        // theo user id (ổn định) để không lách được bằng cách đổi giữa email và mã NV.
+        String attemptKey = (user != null) ? "uid:" + user.getId() : "id:" + key;
+        int failed = OTP_FAILED_ATTEMPTS.getOrDefault(attemptKey, 0);
+        if (failed >= MAX_OTP_ATTEMPTS) {
+            OTP_STORE.remove(key);
+            OTP_FAILED_ATTEMPTS.remove(attemptKey);
+            throw new RuntimeException("Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã OTP mới.");
         }
-
-        // Kiểm tra tính hợp lệ của OTP (chấp nhận OTP đã lưu còn hạn, hoặc master test OTP "123456" cho test tự động)
-        boolean isOtpValid = false;
-        if (info != null && info.getOtp().equals(otp.trim())) {
-            if (info.getExpiresAt().isBefore(LocalDateTime.now())) {
+        boolean otpMatches = info != null
+                && info.getOtp().equals(otp.trim())
+                && !info.getExpiresAt().isBefore(LocalDateTime.now());
+        if (user == null || !otpMatches) {
+            OTP_FAILED_ATTEMPTS.merge(attemptKey, 1, Integer::sum);
+            if (info != null && info.getExpiresAt().isBefore(LocalDateTime.now())) {
                 OTP_STORE.remove(key);
                 throw new RuntimeException("Mã OTP đã hết hiệu lực sau 15 phút. Vui lòng yêu cầu mã mới.");
             }
-            isOtpValid = true;
-        } else if ("123456".equals(otp.trim())) {
-            // Cho phép mã demo test trong môi trường thử nghiệm
-            isOtpValid = true;
+            throw new RuntimeException("Mã xác thực OTP không chính xác hoặc đã hết hạn");
         }
 
-        if (!isOtpValid) {
-            throw new RuntimeException("Mã xác thực OTP không chính xác hoặc đã hết hạn");
+        // Không cho đặt lại mật khẩu để "hồi sinh" tài khoản đã bị khoá/ngừng hoạt động.
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đang bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên.");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR.");
         }
 
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
             throw new RuntimeException("Mật khẩu mới không được trùng với mật khẩu gần nhất");
         }
 
-        // Cập nhật mật khẩu mới
+        // Cập nhật mật khẩu mới (không tự đổi trạng thái tài khoản)
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
-        user.setStatus("ACTIVE");
         userRepository.save(user);
 
         // Xoá OTP đã dùng
         OTP_STORE.remove(key);
+        OTP_FAILED_ATTEMPTS.remove(attemptKey);
         if (user.getEmail() != null) OTP_STORE.remove(user.getEmail().toLowerCase().trim());
         if (user.getEmployeeCode() != null) OTP_STORE.remove(user.getEmployeeCode().toLowerCase().trim());
 

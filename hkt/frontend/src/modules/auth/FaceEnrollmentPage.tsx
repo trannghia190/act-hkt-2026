@@ -328,8 +328,8 @@ export const FaceEnrollmentPage: React.FC = () => {
     setVerifyResult(null);
 
     try {
-      // Kiểm tra khuôn mặt gọi AI service; AI service không yêu cầu token,
-      // nhưng vẫn gửi kèm token để proxy/audit thống nhất.
+      // Kiểm tra khuôn mặt gọi AI service; AI BẮT BUỘC access token hợp lệ để
+      // chống dò danh tính. Thiếu token → AI trả 401.
       const coreHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
       if (user?.accessToken) {
         coreHeaders['Authorization'] = `Bearer ${user.accessToken}`;

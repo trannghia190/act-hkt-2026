@@ -406,9 +406,10 @@ generate_env() {
     fi
   fi
 
-  local pg_pass jwt_secret
+  local pg_pass jwt_secret internal_token
   pg_pass="$(gen_secret_hex 16)"
   jwt_secret="$(gen_secret_hex 32)"
+  internal_token="$(gen_secret_hex 32)"
 
   umask 077
   {
@@ -436,6 +437,8 @@ generate_env() {
     echo
     echo "# --- JWT (HS512, không đổi sau khi đã có người dùng) ---"
     echo "JWT_SECRET=${jwt_secret}"
+    echo "# --- Token nội bộ Core <-> AI (phải trùng ở cả hai service) ---"
+    echo "INTERNAL_API_TOKEN=${internal_token}"
     echo
     echo "# --- Email: để trống -> bỏ qua gửi mail. Điền SMTP để bật. ---"
     echo "MAIL_DEV_LOG=false"
