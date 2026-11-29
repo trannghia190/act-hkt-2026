@@ -132,30 +132,28 @@ Hệ thống gồm 2 phân hệ nghiệp vụ (chấm công và OKR) cùng dùng
 |---|---|---|
 | `id` | Định danh lần đăng ký | Khóa chính |
 | `user_id` | Nhân viên sở hữu thiết bị | Tham chiếu `User` |
-| `device_fingerprint` | Dấu vân thiết bị | Băm từ canvas + screen + user-agent; là khoá nhận diện thiết bị |
-| `device_name` | Tên thiết bị hiển thị | VD: "iPhone 15" |
-| `platform` | Hệ điều hành/nền tảng | VD: "iOS 18.2" |
-| `status` | Trạng thái thiết bị | `pending` (chờ duyệt) \| `active` (đang dùng) \| `revoked` (đã thu hồi) \| `replaced` (đã bị thay thế) |
-| `registered_at` | Thời điểm đăng ký | Bắt buộc |
-| `last_seen_at` | Lần cuối nhìn thấy thiết bị | Dùng để phát hiện thiết bị 90 ngày không dùng |
+| `device_fingerprint` | Khoá nhận diện thiết bị (`deviceKey`) | Chuỗi ngẫu nhiên do client sinh, lưu trong storage của trình duyệt; máy đăng ký trước bản nâng cấp vẫn nhận fingerprint cũ (`web-…`) để tự chuyển đổi |
+| `device_name` / `device_model` / `os_version` / `device_type` | Tên máy, model, hệ điều hành, loại máy | Chỉ để hiển thị cho nhân viên/HR |
+| `is_approved` | Đã được dùng để chấm công chưa | `false` = chờ duyệt · `true` = đang hoạt động |
 | `approved_by` | Người duyệt | Người dùng có quyền HR |
-| `approved_at` | Thời điểm duyệt | Ghi khi chuyển sang `active` |
-| `revoked_by` | Người thu hồi | HR hoặc chính nhân viên tự gỡ |
-| `revoked_at` | Thời điểm thu hồi | Ghi khi chuyển sang `revoked` |
-| `revoke_reason` | Lý do thu hồi | Bắt buộc khi HR thu hồi |
-| `is_additional` | Máy thêm (ngoài hạn mức gốc) | Máy thêm được duyệt khi nhân viên đã đủ hạn mức thiết bị. Gỡ máy này → hạn mức tự động về lại mặc định |
-| `granted_until` | Hạn dùng tuỳ chọn cho máy thêm | Có thể để trống = dùng vô thời hạn |
+| `request_reason` | Lý do nhân viên nhập khi vượt hạn mức | Bắt buộc với máy vượt hạn mức, hiển thị cho HR |
+| `last_active_at` | Lần cuối chấm công bằng máy này | Chỉ để hiển thị |
+| `hardware_fingerprint` | Chữ ký cấu hình phần cứng (màn hình, GPU, số core, timezone…) | Không phụ thuộc trình duyệt; chỉ để HR đối chiếu |
+| `hardware_mismatch_at` | Lần đầu phát hiện cấu hình phần cứng khác lúc đăng ký | Ghi audit `DEVICE_HARDWARE_MISMATCH`; **không** chặn chấm công |
 
 > Với `max_devices = 2` (mặc định) thì mỗi user có tối đa **2 thiết bị** đang hoạt động.
-> Thêm thiết bị thứ 3 → tạo yêu cầu kèm lý do, chờ HR duyệt.
+> Thiết bị đăng ký khi **còn hạn mức** được kích hoạt ngay; đăng ký máy vượt hạn mức
+> → tạo yêu cầu kèm lý do, chờ HR duyệt.
 
-> **Không có bảng "ngoại lệ" riêng.** Hạn mức thiết bị được suy ra từ chính danh sách thiết bị
-> đang hoạt động — nên không thể lệch với thực tế. Xem `device_allowance` bên dưới.
+> **Không có bảng "ngoại lệ" riêng.** Hạn mức được suy ra từ chính số thiết bị đã duyệt
+> (`is_approved = true`) của nhân viên — xoá bớt máy là hạn mức tự về, không cần cập nhật gì thêm.
 
-- Nhân viên đăng ký thiết bị lần đầu (web tự sinh fingerprint: canvas + screen + user-agent hash).
+- Nhân viên đăng ký thiết bị lần đầu (web tự sinh `deviceKey` ngẫu nhiên, lưu trong trình duyệt).
 - Mỗi user tối đa **2 thiết bị đang hoạt động** (`max_devices`, cấu hình được trong C10).
 - Chấm công từ thiết bị chưa được duyệt → **từ chối** + ghi log.
-- **Thiết bị mới không tự đăng ký được** — luôn tạo yêu cầu chờ HR duyệt (xem §2.1).
+- **Thiết bị đăng ký trong hạn mức được kích hoạt ngay**; máy vượt hạn mức mới phải
+  chờ HR duyệt (xem §2.1).
+- Thiết bị đã duyệt **không có thời hạn**: chỉ mất hiệu lực khi bị xoá khỏi danh sách.
 
 ### Hồ sơ khuôn mặt (xác thực khi chấm công)
 
@@ -181,33 +179,42 @@ Nguyên tắc:
 - Nhân viên chưa có hồ sơ → **chưa chấm công được**; bấm "Đăng ký khuôn mặt" (3 góc + liveness) trong mạng công ty.
 - HR **reset hồ sơ** khi nhận diện sai kéo dài (đổi diện mạo, phẫu thuật, kính…) kèm lý do + audit log.
 
-### 2.1. Vòng đời thiết bị — đăng ký / duyệt / thay thế / thu hồi
+### 2.1. Vòng đời thiết bị — đăng ký / duyệt / xoá
 
 Vì `max_devices = 2`, **quy trình đổi máy là hành trình phổ biến**, không phải trường hợp hiếm.
 Thiết kế phải đảm bảo nhân viên **không bao giờ mất công** vì việc đổi máy.
 
 > **Luồng đăng ký thiết bị mới:**
 >
-> 1. Nhân viên bấm "Đăng ký thiết bị mới".
-> 2. Hệ thống tạo **yêu cầu thiết bị** ở trạng thái *"chờ duyệt"*.
-> 3. Đồng thời tạo **ApprovalTask cho HR** (approval engine dùng chung).
-> 4. **HR duyệt** → thiết bị chuyển sang *"đang hoạt động"*. Nếu nhân viên **đã đủ hạn mức thiết bị** (mặc định 2 máy) → máy này được đánh dấu là **"máy thêm"** và hạn mức **tăng thêm 1**.
-> 5. **HR từ chối** → thiết bị chuyển sang *"đã thu hồi"* kèm lý do, nhân viên nhận thông báo.
+> 1. Nhân viên bấm "Đăng ký thiết bị" — trang đăng ký chính trình duyệt đang mở
+>    (`deviceKey` sinh ngẫu nhiên và lưu tại máy).
+> 2. Server đếm số thiết bị **đã duyệt** của nhân viên so với `max_devices`:
+>    - **Còn hạn mức** → thiết bị được kích hoạt ngay (`is_approved = true`), dùng chấm
+>      công được luôn, không cần lý do hay chờ HR.
+>    - **Đã đủ hạn mức** → bắt buộc nhập lý do, yêu cầu chỉ nhận từ mạng nội bộ công ty;
+>      thiết bị ở trạng thái *"chờ duyệt"* (`is_approved = false`).
+> 3. **HR duyệt** yêu cầu vượt hạn mức → thiết bị chuyển sang *"đang hoạt động"*,
+>    ghi người duyệt + audit log.
+> 4. **HR xoá** yêu cầu đang chờ → hàng thiết bị bị xoá khỏi danh sách.
 
-**Nhân viên tự gỡ thiết bị:**
+> **Xoá thiết bị (thay cho "thu hồi"):**
+>
+> Nhân viên xoá thiết bị của mình, hoặc HR xoá bất kỳ thiết bị nào. Hàng thiết bị bị xoá
+> khỏi `devices` → máy đó **mất hiệu lực chấm công tức thì** và hạn mức của nhân viên
+> **tự do ra ngay** (không có bảng hạn mức riêng).
+> Lịch sử chấm công vẫn giữ nguyên: `attendance_logs.device_id` chuyển thành `NULL`
+> (FK `ON DELETE SET NULL`), không xoá log.
+> Thiết bị đã duyệt **không có ngày hết hạn** — chỉ mất hiệu lực khi bị xoá.
 
-> Nhân viên bấm "Gỡ thiết bị" → thiết bị chuyển sang *"đã thu hồi"* (lý do: **nhân viên tự gỡ**).
-> Nếu đó là **máy thêm** → hạn mức **tự động về lại mặc định (2 máy)**.
-
-> Đây là cách đổi máy thông thường: **gỡ máy cũ + gửi yêu cầu thêm máy mới** →
-> HR duyệt → nhân viên lại có đủ 2 máy. Không cần khái niệm "ngoại lệ" ở bất kỳ đâu.
+> Đây là cách đổi máy thông thường: **xoá máy cũ (nếu đã đủ hạn mức) + đăng ký máy mới**
+> → máy mới trong hạn mức kích hoạt ngay. Không cần khái niệm "ngoại lệ" ở bất kỳ đâu.
 
 **Hạn mức thiết bị được tính động — không có bảng riêng:**
 
 | Khái niệm | Cách tính | Ý nghĩa |
 |---|---|---|
-| `device_allowance` | Hạn mức gốc (mặc định 2) + số máy thêm đang hoạt động | Số thiết bị nhân viên được dùng đồng thời |
-| Số máy thêm đang hoạt động | Đếm các thiết bị có `status = active` **và** `is_additional = true` của nhân viên đó | Tự động về 2 khi nhân viên gỡ máy thêm |
+| Số máy đang hoạt động | Đếm các thiết bị có `is_approved = true` của nhân viên đó | So với `max_devices` để quyết định tự duyệt hay chờ HR |
+| Hạn mức còn lại | `max_devices` − số máy đang hoạt động | Xoá một máy → hạn mức tự về, không cần cập nhật gì thêm |
 
 **Rủi ro của việc dùng nhiều máy — và tại sao vẫn an toàn:**
 
@@ -225,88 +232,74 @@ Thiết kế phải đảm bảo nhân viên **không bao giờ mất công** v�
 
 | Tình huống | Cách xử lý | Mục đích |
 |---|---|---|
-| **Đổi máy** (mua máy mới, hết hạn) | Duyệt → thiết bị mới `active`, thiết bị cũ `replaced` | Không mất công, không cần xóa lịch sử cũ |
-| **Mất / bị trộm máy** | HR thu hồi thiết bị cũ (`revoked`) **ngay lập tức** | Đóng lỗ hổng gian lận — thiết bị cũ không chấm công được nữa |
-| **Hết hạn thiết bị cũ** (90 ngày không dùng) | Tự động `revoked` + nhắc nhân viên đăng ký lại | Tránh tích tụ thiết bị bị bỏ quên |
+| **Đổi máy** (mua máy mới) | Đăng ký máy mới; còn hạn mức thì kích hoạt ngay. Máy cũ xoá khỏi danh sách nếu cần giải phóng hạn mức | Không mất công, không cần xóa lịch sử cũ |
+| **Mất / bị trộm máy** | Nhân viên hoặc HR xoá thiết bị cũ — **mất hiệu lực ngay lập tức** | Đóng lỗ hổng gian lận — thiết bị cũ không chấm công được nữa |
+| **Thiết bị bỏ quên** | HR xoá thủ công khi thấy không dùng nữa | Tránh tích tụ thiết bị bị bỏ quên; **không có job tự thu hồi** |
 
 **Quy tắc quan trọng — không để nhân viên mất công:**
 
-Khi nhân viên chấm công, hệ thống tra thiết bị đang hoạt động theo fingerprint:
+Khi nhân viên chấm công, hệ thống tra thiết bị theo `deviceKey` (có fallback nhận lại
+hàng đăng ký cũ qua legacy fingerprint):
 
 | Tình huống | Kết quả | Thông báo cho nhân viên |
 |---|---|---|
-| Thiết bị đang hoạt động | Cho chấm công bình thường | — |
-| Thiết bị từng dùng nhưng **đã bị thu hồi** | Từ chối | *"Thiết bị này đã bị thu hồi. Nếu bạn vừa đổi máy, hãy đăng ký thiết bị mới và chờ HR duyệt — nhân viên đã chấm công trước đó vẫn được giữ nguyên."* |
-| Có yêu cầu đăng ký **đang chờ duyệt** | Từ chối | *"Yêu cầu đăng ký thiết bị đang chờ HR duyệt."* |
-| **Chưa từng đăng ký** | Từ chối | *"Thiết bị chưa được đăng ký. Hãy đăng ký và chờ HR duyệt."* |
+| Thiết bị đã duyệt | Cho chấm công bình thường | — |
+| Yêu cầu đăng ký **đang chờ duyệt** | Từ chối | *"Thiết bị mới đã được gửi yêu cầu — cần HR duyệt trước khi chấm công"* |
+| Thiết bị **đã bị xoá** / chưa từng đăng ký | Từ chối | *"Thiết bị này chưa được đăng ký — vui lòng vào "Thiết bị của tôi" để đăng ký máy trước khi chấm công"* |
+| Máy đã đăng ký **bởi tài khoản khác** | Từ chối | *"Máy này đã được đăng ký bởi {chủ máy} — không thể dùng để chấm công cho tài khoản của bạn"* |
 
-**Xử lý khi đơn bổ sung công có sẵn:** nếu nhân viên đã chấm công (check-in) bằng thiết bị cũ hôm nay,
-rồi đổi máy và chấm công ra bằng máy mới (chưa duyệt) → hệ thống cho phép **ghi đè
-`check_out` của chính entry hôm nay** mà không cần thiết bị mới được duyệt.
-Lý do: `check_in` đã xác thực trên thiết bị hợp lệ, và việc đổi máy giữa ngày là chuyện bình thường.
-Có ghi vào audit log để HR thấy.
+Mọi punch (vào và ra) đều chạy đủ 5 lớp xác thực; không có ngoại lệ theo thiết bị.
 
-**Đăng ký thiết bị qua mạng nội bộ công ty (khuyến nghị):**
-Yêu cầu đăng ký thiết bị phải đến từ IP thuộc các dải IP văn phòng đã cấu hình.
+**Đăng ký thiết bị qua mạng nội bộ công ty (bắt buộc khi vượt hạn mức):**
+Yêu cầu đăng ký máy vượt hạn mức chỉ được nhận từ mạng nội bộ công ty (header
+`X-Office-Network`, Wi-Fi nội bộ hoặc IP thuộc dải văn phòng) — ngoài mạng trả `403`.
 Lý do: thiết bị lạ ở ngoài văn phòng mà vẫn được duyệt là lỗ hổng gian lận.
 
-**Xác minh định kỳ (không bắt buộc, P2):**
-HR có thể yêu cầu xác nhận định kỳ ("Bạn vẫn đang dùng thiết bị này?") mỗi 90 ngày.
-Nếu quá hạn không xác nhận → thiết bị chuyển `revoked`. Đây là lớp phòng ngừa cuối cùng
-cho trường hợp thiết bị bị trộm và dùng lâu dài mà không ai nhận ra.
+**Không có thời hạn thiết bị:** không có ngày hết hạn, không có xác minh định kỳ,
+không có job tự thu hồi. Thiết bị chỉ mất hiệu lực khi bị xoá khỏi danh sách.
 
 ### 2.2. Yêu cầu thêm thiết bị (một flow duy nhất)
 
-**Không có khái niệm "ngoại lệ" trong hệ thống.** Nhân viên muốn thêm máy thứ ba
-→ gửi **yêu cầu thêm thiết bị** (kèm lý do) → HR duyệt → dùng được 3 máy. Bỏ máy thứ ba →
-hạn mức **tự động về lại 2 máy**.
+**Không có khái niệm "ngoại lệ" trong hệ thống.** Nhân viên đăng ký máy mới:
+còn hạn mức thì dùng ngay; vượt hạn mức thì gửi **yêu cầu thêm thiết bị** (kèm lý do)
+→ HR duyệt → dùng được. Xoá bớt máy → hạn mức **tự động về**.
 
-**Quy tắc khi gửi yêu cầu thêm thiết bị:**
+**API đăng ký — `POST /api/v1/devices/request`:**
+
+| Trường | Ý nghĩa |
+|---|---|
+| `deviceKey` | Khoá định danh do client sinh ngẫu nhiên (field cũ `deviceFingerprint` vẫn được chấp nhận) |
+| `hardwareFingerprint` | Chữ ký cấu hình phần cứng — chỉ để HR đối chiếu, không chặn đăng ký |
+| `legacyFingerprint` | Fingerprint cũ (`web-…`) để server gắn lại hàng đăng ký trước nâng cấp |
+| `deviceName`, `deviceTypeHint`, `wifiBssid` | Thông tin hiển thị + ngữ cảnh mạng |
+
+**Quy tắc khi gửi yêu cầu:**
 
 | Quy tắc | Nội dung |
 |---|---|
-| Bắt buộc có lý do | Không có `reason` → từ chối yêu cầu với thông báo *"Vui lòng nêu lý do cần thêm thiết bị."* |
-| Đánh dấu máy thêm | Nếu số thiết bị đang hoạt động của nhân viên **đã đủ hạn mức** → yêu cầu mới được đánh dấu là "máy thêm" (`is_additional`) |
-| Đi qua duyệt của HR | Mọi yêu cầu thêm thiết bị đều tạo task duyệt cho HR, dùng chung approval engine với đơn từ/OKR |
-| Ghi nhận thiết bị mới | Yêu cầu được lưu ở trạng thái "chờ duyệt" kèm fingerprint, tên thiết bị, nền tảng |
+| Còn hạn mức | `is_approved = true` ngay — không cần lý do, không chờ HR |
+| Vượt hạn mức | Bắt buộc có `reason` → `400`; yêu cầu chỉ nhận từ mạng nội bộ công ty → ngoài mạng `403`; thiết bị lưu ở trạng thái "chờ duyệt" |
+| Key đã thuộc tài khoản khác | `409` kèm thông báo nêu rõ chủ sở hữu hiện tại |
+| Key đã đăng ký bởi chính mình | Cập nhật thông tin hiển thị, không tạo hàng trùng |
 
-**Quy tắc khi HR duyệt:**
-
-| Quy tắc | Nội dung |
-|---|---|
-| Thiết bị chuyển hoạt động | `status = active`, ghi người duyệt + thời điểm duyệt |
-| Hạn mức tự tính lại | Không cần cập nhật thủ công — `device_allowance` tự đếm lại số máy thêm đang hoạt động |
-| HR **có thể đặt hạn** | `granted_until` — VD: chỉ cho công tác xa đến 31/12 |
-| Ghi audit log | Mọi thao tác duyệt đều được ghi nhật ký |
-| Thông báo chủ thiết bị | Nhân viên nhận thông báo kết quả duyệt |
-
-**Quy tắc khi nhân viên tự gỡ thiết bị:**
+**Quy tắc khi HR duyệt / xoá:**
 
 | Quy tắc | Nội dung |
 |---|---|
-| Thiết bị chuyển "đã thu hồi" | `status = revoked`, `revoked_at` = thời điểm gỡ, `revoke_reason` = "Nhân viên tự gỡ" |
-| Hạn mức tự về 2 máy | Không cần làm gì thêm — `device_allowance` tự đếm lại |
-| Ghi audit log | Mọi thao tác gỡ đều được ghi nhật ký |
+| Duyệt | `POST /admin/devices/{id}/approve` → `is_approved = true`, ghi người duyệt + audit `APPROVE_DEVICE` |
+| Xoá | `DELETE /admin/devices/{id}` (HR) hoặc `DELETE /devices/{id}` (chủ máy) → hàng bị xoá, mất hiệu lực ngay, audit `DELETE_DEVICE` |
+| Huỷ yêu cầu chờ | Chủ máy xoá hàng "chờ duyệt" của mình → audit `CANCEL_DEVICE_REQUEST` |
+| Hết hạn | **Không có** — không đặt `granted_until`, không có job tự thu hồi |
 
-**Quy trình đổi máy thông thường (không cần khái niệm ngoại lệ):**
+**Quy trình đổi máy thông thường:**
 
-1. Nhân viên gỡ máy cũ → hạn mức về 2 máy, máy cũ `status = revoked`.
-2. Nhân viên gửi yêu cầu thêm máy mới (kèm lý do).
-3. HR duyệt → máy mới `status = active`.
-4. Nhân viên lại có đủ 2 máy đang hoạt động.
+1. Nhân viên xoá máy cũ (nếu đã đủ hạn mức) → hạn mức tự do ra ngay.
+2. Đăng ký máy mới → còn hạn mức thì kích hoạt ngay; nếu không, gửi lý do chờ HR.
+3. Lịch sử chấm công của máy cũ vẫn giữ (log chỉ mất liên kết `device_id`).
 
-**Yêu cầu khi HR duyệt:**
-- Bắt buộc có `reason` từ nhân viên (hiển thị trong audit log và trên màn hình quản lý).
-- HR **có thể đặt hạn** cho máy được duyệt (`granted_until`) — VD: chỉ cho công tác xa đến 31/12.
-- HR có thể **thu hồi** bất kỳ lúc nào → máy bị `revoked` ngay, hạn mức tự về 2.
-- Mọi thao tác (duyệt/thu hồi/gỡ) đều ghi audit log.
-
-**Job bảo trì hạn mức:** hằng ngày → máy thêm đã quá `granted_until` → `revoked`
-(`revoke_reason = "Hết hạn được cấp"`) + thông báo nhân viên. Hạn mức tự về 2 máy.
-
-> **Vì sao không có bảng riêng:** hạn mức suy ra từ chính danh sách thiết bị đang hoạt động
-> → không bao giờ lệch với thực tế. Nhân viên tự gỡ máy là hạn mức tự về 2 — không cần
-> ai phải cập nhật gì thêm.
+> **Vì sao không có bảng riêng:** hạn mức suy ra từ chính danh sách thiết bị đã duyệt
+> (`is_approved = true`) → không bao giờ lệch với thực tế. Xoá máy là hạn mức tự về —
+> không cần ai phải cập nhật gì thêm.
 
 ### Thuật ngữ — 3 khái niệm dễ nhầm, gọi khác nhau trong UI
 

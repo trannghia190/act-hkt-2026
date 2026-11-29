@@ -50,7 +50,7 @@ flowchart TD
 | 4 | `hr_approval` | Nhóm có bước HR duyệt thêm | Đơn từ | `teams`=["CA","Mobile"] · chỉ `LATE_EARLY/ADJUST/WFH` — **nghỉ phép không chuyển HR** |
 | 5 | `approval_flow` | Luồng duyệt đơn | Đơn từ | 1 bước quản lý trực tiếp · `sla_hours`=48 · `allow_withdraw`=true · `allow_self_approval`=true · `self_approval_min_role`=MANAGER · `self_approval_scope`=ALWAYS |
 | 6 | `attendance_security` | Kiểm tra khi chấm công | Chấm công | `require_internal_network`=Bật · `geofence_radius_m`=150 · `gps_accuracy_tolerance_m`=100 · `allow_offline_punch`=Bật · `offline_max_hours`=24 · `max_devices`=**2** · `require_face_verification`=Bật · `face_match_threshold`=**85** · `require_liveness`=Bật · `face_max_attempts`=3 · `grace_minutes`=0 |
-| 7 | `share_account` | Chống dùng chung tài khoản | Chấm công | `max_checkin_per_day`=1 · `require_password_change`=Bật · `device_confirm_required`=Bật · `max_additional_devices`=1 · `device_expiry_days`=90 |
+| 7 | `share_account` | Chống dùng chung tài khoản | Chấm công | `max_checkin_per_day`=1 · `require_password_change`=Bật · `device_confirm_required`=Bật · `max_additional_devices`=1 |
 | 8 | `shift_times` | Giờ làm việc | Chấm công | khung 08:00–09:30 / 17:00–18:30 · nghỉ trưa 12:00–13:00 · `required_work_hours`=8 · `is_flexible`=false · khung linh hoạt 08–10 / 17–19 |
 | 9 | `shift` | Ca & bộ gán ca | Chấm công | ca mặc định 08:30–17:30 · ca ngoại lệ theo nhóm/chức vụ |
 | 10 | `late_without_request` | Đi muộn không có đơn | Bảng công | `deduct_actual_minutes`=true · `count_as_absent`=false |
