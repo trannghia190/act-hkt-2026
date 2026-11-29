@@ -37,6 +37,63 @@ class LeaveCarryCalculatorTest {
     }
 
     @Test
+    void capCarryKeepsWholeAmountBeforeCapDate() {
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                rule, 2026, LocalDate.of(2026, 2, 10),
+                amount("8"), amount("2"), amount("12"), BigDecimal.ZERO);
+
+        assertEquals("FULL", capped.status());
+        assertAmount("2", capped.usedFromCarry());
+        assertAmount("6", capped.available());
+        assertAmount("6", capped.remaining());
+        assertAmount("0", capped.toExpire());
+    }
+
+    @Test
+    void capCarryLimitsToMaxKeepAfterCapDate() {
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                rule, 2026, LocalDate.of(2026, 5, 10),
+                amount("8"), amount("2"), amount("12"), BigDecimal.ZERO);
+
+        assertEquals("CAPPED", capped.status());
+        assertAmount("6", capped.available());
+        assertAmount("5", capped.remaining());
+        assertAmount("1", capped.toExpire());
+    }
+
+    @Test
+    void capCarryDropsEverythingAfterExpiry() {
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                rule, 2026, LocalDate.of(2026, 7, 5),
+                amount("8"), BigDecimal.ZERO, amount("12"), BigDecimal.ZERO);
+
+        assertEquals("EXPIRED", capped.status());
+        assertAmount("0", capped.remaining());
+        assertAmount("8", capped.toExpire());
+    }
+
+    @Test
+    void capCarryDeductsFromAnnualFirstWhenRuleSaysSo() {
+        LeaveCarryCalculator.Rule annualFirst = new LeaveCarryCalculator.Rule("04-01", "07-01", 5, false);
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                annualFirst, 2026, LocalDate.of(2026, 2, 10),
+                amount("8"), amount("3"), amount("12"), BigDecimal.ZERO);
+
+        assertAmount("0", capped.usedFromCarry());
+        assertAmount("8", capped.available());
+    }
+
+    @Test
+    void capCarrySubtractsAlreadyExpiredAmount() {
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                rule, 2025, LocalDate.of(2026, 2, 10),
+                amount("8"), BigDecimal.ZERO, amount("12"), amount("3"));
+
+        // Năm cũ mà chưa có cron cắt: phần đã ghi EXPIRED vẫn phải trừ khỏi tồn khả dụng.
+        assertAmount("5", capped.available());
+    }
+
+    @Test
     void usesLeaveDateNotApprovalDateForUsage() {
         LeaveLedgerEntry annual = grant(3, "2026-01-02", "Cấp phép năm 2026");
         LeaveLedgerEntry used = LeaveLedgerEntry.builder().leaveType("AL").action("USED")
@@ -186,6 +243,10 @@ class LeaveCarryCalculatorTest {
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    private static BigDecimal amount(String value) {
+        return new BigDecimal(value);
+    }
 
     private static LeaveLedgerEntry carry(double amount, String date) {
         LeaveLedgerEntry e = LeaveLedgerEntry.builder().leaveType("AL").action("GRANT")

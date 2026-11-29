@@ -84,8 +84,9 @@ public class SecurityConfig {
                         "/timesheets/auto-close", "/timesheets/auto-publish", "/timesheets/auto-lock")
                     .hasAnyRole("ADMIN", "HR_ADMIN")
 
-                // 5. Điều chỉnh tay số dư phép (ghi sổ ADJUST) chỉ dành cho ADMIN/HR_ADMIN.
-                .requestMatchers("/leaves/adjust").hasAnyRole("ADMIN", "HR_ADMIN")
+                // 5. Điều chỉnh tay / nhập CSV số dư phép chỉ dành cho ADMIN/HR_ADMIN.
+                .requestMatchers("/leaves/adjust", "/leaves/import-template", "/leaves/import-balances")
+                    .hasAnyRole("ADMIN", "HR_ADMIN")
 
                 // 6. Mọi API nghiệp vụ khác bắt buộc phải đăng nhập có JWT hợp lệ
                 .anyRequest().authenticated()

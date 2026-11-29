@@ -13,7 +13,8 @@ interface EnterpriseLeaveLedgerItem {
   date: string;
   type: 'GRANT' | 'USED' | 'EXPIRED' | 'ADJUST';
   amount: number;
-  balanceAfter: number;
+  /** null khi bút toán nằm trước mốc nhập số dư đầu kỳ — không còn xác định được số dư sau. */
+  balanceAfter: number | null;
   reason: string;
   approvedBy: string;
   leaveType?: string;
@@ -29,6 +30,9 @@ interface LeaveTableRow {
   annualEntitlement?: number;
   annualUsed?: number;
   department?: string;
+  /** Số dư mở sổ sau lần nhập đầu kỳ (null = sổ là nguồn duy nhất). */
+  openingRemaining?: number | null;
+  balanceOpenedAt?: string | null;
 }
 
 const TYPE_META: Record<string, { label: string; variant: 'ok' | 'danger' | 'info' | 'gray'; sign: string }> = {
@@ -36,6 +40,7 @@ const TYPE_META: Record<string, { label: string; variant: 'ok' | 'danger' | 'inf
   USED: { label: 'Sử dụng', variant: 'danger', sign: '' },
   ADJUST: { label: 'HR điều chỉnh', variant: 'info', sign: '' },
   EXPIRED: { label: 'Hết hạn tồn', variant: 'gray', sign: '' },
+  OPENING: { label: 'Chốt số dư đầu kỳ', variant: 'info', sign: '+' },
 };
 
 const fmtDays = (n: number) => (n > 0 ? `+${n}` : `${n}`);
@@ -76,14 +81,27 @@ export const AdminLeaveLedgerPage: React.FC = () => {
             reason: e.reason || e.leaveType, approvedBy: e.performedBySystem ? 'Hệ thống' : 'HR',
             leaveType: e.leaveType, createdAt: e.createdAt, effectiveDate: e.effectiveDate,
           }));
-          const runningByType: Record<string, number> = {};
-          const byId: Record<string, number> = {};
+          // Sổ chỉ còn là nguồn số dư TỪ lần nhập đầu kỳ: cộng dồn từ số dư mở ra đúng số dư
+          // hiện tại; bút toán cũ hơn mốc đó không dựng lại được số dư nên để trống.
+          const emp = employees.find(x => x.employeeCode === code);
+          const opening = emp?.openingRemaining ?? null;
+          const openedAt = emp?.balanceOpenedAt ? String(emp.balanceOpenedAt).slice(0, 19) : '';
+          // Dòng OPENING đã mang số dư mở nên tự cộng ra đúng; chỉ tự neo khi sổ thiếu dòng đó.
+          const hasOpeningEntry = mapped.some(e => String(e.type).toUpperCase() === 'OPENING');
+          const runningByType: Record<string, number> = opening != null && !hasOpeningEntry ? { AL: opening } : {};
+          const byId: Record<string, number | null> = {};
+          // So sánh chuỗi ISO (không Date.parse) — Jackson trả về cùng định dạng với mốc mở sổ.
           [...mapped].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach(e => {
-            const code = String(e.leaveType || 'AL').toUpperCase();
-            runningByType[code] = (runningByType[code] || 0) + e.amount;
-            byId[e.id] = Math.round(runningByType[code] * 100) / 100;
+            const typeCode = String(e.leaveType || 'AL').toUpperCase();
+            const createdAt = e.createdAt ? String(e.createdAt).slice(0, 19) : '';
+            if (opening != null && openedAt && createdAt && createdAt < openedAt) {
+              byId[e.id] = null;
+              return;
+            }
+            runningByType[typeCode] = (runningByType[typeCode] || 0) + e.amount;
+            byId[e.id] = Math.round(runningByType[typeCode] * 100) / 100;
           });
-          setLedgerEntries(mapped.map(e => ({ ...e, balanceAfter: byId[e.id] ?? e.balanceAfter })));
+          setLedgerEntries(mapped.map(e => ({ ...e, balanceAfter: e.id in byId ? byId[e.id] : e.balanceAfter })));
         }
       }).catch(() => undefined);
   };
@@ -140,7 +158,7 @@ export const AdminLeaveLedgerPage: React.FC = () => {
     const lines = filteredEntries.map(e => [
       e.date, `${leaveTypes.find(x => x.code === e.leaveType)?.name || e.leaveType || 'Phép năm'} (${e.leaveType || 'AL'})`,
       label[e.type] || e.type, `"${(e.reason || '').replace(/"/g, '""')}"`,
-      e.amount, e.balanceAfter, e.approvedBy,
+      e.amount, e.balanceAfter ?? '', e.approvedBy,
     ].join(','));
     const csv = '﻿' + [headers.join(','), ...lines].join('\n');
     const a = document.createElement('a');
@@ -340,7 +358,9 @@ export const AdminLeaveLedgerPage: React.FC = () => {
                   <div className={`font-mono text-sm font-bold tabular-nums ${item.amount >= 0 ? 'text-status-ok' : 'text-status-danger'}`}>
                     {fmtDays(item.amount)}
                   </div>
-                  <div className="text-[10px] text-ink-muted">còn {item.balanceAfter}</div>
+                  <div className="text-[10px] text-ink-muted">
+                    {item.balanceAfter == null ? 'trước mốc nhập số dư' : `còn ${item.balanceAfter}`}
+                  </div>
                 </div>
               </div>
             );

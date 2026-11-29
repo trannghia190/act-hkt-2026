@@ -49,3 +49,7 @@ hkt/deploy/docker/Caddyfile
 log.html
 output.xml
 report.html
+
+# Local agent/browser scratch
+.claude/scheduled_tasks.lock
+.playwright-mcp/

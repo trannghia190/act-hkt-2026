@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarRange, Pencil, Search, Users } from 'lucide-react';
+import { ArrowUpRight, CalendarRange, Pencil, Search, UploadCloud, Users } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
 import { Modal } from '../../../components/common/Modal';
 import { Panel } from '../../../components/common/Panel';
+import { LeaveBalanceImportModal } from './LeaveBalanceImportModal';
 
 interface Row {
   code: string;
@@ -61,6 +62,7 @@ export const LeaveTablePage: React.FC = () => {
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustError, setAdjustError] = useState<string | null>(null);
   const [adjustSaving, setAdjustSaving] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const loadTable = useCallback(() => {
@@ -186,6 +188,14 @@ export const LeaveTablePage: React.FC = () => {
             Bảng phép toàn công ty
           </h1>
           <Badge variant="accent">T9</Badge>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-line-hover"
+          >
+            <UploadCloud className="h-3.5 w-3.5" />
+            Nhập CSV
+          </button>
         </div>
         <p className="mt-1 text-xs text-ink-muted">
           1 dòng = 1 người · bấm tên để mở sổ phép chi tiết · bấm biểu tượng <Pencil className="inline h-3 w-3 -translate-y-px" /> để điều chỉnh số dư ngay tại bảng. Người còn dưới 2 ngày được tô vàng.
@@ -475,6 +485,16 @@ export const LeaveTablePage: React.FC = () => {
           );
         })()}
       </Modal>
+
+      <LeaveBalanceImportModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={(msg) => {
+          setImportOpen(false);
+          showToast(msg);
+          loadTable();
+        }}
+      />
     </div>
   );
 };

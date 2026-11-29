@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -230,16 +231,31 @@ public class NotificationReminderJob {
         for (User u : workers) {
             // Dùng chung trạng thái phép tồn với cron cắt tồn và màn hình số dư —
             // trước đây job tự cộng trừ nên báo "còn tồn" cả khi sổ đã ghi EXPIRED.
-            LeaveCarryCalculator.Result carry = leaveCarryService.stateOf(u.getId(), today);
-            if (carry.carryYear() == null || carry.remaining().signum() <= 0 || carry.expiryDate() == null) continue;
-            long daysLeft = ChronoUnit.DAYS.between(today, carry.expiryDate());
+            // Phép tồn nằm trong số dư đầu kỳ HR nhập cũng phải được nhắc như sổ.
+            LeaveCarryCalculator.CappedCarry baseline = leaveCarryService.cappedCarryOf(u.getId(), today);
+            BigDecimal remaining;
+            LocalDate expiry;
+            int originYear;
+            if (baseline != null) {
+                if (baseline.remaining().signum() <= 0) continue;
+                remaining = baseline.remaining();
+                expiry = LeaveCarryCalculator.expiryDate(leaveCarryService.rule(), today.getYear());
+                originYear = today.getYear() - 1;
+            } else {
+                LeaveCarryCalculator.Result carry = leaveCarryService.stateOf(u.getId(), today);
+                if (carry.carryYear() == null || carry.remaining().signum() <= 0 || carry.expiryDate() == null) continue;
+                remaining = carry.remaining();
+                expiry = carry.expiryDate();
+                originYear = carry.carryYear() - 1;
+            }
+            long daysLeft = ChronoUnit.DAYS.between(today, expiry);
             if (daysLeft < 0 || daysLeft > 15) continue;
             send(counts, "LEAVE_EXPIRY_SOON", u.getId(),
                     "Phép tồn sắp hết hạn",
-                    "Bạn còn " + carry.remaining().stripTrailingZeros().toPlainString()
-                            + " ngày phép tồn năm " + (carry.carryYear() - 1)
-                            + ", hết hạn vào " + carry.expiryDate().format(LEAVE_DATE) + ". Hãy dùng trước hạn.",
-                    "/attendance/leaves", "leave-expiry:" + u.getId() + ":" + carry.carryYear());
+                    "Bạn còn " + remaining.stripTrailingZeros().toPlainString()
+                            + " ngày phép tồn năm " + originYear
+                            + ", hết hạn vào " + expiry.format(LEAVE_DATE) + ". Hãy dùng trước hạn.",
+                    "/attendance/leaves", "leave-expiry:" + u.getId() + ":" + today.getYear());
         }
     }
 

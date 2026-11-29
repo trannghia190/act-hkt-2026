@@ -1020,23 +1020,38 @@ public class RequestController {
      * không trừ phép năm nên vẫn gửi được). Quỹ khả dụng = sổ phép còn lại
      * − ngày của các đơn đang chờ duyệt (đơn chờ chưa bị trừ sổ).
      */
+    /** Giải thích vì sao quỹ khả dụng thấp hơn "còn lại" trên màn hình: tồn đã quá mốc hết hạn. */
+    private String carryExpiryNote(UUID userId, LocalDate start, LocalDate end, String payload) {
+        BigDecimal expiredCarry = leaveQuotaService.unusableCarryFor(userId, start, end, payload);
+        if (expiredCarry.compareTo(BigDecimal.ZERO) <= 0) return "";
+        LocalDate expiry = leaveQuotaService.carryExpiryDate(start);
+        String by = expiry != null
+                ? expiry.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "trước mốc hết hạn bảo lưu";
+        return " (còn " + fmtDays(expiredCarry) + " ngày phép tồn nhưng chỉ dùng được cho ngày nghỉ trước " + by + ")";
+    }
+
     private void assertEnoughLeaveBalance(UUID userId, LeaveType lt, LocalDate start, LocalDate end,
                                           String payload, UUID excludeId) {
         if (lt == null || !Boolean.TRUE.equals(lt.getDeductsAnnualLeave())) return;
         double days = leaveQuotaService.dayCount(start, end, payload);
         if (days <= 0) return;
         BigDecimal need = BigDecimal.valueOf(days);
-        BigDecimal available = leaveQuotaService.availableForLeave(userId, excludeId);
+        // Tính theo đúng ngày nghỉ: phép tồn hết hạn giữa đơn thì không được cộng vào quỹ.
+        BigDecimal available = leaveQuotaService.availableForLeave(userId, excludeId, start, end, payload);
         if (available.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new RuntimeException("Đã hết ngày phép — không thể gửi đơn nghỉ phép năm. "
+            throw new RuntimeException("Đã hết ngày phép khả dụng cho khoảng nghỉ này"
+                    + carryExpiryNote(userId, start, end, payload) + ". "
                     + "Bạn có thể chọn loại nghỉ khác (nghỉ ốm, không lương…) hoặc liên hệ HR.");
         }
         if (need.compareTo(available) > 0) {
             BigDecimal pending = leaveQuotaService.pendingDeductDays(userId, excludeId);
             String pendingNote = pending.compareTo(BigDecimal.ZERO) > 0
                     ? " (đã trừ " + fmtDays(pending) + " ngày cho đơn đang chờ duyệt)" : "";
+            String carryNote = carryExpiryNote(userId, start, end, payload);
             throw new RuntimeException("Không đủ ngày phép — đơn cần " + fmtDays(need)
-                    + " ngày, chỉ còn " + fmtDays(available) + " ngày phép khả dụng" + pendingNote + ".");
+                    + " ngày, chỉ còn " + fmtDays(available) + " ngày phép khả dụng" + pendingNote
+                    + carryNote + ".");
         }
     }
 

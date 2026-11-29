@@ -31,6 +31,7 @@ public class LeaveQuotaService {
     private final LeaveTypeRepository leaveTypeRepository;
     private final HolidayRepository holidayRepository;
     private final LeaveBalanceService leaveBalanceService;
+    private final LeaveCarryService leaveCarryService;
 
     /** Loại nghỉ có trừ quỹ phép năm hay không (cấu hình leave_types.deducts_annual_leave). */
     public boolean deductsAnnualLeave(String leaveTypeCode) {
@@ -67,6 +68,12 @@ public class LeaveQuotaService {
         return toDecimal(value);
     }
 
+    /** Phần phép tồn năm cũ còn lại — chỉ dùng được cho đơn nghỉ trước mốc hết hạn. */
+    public BigDecimal carriedRemainingOf(UUID userId) {
+        Object value = leaveBalanceService.balanceOf(userId).get("carriedRemaining");
+        return toDecimal(value);
+    }
+
     /**
      * Số ngày phép của các đơn TRỪ QUỸ đang chờ duyệt — giữ chỗ trước khi quản lý duyệt.
      * Đơn đã duyệt KHÔNG tính ở đây vì đã nằm trong sổ phép (bị trừ ở bước duyệt).
@@ -91,7 +98,45 @@ public class LeaveQuotaService {
 
     /** Số ngày phép khả dụng để gửi đơn mới = còn lại − đơn đang chờ duyệt (không âm). */
     public BigDecimal availableForLeave(UUID userId, UUID excludeId) {
-        return remainingOf(userId).subtract(pendingDeductDays(userId, excludeId)).max(BigDecimal.ZERO);
+        return availableForLeave(userId, excludeId, null, null, null);
+    }
+
+    /**
+     * Quỹ khả dụng cho một đơn nghỉ cụ thể. Phép tồn chỉ trả được cho những ngày nghỉ
+     * TRƯỚC mốc hết hạn bảo lưu (01/07): so với số dư hôm nay thì một đơn đặt cho tháng 8
+     * vẫn "vừa đủ" nhờ tồn, duyệt xong tới 01/07 tồn bị cắt và quỹ thành số âm.
+     */
+    public BigDecimal availableForLeave(UUID userId, UUID excludeId,
+                                        LocalDate start, LocalDate end, String payload) {
+        BigDecimal remaining = remainingOf(userId);
+        BigDecimal carry = carriedRemainingOf(userId);
+        BigDecimal expiredCarry = carry.subtract(usableCarryFor(start, end, payload, carry));
+        return remaining.subtract(expiredCarry).subtract(pendingDeductDays(userId, excludeId))
+                .max(BigDecimal.ZERO);
+    }
+
+    /** Mốc phép tồn hết hạn của năm bắt đầu nghỉ (null nếu quy định tắt hết hạn). */
+    public LocalDate carryExpiryDate(LocalDate start) {
+        return start == null ? null : LeaveCarryCalculator.expiryDate(leaveCarryService.rule(), start.getYear());
+    }
+
+    /** Phần tồn không dùng được cho đơn này (vì ngày nghỉ sau mốc hết hạn) — để báo lỗi rõ ràng. */
+    public BigDecimal unusableCarryFor(UUID userId, LocalDate start, LocalDate end, String payload) {
+        BigDecimal carry = carriedRemainingOf(userId);
+        return carry.subtract(usableCarryFor(start, end, payload, carry)).max(BigDecimal.ZERO);
+    }
+
+    /** Phần tồn được phép trả cho đơn này — 0 nếu nghỉ sau mốc hết hạn. */
+    private BigDecimal usableCarryFor(LocalDate start, LocalDate end, String payload, BigDecimal carry) {
+        if (start == null || carry.signum() <= 0) return carry;
+        LocalDate expiry = LeaveCarryCalculator.expiryDate(leaveCarryService.rule(), start.getYear());
+        if (expiry == null) return carry;
+        LocalDate last = end == null || end.isBefore(start) ? start : end;
+        if (last.isBefore(expiry)) return carry;
+        if (!start.isBefore(expiry)) return BigDecimal.ZERO;
+        // Đơn vắt qua mốc: chỉ phần ngày nghỉ trước mốc mới được trả bằng tồn.
+        double daysBefore = dayCount(start, expiry.minusDays(1), payload);
+        return carry.min(BigDecimal.valueOf(daysBefore));
     }
 
     /**

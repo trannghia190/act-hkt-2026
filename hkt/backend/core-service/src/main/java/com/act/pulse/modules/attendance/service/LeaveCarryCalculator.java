@@ -47,6 +47,13 @@ public final class LeaveCarryCalculator {
                             String status,
                             String policyTag) { }
 
+    /** Kết quả áp quy định bảo lưu lên một khoản tồn đã biết số ban đầu. */
+    public record CappedCarry(String status,
+                              BigDecimal usedFromCarry,
+                              BigDecimal available,
+                              BigDecimal remaining,
+                              BigDecimal toExpire) { }
+
     /** Tổng hợp nhiều năm tồn; các field tổng chỉ dùng cho hiển thị. */
     public record Result(List<YearState> years,
                          BigDecimal granted,
@@ -136,24 +143,10 @@ public final class LeaveCarryCalculator {
             }
             if (granted.signum() <= 0) continue;
 
-            BigDecimal usedFromCarry;
-            if (rule.prioritizeCarryover()) {
-                usedFromCarry = usageWindow.min(granted);
-            } else {
-                // Trừ phép năm hiện hành trước; chỉ phần vượt quỹ mới ăn vào tồn.
-                usedFromCarry = usageWindow.subtract(annualQuota.max(BigDecimal.ZERO))
-                        .max(BigDecimal.ZERO).min(granted);
-            }
-            BigDecimal available = granted.subtract(usedFromCarry).subtract(expiredAlready).max(BigDecimal.ZERO);
-            String status = statusFor(rule, year, today);
-            BigDecimal remaining = switch (status) {
-                case "EXPIRED" -> BigDecimal.ZERO;
-                case "CAPPED" -> available.min(BigDecimal.valueOf(rule.maxKeepDays()));
-                default -> available; // FULL / FUTURE
-            };
-            BigDecimal toExpire = available.subtract(remaining).max(BigDecimal.ZERO);
-            states.add(new YearState(year, granted, usedFromCarry, expiredAlready,
-                    available, remaining, toExpire, status, policyTag(rule, year, status)));
+            CappedCarry capped = capCarry(rule, year, today, granted, usageWindow, annualQuota, expiredAlready);
+            states.add(new YearState(year, granted, capped.usedFromCarry(), expiredAlready,
+                    capped.available(), capped.remaining(), capped.toExpire(),
+                    capped.status(), policyTag(rule, year, capped.status())));
         }
         states.sort(Comparator.comparingInt(YearState::year));
 
@@ -224,6 +217,43 @@ public final class LeaveCarryCalculator {
         return annualQuota.subtract(used.subtract(carryUsed)).max(BigDecimal.ZERO);
     }
 
+    /** Bút toán phép năm phát sinh sau mốc đầu kỳ HR nhập số dư. */
+    public record BaselineMovement(BigDecimal used, BigDecimal adjust, BigDecimal usageWindow) {}
+
+    /**
+     * Các bút toán phép năm phát sinh SAU mốc nhập số dư đầu kỳ — phần phải cộng/trừ tiếp
+     * lên baseline. Dùng chung cho số dư, nhắc hạn và kết chuyển năm sau.
+     */
+    public static BaselineMovement movementsSince(Rule rule, Set<String> deductCodes,
+                                                  List<LeaveLedgerEntry> entries,
+                                                  java.time.LocalDateTime since, int year) {
+        BigDecimal used = BigDecimal.ZERO;
+        BigDecimal adjust = BigDecimal.ZERO;
+        BigDecimal usageWindow = BigDecimal.ZERO;
+        for (LeaveLedgerEntry e : entries) {
+            java.time.LocalDateTime createdAt = e.getCreatedAt();
+            if (createdAt == null || since == null || createdAt.isBefore(since)) continue;
+            LocalDate at = effectiveDateOf(e);
+            if (at == null || at.getYear() != year) continue;
+            if (isCarryGrant(e)) continue;
+            if (!isAnnual(e, deductCodes)) continue;
+            BigDecimal amount = amountOf(e);
+            if ("USED".equalsIgnoreCase(e.getAction())) {
+                used = used.add(amount.abs());
+                if (isBeforeExpiry(at, rule.expireFrom())) usageWindow = usageWindow.add(amount.abs());
+            } else if ("GRANT".equalsIgnoreCase(e.getAction()) || "ADJUST".equalsIgnoreCase(e.getAction())) {
+                adjust = adjust.add(amount);
+            }
+        }
+        return new BaselineMovement(used, adjust, usageWindow);
+    }
+
+    /** Ngày phép tồn hết hiệu lực trong năm theo rule (mốc lưu dạng MM-dd). */
+    public static LocalDate expiryDate(Rule rule, int year) {
+        String[] parts = rule.expireFrom().split("-");
+        return LocalDate.of(year, Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
+    }
+
     /** Tag chống cắt trùng — phải có năm, nếu không user sẽ chỉ bị cắt đúng một lần trong đời. */
     public static String policyTag(Rule rule, int year, String status) {
         return switch (status) {
@@ -244,6 +274,38 @@ public final class LeaveCarryCalculator {
     }
 
     /**
+     * Áp quy định bảo lưu cho một khoản tồn đã biết số ban đầu: tính phần ngày nghỉ ăn vào tồn,
+     * giới hạn {@code maxKeepDays} từ mốc keep-all và cắt về 0 từ mốc expire.
+     * Dùng chung cho số dư hiện tại, số dư đầu kỳ HR nhập tay và kết chuyển năm sau.
+     */
+    public static CappedCarry capCarry(Rule rule, int year, LocalDate today, BigDecimal granted,
+                                       BigDecimal usageWindow, BigDecimal annualQuota,
+                                       BigDecimal expiredAlready) {
+        BigDecimal grantedSafe = granted == null ? BigDecimal.ZERO : granted;
+        BigDecimal usage = usageWindow == null ? BigDecimal.ZERO : usageWindow;
+        BigDecimal quota = annualQuota == null ? BigDecimal.ZERO : annualQuota;
+        BigDecimal expired = expiredAlready == null ? BigDecimal.ZERO : expiredAlready.max(BigDecimal.ZERO);
+
+        BigDecimal usedFromCarry;
+        if (rule.prioritizeCarryover()) {
+            usedFromCarry = usage.min(grantedSafe);
+        } else {
+            // Trừ phép năm hiện hành trước; chỉ phần vượt quỹ mới ăn vào tồn.
+            usedFromCarry = usage.subtract(quota.max(BigDecimal.ZERO))
+                    .max(BigDecimal.ZERO).min(grantedSafe);
+        }
+        BigDecimal available = grantedSafe.subtract(usedFromCarry).subtract(expired).max(BigDecimal.ZERO);
+        String status = statusFor(rule, year, today);
+        BigDecimal remaining = switch (status) {
+            case "EXPIRED" -> BigDecimal.ZERO;
+            case "CAPPED" -> available.min(BigDecimal.valueOf(rule.maxKeepDays()));
+            default -> available; // FULL / FUTURE
+        };
+        return new CappedCarry(status, usedFromCarry, available, remaining,
+                available.subtract(remaining).max(BigDecimal.ZERO));
+    }
+
+    /**
      * Khoản tồn đang áp dụng: ưu tiên năm hiện tại, nếu không có thì khoản gần nhất
      * không ở tương lai; cuối cùng mới lấy khoản tương lai (dữ liệu bất thường).
      */
@@ -255,6 +317,24 @@ public final class LeaveCarryCalculator {
         }
         if (best != null) return best;
         return states.isEmpty() ? null : states.get(states.size() - 1);
+    }
+
+    /**
+     * Tổng ngày tồn đã bị cắt (EXPIRED) quy về một năm — phải trừ tiếp vào phần còn lại,
+     * nếu không mốc cắt sau (01/07) sẽ cắt lại cả phần vừa cắt ở mốc trước (01/04).
+     * {@code since} khác null thì chỉ tính các dòng ghi từ mốc đó: với số dư HR nhập, phần
+     * đã cắt trước ngày chốt nằm sẵn trong con số nhập, tính lại là trừ hai lần.
+     */
+    public static BigDecimal expiredForYear(List<LeaveLedgerEntry> entries, int year,
+                                            java.time.LocalDateTime since) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (LeaveLedgerEntry e : entries) {
+            if (!"EXPIRED".equalsIgnoreCase(e.getAction())) continue;
+            if (expiryTargetYear(e) != year) continue;
+            if (since != null && (e.getCreatedAt() == null || e.getCreatedAt().isBefore(since))) continue;
+            total = total.add(amountOf(e).abs());
+        }
+        return total;
     }
 
     /** Năm mà dòng EXPIRED tác động tới — đọc "(năm YYYY)" trong lý do, không có thì theo ngày ghi. */
@@ -275,7 +355,8 @@ public final class LeaveCarryCalculator {
         return e.getCreatedAt() == null ? null : e.getCreatedAt().toLocalDate();
     }
 
-    private static boolean isBeforeExpiry(LocalDate at, String expireFrom) {
+    /** Ngày nghỉ có rơi trước mốc cắt tồn — chỉ phần này mới được trừ vào phép tồn. */
+    public static boolean isBeforeExpiry(LocalDate at, String expireFrom) {
         return at != null && monthDay(at).compareTo(expireFrom) < 0;
     }
 

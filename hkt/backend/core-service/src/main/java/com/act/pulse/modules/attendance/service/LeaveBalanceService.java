@@ -1,7 +1,9 @@
 package com.act.pulse.modules.attendance.service;
 
+import com.act.pulse.modules.attendance.entity.LeaveBalanceSnapshot;
 import com.act.pulse.modules.attendance.entity.LeaveLedgerEntry;
 import com.act.pulse.modules.attendance.entity.LeaveType;
+import com.act.pulse.modules.attendance.repository.LeaveBalanceSnapshotRepository;
 import com.act.pulse.modules.attendance.repository.LeaveLedgerRepository;
 import com.act.pulse.modules.attendance.repository.LeaveTypeRepository;
 import com.act.pulse.modules.auth.repository.UserRepository;
@@ -37,6 +39,7 @@ public class LeaveBalanceService {
     private final UserRepository userRepository;
     private final RuleService ruleService;
     private final LeaveCarryService leaveCarryService;
+    private final LeaveBalanceSnapshotRepository snapshotRepository;
 
     private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -157,7 +160,85 @@ public class LeaveBalanceService {
             byType.add(m);
         }
         map.put("byType", byType);
+
+        // Số dư đầu kỳ HR chốt từ CSV (migrate hiện trạng) thay cho phần sổ cũ, nhưng
+        // phép tồn vẫn chịu quy định bảo lưu và bút toán sau lần nhập vẫn được cộng/trừ tiếp.
+        applySnapshotOverride(userId, year, today, entries, deductTypes, carryRule, map, byType);
         return map;
+    }
+
+    private void applySnapshotOverride(UUID userId, int year, LocalDate today,
+                                       List<LeaveLedgerEntry> entries, Set<String> deductTypes,
+                                       LeaveCarryCalculator.Rule carryRule,
+                                       Map<String, Object> map, List<Map<String, Object>> byType) {
+        LeaveBalanceSnapshot snapshot = snapshotRepository.findByUserIdAndYear(userId, year).orElse(null);
+        if (snapshot == null) return;
+
+        LeaveCarryCalculator.BaselineMovement move = LeaveCarryCalculator.movementsSince(
+                carryRule, deductTypes, entries, snapshot.movementAnchor(), year);
+        BigDecimal postUsed = move.used();
+        BigDecimal postAdjust = move.adjust();
+
+        BigDecimal usedAtImport = nz(snapshot.getUsedDays());
+        BigDecimal carriedGrant = nz(snapshot.getCarriedDays());
+        BigDecimal totalAtImport = nz(snapshot.getTotalRemainingDays());
+        // Tồn không thể vượt tổng còn — dữ liệu nhập lệch thì kẹp lại để phần năm tại chỗ không âm.
+        if (carriedGrant.compareTo(totalAtImport) > 0) carriedGrant = totalAtImport;
+        BigDecimal annualAtImport = totalAtImport.subtract(carriedGrant);
+
+        // Đã cắt ở mốc trước (01/04) thì mốc sau (01/07) chỉ còn phần chưa cắt.
+        LeaveCarryCalculator.CappedCarry capped = LeaveCarryCalculator.capCarry(
+                carryRule, year, today, carriedGrant, move.usageWindow(), annualAtImport,
+                LeaveCarryCalculator.expiredForYear(entries, year, snapshot.movementAnchor()));
+
+        BigDecimal used = usedAtImport.add(postUsed);
+        BigDecimal annualUsed = used.subtract(capped.usedFromCarry()).max(BigDecimal.ZERO);
+        BigDecimal annualRemaining = annualAtImport.add(postAdjust)
+                .subtract(postUsed.subtract(capped.usedFromCarry()).max(BigDecimal.ZERO));
+        BigDecimal carriedRemaining = capped.remaining();
+        BigDecimal annualEntitlement = annualRemaining.add(annualUsed);
+
+        map.put("used", used);
+        map.put("annualUsed", annualUsed);
+        map.put("annualRemaining", annualRemaining);
+        map.put("carriedRemaining", carriedRemaining);
+        map.put("remaining", annualRemaining.add(carriedRemaining));
+        map.put("annualEntitlement", annualEntitlement);
+        // "granted" không gồm adjust (giống nhánh sổ) để UI cộng lại đúng một lần khi
+        // hiển thị tổng hưởng = granted + adjust − expiredCarry.
+        map.put("granted", annualEntitlement.subtract(postAdjust).add(carriedGrant));
+        map.put("carriedGrant", carriedGrant);
+        map.put("usedFromCarry", capped.usedFromCarry());
+        map.put("expiredCarry", capped.toExpire());
+        map.put("carryStatus", capped.status());
+        map.put("adjust", postAdjust);
+        // Số HR chốt đã là tổng phép năm (gồm chức vụ) nên dải phân bổ phải lấy từ đây,
+        // không lấy từ GRANT trong sổ — sổ chỉ còn bút toán sau lần nhập.
+        map.put("positionBonus", BigDecimal.ZERO);
+        map.put("baseAnnual", annualEntitlement
+                .subtract(nz((BigDecimal) map.get("seniority"))).max(BigDecimal.ZERO));
+        // Mốc đầu kỳ: sổ phép chỉ còn là nguồn số dư từ sau thời điểm nhập, nên màn hình
+        // sổ cần mốc + số dư mở để cột "Số dư sau" không cộng dồn từ số cũ đã bị thay.
+        map.put("openingRemaining", totalAtImport);
+        map.put("balanceOpenedAt", snapshot.getImportedAt() == null ? null : snapshot.getImportedAt().toString());
+        map.put("policyNotice", switch (capped.status()) {
+            case "EXPIRED" -> "Phép tồn năm cũ đã hết hạn từ " + carryRule.expireFrom() + " theo quy định.";
+            case "CAPPED" -> "Phép tồn năm cũ chỉ giữ tối đa " + carryRule.maxKeepDays()
+                    + " ngày từ " + carryRule.keepAllUntil() + " theo quy định.";
+            default -> "";
+        });
+        // Trang phép cá nhân tách "đã dùng" theo loại nghỉ; số đầu kỳ chỉ có tổng nên
+        // gán phần đó cho AL để không hiển thị 0 ngày đã dùng.
+        for (Map<String, Object> type : byType) {
+            if ("AL".equalsIgnoreCase(String.valueOf(type.get("code")))) {
+                type.put("used", used);
+            }
+        }
+    }
+
+
+    private static BigDecimal nz(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private static String policyNotice(LeaveCarryCalculator.Result carry,
