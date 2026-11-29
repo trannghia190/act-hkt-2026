@@ -320,28 +320,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
             // Nhận diện linh hoạt thứ tự các cột từ header (dòng 0)
             Row headerRow = sheet.getRow(0);
-            int colCode = -1, colName = -1, colPhone = -1, colEmail = -1, colDept = -1, colTeam = -1, colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1;
-            if (headerRow != null) {
-                for (int c = headerRow.getFirstCellNum(); c < headerRow.getLastCellNum(); c++) {
-                    String h = getCellString(headerRow.getCell(c)).toLowerCase().trim();
-                    if (h.contains("mã nv") || h.contains("mã nhân viên") || h.equals("code") || h.equals("employee_code")) colCode = c;
-                    else if (h.contains("họ và tên") || h.contains("họ tên") || h.equals("name") || h.equals("fullname")) colName = c;
-                    else if (h.contains("điện thoại") || h.contains("phone") || h.contains("sđt") || h.contains("sdt")) colPhone = c;
-                    else if (h.contains("email") || h.contains("thư điện tử")) colEmail = c;
-                    else if (h.contains("phòng ban") && h.contains("nhóm")) {
-                        // File cũ có 1 cột gộp "Phòng ban / Nhóm"
-                        if (colDept < 0) colDept = c;
-                        if (colTeam < 0) colTeam = c;
-                    }
-                    else if (h.contains("phòng ban") || h.contains("department") || h.contains("khối") || h.contains("bộ phận")) colDept = c;
-                    else if (h.contains("nhóm") || h.contains("team") || h.contains("squad") || h.contains("tổ")) colTeam = c;
-                    else if (h.contains("chức danh") || h.contains("vị trí") || h.contains("position") || h.contains("title") || h.contains("chức vụ")) colPos = c;
-                    else if (h.contains("quản lý") || h.contains("ql") || h.contains("manager") || h.contains("leader")) colMgr = c;
-                    else if (h.contains("ngày vào") || h.contains("ngày gia nhập") || h.contains("join") || h.contains("hire") || h.contains("bắt đầu")) colDate = c;
-                    else if (h.contains("vai trò") || h.contains("role") || h.contains("quyền")) colRole = c;
-                    else if (h.contains("mật khẩu") || h.contains("password") || h.contains("pass")) colPass = c;
-                }
-            }
+            int[] columns = detectColumnIndexes(headerRow);
+            int colCode = columns[0], colName = columns[1], colPhone = columns[2], colEmail = columns[3],
+                    colDept = columns[4], colTeam = columns[5], colPos = columns[6], colMgr = columns[7],
+                    colDate = columns[8], colRole = columns[9], colPass = columns[10];
 
             // Fallback nếu không có dòng header chuẩn
             if (colName < 0 && colEmail < 0) {
@@ -655,6 +637,53 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 .build();
     }
 
+    /**
+     * Nhận diện thứ tự cột từ dòng header. Trả về mảng 11 phần tử theo thứ tự:
+     * [mã NV, họ tên, SĐT, email, phòng ban, nhóm, chức danh, quản lý, ngày vào, vai trò, mật khẩu].
+     * Giá trị -1 = không có cột tương ứng.
+     * Tách riêng (package-private) để có test hồi quy cho lỗi nhận nhầm cột.
+     */
+    static int[] detectColumnIndexes(Row headerRow) {
+        int colCode = -1, colName = -1, colPhone = -1, colEmail = -1, colDept = -1, colTeam = -1,
+                colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1;
+        if (headerRow != null) {
+            for (int c = Math.max(headerRow.getFirstCellNum(), 0); c < headerRow.getLastCellNum(); c++) {
+                String h = getCellString(headerRow.getCell(c)).toLowerCase().trim();
+                // Kiểm tra cột quản lý TRƯỚC cột mã NV: header "Quản lý trực tiếp (Mã NV hoặc Email)"
+                // cũng chứa "mã nv", nếu ngược lại sẽ bị nhận nhầm thành cột Mã nhân viên.
+                if (isManagerHeader(h)) colMgr = c;
+                else if (isEmployeeCodeHeader(h)) colCode = c;
+                else if (h.contains("họ và tên") || h.contains("họ tên") || h.equals("name") || h.equals("fullname")) colName = c;
+                else if (h.contains("điện thoại") || h.contains("phone") || h.contains("sđt") || h.contains("sdt")) colPhone = c;
+                else if (h.contains("email") || h.contains("thư điện tử")) colEmail = c;
+                else if (h.contains("phòng ban") && h.contains("nhóm")) {
+                    // File cũ có 1 cột gộp "Phòng ban / Nhóm"
+                    if (colDept < 0) colDept = c;
+                    if (colTeam < 0) colTeam = c;
+                }
+                else if (h.contains("phòng ban") || h.contains("department") || h.contains("khối") || h.contains("bộ phận")) colDept = c;
+                else if (h.contains("nhóm") || h.contains("team") || h.contains("squad") || h.contains("tổ")) colTeam = c;
+                else if (h.contains("chức danh") || h.contains("vị trí") || h.contains("position") || h.contains("title") || h.contains("chức vụ")) colPos = c;
+                else if (h.contains("ngày vào") || h.contains("ngày gia nhập") || h.contains("join") || h.contains("hire") || h.contains("bắt đầu")) colDate = c;
+                else if (h.contains("vai trò") || h.contains("role") || h.contains("quyền")) colRole = c;
+                else if (h.contains("mật khẩu") || h.contains("password") || h.contains("pass")) colPass = c;
+            }
+        }
+        return new int[]{colCode, colName, colPhone, colEmail, colDept, colTeam, colPos, colMgr, colDate, colRole, colPass};
+    }
+
+    private static boolean isManagerHeader(String h) {
+        return h.contains("quản lý") || h.contains("quan ly") || h.contains("manager")
+                || h.contains("leader") || h.contains("trưởng nhóm") || h.contains("trưởng phòng")
+                || h.equals("ql") || h.startsWith("ql ") || h.contains("(ql");
+    }
+
+    private static boolean isEmployeeCodeHeader(String h) {
+        return h.contains("mã nv") || h.contains("mã nhân viên") || h.contains("mã số nhân viên")
+                || h.equals("code") || h.equals("employee_code") || h.equals("employee code")
+                || h.equals("emp code") || h.equals("manv") || h.equals("mnv");
+    }
+
     private boolean isRowEmpty(Row row) {
         if (row == null) return true;
         for (int c = row.getFirstCellNum(); c < row.getLastCellNum(); c++) {
@@ -666,7 +695,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         return true;
     }
 
-    private String getCellString(Cell cell) {
+    private static String getCellString(Cell cell) {
         if (cell == null) return "";
         return switch (cell.getCellType()) {
             case STRING -> cell.getStringCellValue().trim();
