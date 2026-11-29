@@ -30,7 +30,7 @@
 
 -- -------------------------------------------------------------------------
 -- 1. Bổ sung manager chưa có trong hệ thống (theo employee_code)
---    Password mặc định: Act@2026 (cùng hash seed V1).
+--    Password mặc định: 123456 (cùng hash seed V1).
 -- -------------------------------------------------------------------------
 INSERT INTO users
     (id, employee_code, full_name, email, password_hash, role, position_name,
@@ -38,37 +38,37 @@ INSERT INTO users
 VALUES
     ('d7000000-0000-0000-0000-000000000001', '06ACT', 'Nguyễn Quang Vinh',
      'vinh.nguyen@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Senior Software Development Manager', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000002', '86ACT', 'Phạm Xuân Hiếu',
      'hieu.pham@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Senior Software Development Manager', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000003', '151ACT', 'Đoàn Thị Như Mai',
      'mai.doan@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'QA Manager', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000004', '78ACT', 'Nguyễn Thị Phượng',
      'phuong.nguyen@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Head of HR', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000005', '87ACT', 'Sopana Thitipariwat',
      'sopana.thitipariwat@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Senior Software Development Leader', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000006', '91ACT', 'Trần Nam Trung',
      'trung.tran@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Head of Accounting (TMN VN)', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001'),
     ('d7000000-0000-0000-0000-000000000007', '92ACT', 'Vũ Thị Chúc Quỳnh',
      'quynh.vu@act-corp.internal',
-     '$2a$12$Nq9v7.d7qE7R5/B.6R9cqud8jK4wXp5vR7iM3t7Y6o7u3Z7q6i.G', 'MANAGER',
+     '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm', 'MANAGER',
      'Manager of Accounting (Ascend Technology)', NULL, '2023-01-01', 'ACTIVE', FALSE, FALSE,
      'c0000000-0000-0000-0000-000000000001')
 ON CONFLICT DO NOTHING;
@@ -76,6 +76,12 @@ ON CONFLICT DO NOTHING;
 -- Chuẩn hoá tiêu đề cho manager đã có sẵn (Tùng).
 UPDATE users SET position_name = 'Senior Software Development Manager'
 WHERE employee_code = '05ACT';
+
+-- Bảo đảm mật khẩu manager mới = "123456" (V1 dùng hash placeholder;
+-- cùng hash thật như V3 dùng cho tài khoản seed).
+UPDATE users
+SET password_hash = '$2y$12$u0TSCzNoCF8AEgSJEV6iNOZEq0Ngcvg72zhBKXarVanAi.IeCzCVm'
+WHERE employee_code IN ('06ACT', '86ACT', '151ACT', '78ACT', '87ACT', '91ACT', '92ACT');
 
 -- -------------------------------------------------------------------------
 -- 2. Đồng bộ tên nhóm cũ với sơ đồ (Minion → Minions)
