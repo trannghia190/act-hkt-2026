@@ -153,6 +153,8 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
           <b> Ngày chốt số dư</b> là tùy chọn (định dạng <b>dd/mm/yyyy</b>): số dư trong file tính
           đến hết ngày đó, để trống thì coi như chốt đến hôm nay — nên điền đúng ngày lấy số nếu
           file được xuất từ trước.
+          File mẫu đã có sẵn <b>mã và tên của tất cả nhân viên</b> — HR chỉ cần điền tham số cho
+          người cần nhập, dòng nào để trống số liệu sẽ được <b>bỏ qua</b> khi nhập.
           Số trong file là <b>giá trị tuyệt đối</b> và sẽ <b>ghi đè</b> số dư hiện tại; các đơn nghỉ
           phát sinh sau ngày chốt vẫn được trừ tiếp và cuối năm tự kết chuyển sang năm sau.
           Phép tồn năm cũ vẫn chịu quy định bảo lưu hiện hành (giới hạn/hết hạn theo ngày),

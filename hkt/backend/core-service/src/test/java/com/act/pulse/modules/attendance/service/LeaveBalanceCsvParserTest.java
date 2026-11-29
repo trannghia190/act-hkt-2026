@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -109,6 +110,29 @@ class LeaveBalanceCsvParserTest {
 
         assertEquals(1, result.errors().size());
         assertTrue(result.errors().get(0).message().contains("Ngày chốt số dư"));
+    }
+
+    @Test
+    void templatePrefillsEmployeesAndSkipsUntouchedRows() {
+        byte[] bytes = LeaveBalanceCsvParser.templateBytes(List.of(
+                new LeaveBalanceCsvParser.TemplateRow("A1", "Nguyễn, Văn A"),
+                new LeaveBalanceCsvParser.TemplateRow("A2", "Trần B")));
+        String template = new String(bytes, StandardCharsets.UTF_8);
+
+        assertTrue(template.contains("A1"));
+        assertTrue(template.contains("\"Nguyễn, Văn A\""), "tên có dấu phẩy phải được bọc ngoặc kép");
+
+        // Cả hai dòng để trống số liệu → chưa nhập gì, không có lỗi.
+        LeaveBalanceCsvParser.ParseResult untouched = LeaveBalanceCsvParser.parse(template);
+        assertEquals(0, untouched.totalRows());
+        assertTrue(untouched.errors().isEmpty());
+
+        // HR chỉ điền cho A2 → chỉ A2 được nhập, A1 (còn trống) bị bỏ qua.
+        String edited = template.replace("A2,Trần B,,,,", "A2,Trần B,10,2,3,");
+        LeaveBalanceCsvParser.ParseResult filled = LeaveBalanceCsvParser.parse(edited);
+        assertEquals(1, filled.totalRows());
+        assertEquals("A2", filled.rows().get(0).employeeCode());
+        assertDecimal("10", filled.rows().get(0).totalRemaining());
     }
 
     private void assertDecimal(String expected, BigDecimal actual) {

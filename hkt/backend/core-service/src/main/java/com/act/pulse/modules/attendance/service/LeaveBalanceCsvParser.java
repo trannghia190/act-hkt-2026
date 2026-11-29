@@ -44,10 +44,29 @@ public final class LeaveBalanceCsvParser {
 
     public record ParseResult(List<CsvRow> rows, List<ParseError> errors, int totalRows) { }
 
-    /** File mẫu: BOM + header, để Excel mở đúng tiếng Việt. */
+    /** Một nhân viên được dựng sẵn dòng trong file mẫu. */
+    public record TemplateRow(String employeeCode, String fullName) { }
+
+    /** File mẫu chỉ có header (không kèm nhân viên). */
     public static byte[] templateBytes() {
-        String content = "﻿" + TEMPLATE_HEADER + "\r\n";
-        return content.getBytes(StandardCharsets.UTF_8);
+        return templateBytes(List.of());
+    }
+
+    /**
+     * File mẫu: BOM + header, rồi một dòng cho mỗi nhân viên (mã + tên đã điền sẵn,
+     * các cột số/ngày để trống) để HR chỉ cần sửa tham số. Dòng nào để trống số liệu
+     * sẽ được bỏ qua khi nhập, nên không sợ vô tình ghi đè người chưa điền.
+     */
+    public static byte[] templateBytes(List<TemplateRow> employees) {
+        StringBuilder content = new StringBuilder("﻿").append(TEMPLATE_HEADER).append("\r\n");
+        if (employees != null) {
+            for (TemplateRow row : employees) {
+                content.append(escape(row.employeeCode())).append(',')
+                        .append(escape(row.fullName()))
+                        .append(",,,,\r\n");
+            }
+        }
+        return content.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     public static ParseResult parse(String raw) {
@@ -80,10 +99,14 @@ public final class LeaveBalanceCsvParser {
             List<String> cells = records.get(i);
             int rowNumber = i + 1; // số dòng như Excel (header = 1)
             if (isBlankRecord(cells)) continue;
-            totalRows++;
 
             String code = cell(cells, codeIdx);
             String name = nameIdx >= 0 ? cell(cells, nameIdx) : "";
+            // Dòng dựng sẵn từ file mẫu mà HR chưa điền số liệu → bỏ qua, không tính là dòng nhập.
+            // Nhờ vậy HR có thể chỉ sửa vài người mà không ghi đè số dư của người còn lại.
+            if (hasNoData(cells, usedIdx, carriedIdx, remainingIdx, cutoffIdx)) continue;
+            totalRows++;
+
             if (code.isBlank()) {
                 errors.add(new ParseError(rowNumber, "", name, "Thiếu Mã NV"));
                 continue;
@@ -221,6 +244,25 @@ public final class LeaveBalanceCsvParser {
     private static String cell(List<String> cells, int index) {
         if (index < 0 || index >= cells.size()) return "";
         return cells.get(index) == null ? "" : cells.get(index).trim();
+    }
+
+    /** Đúng khi mọi cột số/ngày đều trống — dòng chưa được điền, cần bỏ qua. */
+    private static boolean hasNoData(List<String> cells, int usedIdx, int carriedIdx,
+                                     int remainingIdx, int cutoffIdx) {
+        return cell(cells, usedIdx).isBlank()
+                && cell(cells, carriedIdx).isBlank()
+                && cell(cells, remainingIdx).isBlank()
+                && cell(cells, cutoffIdx).isBlank();
+    }
+
+    /** Bọc ngoặc kép khi giá trị chứa dấu phẩy, ngoặc kép hoặc xuống dòng. */
+    private static String escape(String value) {
+        if (value == null) return "";
+        if (value.indexOf(',') < 0 && value.indexOf('"') < 0
+                && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
+            return value;
+        }
+        return '"' + value.replace("\"", "\"\"") + '"';
     }
 
     private static boolean isBlankRecord(List<String> cells) {

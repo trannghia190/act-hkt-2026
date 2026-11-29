@@ -58,7 +58,12 @@ public class LeaveBalanceImportService {
     private final LeaveLedgerRepository leaveLedgerRepository;
 
     public byte[] generateTemplate() {
-        return LeaveBalanceCsvParser.templateBytes();
+        // Dựng sẵn một dòng cho mỗi nhân viên còn làm việc để HR chỉ cần điền tham số.
+        List<LeaveBalanceCsvParser.TemplateRow> employees = userRepository
+                .findActiveEmployeesOrderByCode().stream()
+                .map(u -> new LeaveBalanceCsvParser.TemplateRow(u.getEmployeeCode(), u.getFullName()))
+                .toList();
+        return LeaveBalanceCsvParser.templateBytes(employees);
     }
 
     @Transactional(readOnly = true)
