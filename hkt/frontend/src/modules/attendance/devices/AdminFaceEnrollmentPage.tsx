@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Image as ImageIcon,
   ScanFace,
@@ -8,6 +10,7 @@ import {
   ShieldCheck,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
 import { Modal } from '../../../components/common/Modal';
@@ -72,25 +75,168 @@ const norm = (s?: string) =>
 const actionBtn =
   'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors disabled:opacity-50';
 
-const PhotoThumb: React.FC<{ src?: string; label: string; onOpen?: () => void }> = ({ src, label, onOpen }) => (
-  <figure className="w-[86px] shrink-0">
+interface PhotoSource {
+  src: string;
+  label: string;
+}
+
+/** Trạng thái xem ảnh phóng to: danh sách ảnh + ảnh đang xem. */
+interface PhotoPreview {
+  photos: PhotoSource[];
+  index: number;
+}
+
+const PhotoThumb: React.FC<{
+  src?: string;
+  label: string;
+  size?: number;
+  /** Mở trình xem ảnh lớn; không truyền thì ảnh chỉ để xem cỡ nhỏ. */
+  onOpen?: () => void;
+}> = ({ src, label, size = 86, onOpen }) => (
+  <figure className="shrink-0" style={{ width: size }}>
     {src ? (
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Xem ảnh ${label}`}
-        className="block overflow-hidden rounded-lg border border-line bg-canvas transition-colors hover:border-accent"
+        aria-label={`Xem ảnh ${label} phóng to`}
+        title={`Bấm để xem ảnh ${label} lớn hơn`}
+        className="group relative block overflow-hidden rounded-lg border border-line bg-canvas transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        <img src={src} alt={`Ảnh ${label}`} className="h-[86px] w-[86px] object-cover" />
+        <img
+          src={src}
+          alt={`Ảnh ${label}`}
+          className="object-cover"
+          style={{ width: size, height: size }}
+        />
+        <span className="pointer-events-none absolute inset-0 grid place-items-center bg-ink/0 opacity-0 transition-opacity group-hover:bg-ink/40 group-hover:opacity-100 group-focus-visible:bg-ink/40 group-focus-visible:opacity-100">
+          <ZoomIn className="h-5 w-5 text-canvas" />
+        </span>
       </button>
     ) : (
-      <div className="grid h-[86px] w-[86px] place-items-center rounded-lg border border-dashed border-line bg-canvas text-ink-muted">
+      <div
+        className="grid place-items-center rounded-lg border border-dashed border-line bg-canvas text-ink-muted"
+        style={{ width: size, height: size }}
+      >
         <ImageIcon className="h-5 w-5" />
       </div>
     )}
     <figcaption className="mt-1 truncate text-center text-[10px] text-ink-muted">{label}</figcaption>
   </figure>
 );
+
+/** Lớp phủ xem ảnh phóng to — đè lên modal chi tiết, hỗ trợ phím mũi tên/ESC. */
+const PhotoLightbox: React.FC<{
+  preview: PhotoPreview | null;
+  onClose: () => void;
+  onNavigate: (delta: number) => void;
+}> = ({ preview, onClose, onNavigate }) => {
+  useEffect(() => {
+    if (!preview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') onNavigate(-1);
+      else if (e.key === 'ArrowRight') onNavigate(1);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [preview, onClose, onNavigate]);
+
+  if (!preview) return null;
+  const current = preview.photos[preview.index];
+  if (!current) return null;
+  const many = preview.photos.length > 1;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Xem ảnh ${current.label} phóng to`}
+      className="fixed inset-0 z-[60] flex flex-col bg-ink/90 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 text-canvas"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="min-w-0 truncate text-xs font-semibold">
+          {current.label}
+          {many && (
+            <span className="ml-2 font-normal text-canvas/60">
+              {preview.index + 1}/{preview.photos.length}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Đóng ảnh phóng to"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-canvas/80 transition-colors hover:bg-canvas/15 hover:text-canvas"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div
+        className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 items-center justify-center gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {many && (
+          <button
+            type="button"
+            onClick={() => onNavigate(-1)}
+            aria-label="Ảnh trước"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-canvas/10 text-canvas transition-colors hover:bg-canvas/25"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+        )}
+        <img
+          src={current.src}
+          alt={`Ảnh ${current.label}`}
+          className="max-h-[78vh] min-h-0 max-w-full rounded-lg object-contain shadow-2xl"
+        />
+        {many && (
+          <button
+            type="button"
+            onClick={() => onNavigate(1)}
+            aria-label="Ảnh sau"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-canvas/10 text-canvas transition-colors hover:bg-canvas/25"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+
+      {many && (
+        <div
+          className="mx-auto mt-3 flex w-full max-w-5xl flex-wrap items-center justify-center gap-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {preview.photos.map((p, i) => (
+            <button
+              key={`${p.label}-${i}`}
+              type="button"
+              onClick={() => onNavigate(i - preview.index)}
+              aria-label={`Xem ảnh ${p.label}`}
+              aria-current={i === preview.index}
+              className={`h-14 w-14 overflow-hidden rounded-md border-2 transition-opacity ${
+                i === preview.index
+                  ? 'border-accent opacity-100'
+                  : 'border-transparent opacity-60 hover:opacity-100'
+              }`}
+            >
+              <img src={p.src} alt={`Ảnh ${p.label}`} className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      <p className="mx-auto mt-2 text-center text-[11px] text-canvas/60">
+        Bấm ra ngoài hoặc nhấn ESC để đóng{many ? ' · dùng phím ← → để chuyển ảnh' : ''}
+      </p>
+    </div>
+  );
+};
 
 export const AdminFaceEnrollmentPage: React.FC = () => {
   const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'profiles'>('pending');
@@ -105,8 +251,22 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FaceEnrollmentRequest | null>(null);
+  const [preview, setPreview] = useState<PhotoPreview | null>(null);
   const [rejectTarget, setRejectTarget] = useState<FaceEnrollmentRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  const closeDetail = () => {
+    setPreview(null);
+    setDetail(null);
+  };
+
+  const navigatePreview = useCallback((delta: number) => {
+    setPreview((p) =>
+      p && p.photos.length > 0
+        ? { ...p, index: (p.index + delta + p.photos.length) % p.photos.length }
+        : p
+    );
+  }, []);
 
   const showToast = (m: string) => {
     setToast(m);
@@ -179,7 +339,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       if (!res.ok || json.success === false) {
         throw new Error(json?.message || 'Duyệt khuôn mặt thất bại.');
       }
-      setDetail(null);
+      closeDetail();
       setError(null);
       showToast(`Đã duyệt khuôn mặt cho ${name}`);
       window.dispatchEvent(new Event('act_face_enrollments_updated'));
@@ -209,7 +369,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       }
       setRejectTarget(null);
       setRejectReason('');
-      setDetail(null);
+      closeDetail();
       setError(null);
       showToast('Đã từ chối yêu cầu đăng ký khuôn mặt');
       window.dispatchEvent(new Event('act_face_enrollments_updated'));
@@ -268,6 +428,17 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
 
   const emptyText = (fallback: string) =>
     query.trim() ? 'Không tìm thấy yêu cầu khớp từ khóa.' : fallback;
+
+  /** Ảnh chụp thực có của hồ sơ đang xem chi tiết — dùng cho cả lưới nhỏ và trình xem phóng to. */
+  const detailPhotos: PhotoSource[] = detail
+    ? (
+        [
+          detail.frontalPhoto ? { src: detail.frontalPhoto, label: 'Chính diện' } : null,
+          detail.leftPhoto ? { src: detail.leftPhoto, label: 'Góc trái' } : null,
+          detail.rightPhoto ? { src: detail.rightPhoto, label: 'Góc phải' } : null,
+        ] as (PhotoSource | null)[]
+      ).filter((p): p is PhotoSource => !!p)
+    : [];
 
   const renderCard = (r: FaceEnrollmentRequest) => {
     const name = r.fullName || r.employeeCode || 'Nhân viên';
@@ -578,7 +749,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       {/* Chi tiết — xem ảnh chụp lúc đăng ký */}
       <Modal
         isOpen={!!detail}
-        onClose={() => setDetail(null)}
+        onClose={() => (preview ? setPreview(null) : closeDetail())}
         title={
           detail?.status === 'PENDING'
             ? 'Đối chiếu ảnh đăng ký khuôn mặt'
@@ -610,20 +781,37 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
             {detail.status === 'PENDING' ? (
               <>
                 <div className="flex flex-wrap gap-3">
-                  <PhotoThumb src={detail.frontalPhoto} label="Chính diện" />
-                  <PhotoThumb src={detail.leftPhoto} label="Góc trái" />
-                  <PhotoThumb src={detail.rightPhoto} label="Góc phải" />
+                  {[
+                    { src: detail.frontalPhoto, label: 'Chính diện' },
+                    { src: detail.leftPhoto, label: 'Góc trái' },
+                    { src: detail.rightPhoto, label: 'Góc phải' },
+                  ].map((p) => {
+                    const idx = detailPhotos.findIndex((x) => x.label === p.label);
+                    return (
+                      <PhotoThumb
+                        key={p.label}
+                        src={p.src}
+                        label={p.label}
+                        size={132}
+                        onOpen={
+                          p.src && idx >= 0
+                            ? () => setPreview({ photos: detailPhotos, index: idx })
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
                 </div>
                 <p className="text-[11px] leading-relaxed text-ink-muted">
-                  So khớp ảnh với nhân viên trước khi duyệt. Ảnh chỉ được giữ đến khi có quyết định
-                  và bị xoá ngay sau đó.
+                  Bấm vào ảnh để xem phóng to, đối chiếu rõ hơn. Ảnh chỉ được giữ đến khi có quyết
+                  định và bị xoá ngay sau đó.
                 </p>
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setRejectTarget(detail);
-                      setDetail(null);
+                      closeDetail();
                       setRejectReason('');
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-status-danger-line px-3 py-1.5 text-xs font-semibold text-status-danger hover:bg-status-danger-soft"
@@ -658,6 +846,13 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      {/* Ảnh phóng to — mở khi bấm vào ảnh chụp ở bước đối chiếu */}
+      <PhotoLightbox
+        preview={preview}
+        onClose={() => setPreview(null)}
+        onNavigate={navigatePreview}
+      />
 
       {/* Hộp thoại từ chối — lý do bắt buộc để nhân viên biết cách sửa */}
       <Modal
