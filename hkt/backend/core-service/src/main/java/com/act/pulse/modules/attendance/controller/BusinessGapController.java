@@ -679,10 +679,10 @@ public class BusinessGapController {
     }
 
     /**
-     * Nhân viên tự xóa thiết bị của mình khỏi danh sách (S27): máy đang chờ duyệt,
-     * đã duyệt hoặc đã bị HR thu hồi. Xóa hàng thiết bị nhưng luôn ghi audit trước
-     * để HR còn dấu vết. Xóa máy đã duyệt = tự thu hồi — máy đó không chấm công
-     * được nữa cho tới khi đăng ký lại; xóa máy chờ duyệt = hủy yêu cầu.
+     * Nhân viên tự xóa thiết bị của mình khỏi danh sách (S27): máy đang chờ duyệt
+     * hoặc đã duyệt. Xóa hàng thiết bị nhưng luôn ghi audit trước để HR còn dấu vết.
+     * Máy đã xóa trở về trạng thái chưa đăng ký — không chấm công được cho tới khi
+     * đăng ký lại; xóa máy chờ duyệt = hủy yêu cầu.
      */
     @DeleteMapping("/devices/{id}")
     @Operation(summary = "Nhân viên tự xóa thiết bị của mình (S27)")
@@ -696,8 +696,7 @@ public class BusinessGapController {
                 .filter(x -> userId.equals(x.getUserId()))
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy thiết bị"));
-        String previousStatus = Boolean.TRUE.equals(d.getIsApproved()) ? "ACTIVE"
-                : d.getRevokedAt() != null ? "REVOKED" : "PENDING";
+        String previousStatus = Boolean.TRUE.equals(d.getIsApproved()) ? "ACTIVE" : "PENDING";
         boolean pending = "PENDING".equals(previousStatus);
 
         AuditLog audit = AuditLog.builder()
@@ -726,6 +725,36 @@ public class BusinessGapController {
                 : "Đã xóa thiết bị khỏi danh sách của bạn");
     }
 
+    @GetMapping("/devices/quota")
+    @Operation(summary = "Hạn mức thiết bị của tôi (đọc từ rule attendance_security)")
+    public ApiResponse<Map<String, Object>> deviceQuota(
+            @RequestParam(value = "deviceKey", required = false) String deviceKey) {
+        UUID userId = CurrentUser.userId();
+        if (userId == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        int maxDevices = ruleService.getInt("attendance_security", "max_devices", 2);
+        long approved = deviceRegistrationRepository
+                .countByUserIdAndIsApprovedTrue(userId);
+        // Máy đang xem đã được duyệt rồi thì đăng ký lại không tốn thêm hạn mức.
+        boolean alreadyMine = false;
+        String key = firstNonBlank(deviceKey);
+        if (key != null) {
+            key = truncate(key, 255);
+            alreadyMine = deviceRegistrationRepository.findByDeviceFingerprint(key)
+                    .filter(d -> d.getUserId().equals(userId))
+                    .map(d -> Boolean.TRUE.equals(d.getIsApproved()))
+                    .orElse(false);
+        }
+        Map<String, Object> out = new HashMap<>();
+        out.put("maxDevices", maxDevices);
+        out.put("approvedCount", approved);
+        out.put("withinQuota", alreadyMine || approved < maxDevices);
+        out.put("alreadyRegistered", alreadyMine);
+        return ApiResponse.ok(out, "Hạn mức thiết bị");
+    }
+
     @PostMapping("/devices/request")
     @Operation(summary = "Yêu cầu thêm thiết bị (S29)")
     public ApiResponse<DeviceRegistration> requestDevice(
@@ -736,35 +765,61 @@ public class BusinessGapController {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
-        String fp = (request.getFingerprint() != null && !request.getFingerprint().isBlank())
-                ? request.getFingerprint()
-                : "web-" + UUID.randomUUID().toString().substring(0, 8);
+        // ── Định danh thiết bị ────────────────────────────────────────────
+        // Ưu tiên deviceKey ngẫu nhiên do client sinh; field `fingerprint` cũ vẫn được
+        // nhận để client phiên bản trước không vỡ (khi đó nó chính là key).
+        String fp = firstNonBlank(request.getDeviceKey(), request.getFingerprint());
+        if (fp == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Thiếu định danh thiết bị (deviceKey)");
+        }
+        fp = truncate(fp, 255);
 
         DeviceRegistration existing = deviceRegistrationRepository.findByDeviceFingerprint(fp).orElse(null);
+
+        // Tự nhận lại thiết bị đã đăng ký trước bản nâng cấp: client mới sinh key khác
+        // nhưng vẫn gửi kèm fingerprint cũ → gắn key mới vào đúng hàng của chủ tài khoản,
+        // không bắt nhân viên đăng ký lại (và không tốn thêm hạn mức).
+        String legacyFp = request.getLegacyFingerprint();
+        if (existing == null && isLegacyFingerprint(legacyFp) && !legacyFp.equals(fp)
+                && deviceRegistrationRepository.findByDeviceFingerprint(fp).isEmpty()) {
+            existing = deviceRegistrationRepository.findByUserIdAndDeviceFingerprint(userId, legacyFp).orElse(null);
+            if (existing != null) existing.setDeviceFingerprint(fp);
+        }
+
         if (existing != null && !existing.getUserId().equals(userId)) {
-            // Nói rõ trùng với ai — không hề tạo yêu cầu nào nên đừng gợi ý "chờ HR duyệt".
+            // Device key đã gắn với tài khoản khác → không thể dùng cho tài khoản này.
+            // Không hề tạo yêu cầu nào nên đừng gợi ý "chờ HR duyệt".
             String owner = userRepository.findById(existing.getUserId())
                     .map(DeviceOwnerLabels::of)
                     .orElse("một tài khoản khác");
             throw new DeviceConflictException(
-                    "Thiết bị này đã được đăng ký bởi " + owner
+                    "Máy này đã được đăng ký bởi " + owner
                             + ". Không thể thêm vào tài khoản của bạn — cần người đó xoá thiết bị trong \"Thiết bị của tôi\" trước.");
         }
 
+        // Cấu hình phần cứng chỉ là tín hiệu phụ: lưu để bật cờ khi máy đổi cấu hình và cho
+        // HR đối chiếu. KHÔNG dùng để kết luận "cùng máy" giữa hai tài khoản — nhiều máy cùng
+        // model ra cùng chữ ký, sẽ đẩy nhân viên dùng máy khác hẳn sang chờ duyệt oan.
+        // Định danh thiết bị là deviceKey (một key chỉ thuộc một tài khoản).
+        String hardwareFp = firstNonBlank(request.getHardwareFingerprint());
+        hardwareFp = truncate(hardwareFp, 255);
+
         // Còn hạn mức (mặc định 2 máy) thì thêm thẳng, không cần lý do/HR duyệt.
-        // Từ máy vượt hạn mức mới phải gửi yêu cầu từ mạng nội bộ công ty.
+        // Vượt hạn mức (phải nhập lý do) mới phải gửi yêu cầu từ mạng nội bộ công ty.
         int maxDevices = ruleService.getInt("attendance_security", "max_devices", 2);
         boolean alreadyApproved = existing != null && Boolean.TRUE.equals(existing.getIsApproved());
         long approvedCount = deviceRegistrationRepository.countByUserIdAndIsApprovedTrue(userId);
-        boolean withinQuota = alreadyApproved || approvedCount < maxDevices;
+        boolean quotaExceeded = !alreadyApproved && approvedCount >= maxDevices;
+        boolean withinQuota = alreadyApproved || !quotaExceeded;
 
-        if (!withinQuota) {
-            if (request.getReason() == null || request.getReason().trim().isEmpty()) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.BAD_REQUEST,
-                        "Bắt buộc nhập lý do khi đăng ký quá " + maxDevices + " thiết bị");
-            }
+        if (quotaExceeded && (request.getReason() == null || request.getReason().trim().isEmpty())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Bắt buộc nhập lý do khi đăng ký quá " + maxDevices + " thiết bị");
+        }
 
+        if (quotaExceeded) {
             // Kiểm tra mạng nội bộ công ty (Criterion B6 #5)
             String wifi = request.getWifiBssid();
             String remoteAddr = httpRequest.getRemoteAddr();
@@ -803,8 +858,11 @@ public class BusinessGapController {
         device.setDeviceType(typeHint != null ? typeHint : info.type());
         device.setUserAgent(userAgent);
         if (reqReason != null && !reqReason.isEmpty()) device.setRequestReason(truncate(reqReason, 500));
-        if (!Boolean.TRUE.equals(device.getIsApproved())) device.setIsApproved(withinQuota);
-        device.setExpiresAt(LocalDateTime.now().plusDays(30));
+        // Cấu hình phần cứng lấy tại thời điểm đăng ký — dùng để phát hiện lệch về sau.
+        if (hardwareFp != null) device.setHardwareFingerprint(hardwareFp);
+        if (!Boolean.TRUE.equals(device.getIsApproved())) {
+            device.setIsApproved(withinQuota);
+        }
         device.setUpdatedAt(LocalDateTime.now());
         if (device.getCreatedAt() == null) device.setCreatedAt(LocalDateTime.now());
 
@@ -822,9 +880,27 @@ public class BusinessGapController {
         audit.setCreatedAt(LocalDateTime.now());
         auditLogRepository.save(audit);
 
-        return ApiResponse.ok(saved, Boolean.TRUE.equals(saved.getIsApproved())
-                ? "Thiết bị đã được kích hoạt — dùng để chấm công ngay"
-                : "Đã gửi yêu cầu — chờ HR duyệt");
+        String message;
+        if (Boolean.TRUE.equals(saved.getIsApproved())) {
+            message = "Thiết bị đã được kích hoạt — dùng để chấm công ngay";
+        } else if (quotaExceeded) {
+            message = "Đã gửi yêu cầu — đã đủ " + maxDevices + " thiết bị, chờ HR duyệt";
+        } else {
+            message = "Đã gửi yêu cầu — chờ HR duyệt";
+        }
+        return ApiResponse.ok(saved, message);
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return null;
+    }
+
+    /** Fingerprint kiểu cũ luôn có dạng `web-<hash>` — chỉ nhận đúng định dạng này khi adopt. */
+    private static boolean isLegacyFingerprint(String fp) {
+        return fp != null && !fp.isBlank() && fp.startsWith("web-");
     }
 
     private static String truncate(String s, int max) {
@@ -1607,7 +1683,18 @@ public class BusinessGapController {
 
     @lombok.Data
     public static class DeviceRequest {
+        /** Device key ngẫu nhiên lưu ở client — định danh thiết bị chính. */
+        private String deviceKey;
+        /**
+         * @deprecated Giữ để tương thích client cũ: chính là device key. Client mới
+         *             luôn gửi {@link #deviceKey}; server dùng field này làm fallback.
+         */
+        @Deprecated
         private String fingerprint;
+        /** Chữ ký cấu hình phần cứng (không phụ thuộc browser) — phát hiện trùng máy người khác. */
+        private String hardwareFingerprint;
+        /** Fingerprint kiểu cũ — chỉ dùng một lần để tự nhận lại thiết bị đã đăng ký. */
+        private String legacyFingerprint;
         private String deviceName;
         private String reason;
         private String wifiBssid;

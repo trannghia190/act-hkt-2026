@@ -4,7 +4,7 @@ import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
 import { SegmentedControl } from '../../../components/common/SegmentedControl';
 import { useAuth } from '../../../context/AuthContext';
-import { getDeviceFingerprint } from '../../../utils/deviceFingerprint';
+import { getDeviceKey, getHardwareFingerprint, getLegacyFingerprint } from '../../../utils/deviceIdentity';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -78,8 +78,8 @@ export const CheckInPage: React.FC = () => {
   const [yesterdayDate, setYesterdayDate] = useState('');
   const [faceEnrolled, setFaceEnrolled] = useState<boolean>(true);
   const [facePending, setFacePending] = useState<boolean>(false);
-  /** Trạng thái thiết bị hiện tại trên máy: đã duyệt / chờ duyệt / bị thu hồi (mockup T1). */
-  const [deviceState, setDeviceState] = useState<'approved' | 'pending' | 'revoked' | 'unknown'>('unknown');
+  /** Trạng thái thiết bị hiện tại trên máy: đã duyệt / chờ duyệt / chưa đăng ký (mockup T1). */
+  const [deviceState, setDeviceState] = useState<'approved' | 'pending' | 'unknown'>('unknown');
 
   // Parallel 5-check steps (Criterion B1 #4)
   const [parallelSteps, setParallelSteps] = useState<ParallelStep[]>([
@@ -99,12 +99,13 @@ export const CheckInPage: React.FC = () => {
       .then(r => r.json())
       .then(j => {
         if (!Array.isArray(j?.data)) return;
-        const fp = getDeviceFingerprint();
-        const mine = j.data.find((d: any) => d.deviceFingerprint === fp);
+        const key = getDeviceKey();
+        const legacy = getLegacyFingerprint();
+        // Máy đăng ký trước bản nâng cấp còn lưu fingerprint cũ — nhận cả hai để hiển thị đúng.
+        const mine = j.data.find((d: any) => d.deviceFingerprint === key)
+          || j.data.find((d: any) => d.deviceFingerprint === legacy);
         if (!mine) { setDeviceState('unknown'); return; }
-        if (mine.revokedAt) setDeviceState('revoked');
-        else if (mine.isApproved) setDeviceState('approved');
-        else setDeviceState('pending');
+        setDeviceState(mine.isApproved ? 'approved' : 'pending');
       })
       .catch(() => undefined);
   }, []);
@@ -403,7 +404,9 @@ export const CheckInPage: React.FC = () => {
           employeeCode: loggedInCode || user?.employeeCode || '',
           faceImageBase64: imageBase64,
           livenessFrames: frames,
-          deviceFingerprint: getDeviceFingerprint(),
+          deviceKey: getDeviceKey(),
+          hardwareFingerprint: getHardwareFingerprint(),
+          legacyFingerprint: getLegacyFingerprint(),
           wifiBssid: '', // Browser has no Wi-Fi SSID API; server verifies real client IP address
           latitude: geo.latitude,
           longitude: geo.longitude,
@@ -622,15 +625,6 @@ export const CheckInPage: React.FC = () => {
           >
             <Clock3 className="h-3.5 w-3.5" />
             Thiết bị chờ duyệt
-          </span>
-        )}
-        {deviceState === 'revoked' && (
-          <span
-            className="inline-flex h-[26px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-status-danger-line bg-status-danger-soft px-2.5 text-[11px] font-semibold text-status-danger"
-            title="Thiết bị này đã bị HR thu hồi — không thể chấm công bằng máy này"
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Thiết bị đã bị thu hồi
           </span>
         )}
         {deviceState === 'unknown' && (

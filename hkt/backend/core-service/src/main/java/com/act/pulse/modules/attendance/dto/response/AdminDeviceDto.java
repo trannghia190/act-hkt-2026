@@ -29,9 +29,6 @@ public class AdminDeviceDto {
     private String osVersion;
     private Boolean isApproved;
     private UUID approvedBy;
-    private Integer grantDays;
-    private LocalDateTime expiresAt;
-    private LocalDateTime revokedAt;
     private LocalDateTime lastActiveAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -40,6 +37,10 @@ public class AdminDeviceDto {
     private String deviceType;
     private String userAgent;
     private String requestReason;
+
+    /** Chữ ký cấu hình phần cứng (không phụ thuộc browser) + lần đầu phát hiện lệch. */
+    private String hardwareFingerprint;
+    private LocalDateTime hardwareMismatchAt;
 
     /** Chủ sở hữu — để HR biết "thiết bị của ai". */
     private String ownerName;
@@ -56,9 +57,6 @@ public class AdminDeviceDto {
                 .osVersion(d.getOsVersion())
                 .isApproved(d.getIsApproved())
                 .approvedBy(d.getApprovedBy())
-                .grantDays(d.getGrantDays())
-                .expiresAt(d.getExpiresAt())
-                .revokedAt(d.getRevokedAt())
                 .lastActiveAt(d.getLastActiveAt())
                 .createdAt(d.getCreatedAt())
                 .updatedAt(d.getUpdatedAt())
@@ -67,6 +65,8 @@ public class AdminDeviceDto {
                         d.getDeviceType(), d.getUserAgent(), d.getDeviceModel(), d.getOsVersion()))
                 .userAgent(d.getUserAgent())
                 .requestReason(d.getRequestReason())
+                .hardwareFingerprint(d.getHardwareFingerprint())
+                .hardwareMismatchAt(d.getHardwareMismatchAt())
                 .ownerName(owner == null ? null : owner.getFullName())
                 .employeeCode(owner == null ? null : owner.getEmployeeCode())
                 .teamName(team == null ? null : team.getName())

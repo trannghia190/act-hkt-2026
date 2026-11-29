@@ -4,8 +4,10 @@ import com.act.pulse.modules.attendance.dto.request.CheckInRequest;
 import com.act.pulse.modules.attendance.dto.response.CheckInResponse;
 import com.act.pulse.modules.attendance.dto.response.CheckInResponse.LayerResult;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
+import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.entity.DeviceRegistration;
 import com.act.pulse.modules.attendance.repository.AttendanceLogRepository;
+import com.act.pulse.modules.attendance.repository.AuditLogRepository;
 import com.act.pulse.modules.attendance.repository.DeviceRegistrationRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.service.AttendanceService;
@@ -60,6 +62,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final UserRepository userRepository;
     private final ShiftResolver shiftResolver;
     private final RequestRepository requestRepository;
+    private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final RestTemplate restTemplate = new RestTemplate();
 
@@ -119,13 +122,29 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         // ── Lớp 1 · THIẾT BỊ: phải là thiết bị đã được HR duyệt ─────────────
         // Máy chưa đăng ký bị chặn — không tự thêm thiết bị khi chấm công.
-        String deviceFingerprint = request.getDeviceFingerprint();
+        // Device key ngẫu nhiên là định danh chính; client cũ chỉ gửi deviceFingerprint → fallback.
+        String deviceKey = firstNonBlank(request.getDeviceKey(), request.getDeviceFingerprint());
         boolean deviceApproved = false;
         String deviceDetail = "Thiết bị này chưa được HR duyệt — không chấm công được";
 
-        if (deviceFingerprint != null && !deviceFingerprint.isBlank()) {
+        if (deviceKey != null && !deviceKey.isBlank()) {
             Optional<DeviceRegistration> existingOpt = deviceRegistrationRepository
-                    .findByDeviceFingerprint(deviceFingerprint);
+                    .findByDeviceFingerprint(deviceKey);
+            // Tự nhận lại thiết bị đăng ký trước bản nâng cấp: client mới sinh key khác nhưng
+            // vẫn gửi kèm fingerprint cũ → gắn key vào đúng hàng của chính tài khoản này.
+            if (existingOpt.isEmpty()) {
+                String legacyFp = request.getLegacyFingerprint();
+                if (isLegacyFingerprint(legacyFp) && !legacyFp.equals(deviceKey)) {
+                    Optional<DeviceRegistration> legacyOpt = deviceRegistrationRepository
+                            .findByUserIdAndDeviceFingerprint(userId, legacyFp);
+                    if (legacyOpt.isPresent()) {
+                        DeviceRegistration adopted = legacyOpt.get();
+                        adopted.setDeviceFingerprint(deviceKey);
+                        deviceRegistrationRepository.save(adopted);
+                        existingOpt = Optional.of(adopted);
+                    }
+                }
+            }
             if (existingOpt.isPresent()) {
                 DeviceRegistration existing = existingOpt.get();
                 if (existing.getUserId().equals(userId)) {
@@ -133,6 +152,9 @@ public class AttendanceServiceImpl implements AttendanceService {
                         deviceApproved = true;
                         deviceDetail = null;
                         existing.setLastActiveAt(LocalDateTime.now());
+                        // Chỉ ghi cờ + audit khi cấu hình phần cứng lệch lần đầu — KHÔNG chặn,
+                        // để không khoá người dùng vì update trình duyệt / đổi màn hình phụ.
+                        flagHardwareMismatch(existing, request.getHardwareFingerprint());
                         deviceRegistrationRepository.save(existing);
                     } else {
                         deviceDetail = "Thiết bị mới đã được gửi yêu cầu — cần HR duyệt trước khi chấm công";
@@ -141,7 +163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                     String owner = userRepository.findById(existing.getUserId())
                             .map(DeviceOwnerLabels::of)
                             .orElse("một tài khoản khác");
-                    deviceDetail = "Thiết bị này đã được đăng ký bởi " + owner
+                    deviceDetail = "Máy này đã được đăng ký bởi " + owner
                             + " — không thể dùng để chấm công cho tài khoản của bạn";
                 }
             } else {
@@ -635,6 +657,50 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     private LayerResult layer(String code, String label, boolean passed, String detail) {
         return LayerResult.builder().layer(code).label(label).passed(passed).detail(detail).build();
+    }
+
+    /** Giá trị đầu tiên không rỗng — device key mới ưu tiên, field cũ làm fallback. */
+    /** Fingerprint kiểu cũ luôn có dạng `web-<hash>` — chỉ nhận đúng định dạng này khi adopt. */
+    private static boolean isLegacyFingerprint(String fp) {
+        return fp != null && !fp.isBlank() && fp.startsWith("web-");
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return null;
+    }
+
+    /**
+     * Ghi nhận lần đầu cấu hình phần cứng lúc chấm công khác lúc đăng ký.
+     * <p>Chỉ cảnh báo (audit + timestamp) đúng một lần, KHÔNG chặn chấm công — tránh khoá
+     * người dùng khi trình duyệt cập nhật hoặc cắm thêm màn hình. Server không tin cờ này
+     * làm bằng chứng; HR dùng để xem lại khi cần.</p>
+     */
+    private void flagHardwareMismatch(DeviceRegistration device, String hardwareFingerprint) {
+        String hw = hardwareFingerprint == null ? null : hardwareFingerprint.trim();
+        if (hw == null || hw.isEmpty() || hw.length() > 255) return;
+        String registered = device.getHardwareFingerprint();
+        if (registered == null || registered.isBlank() || registered.equals(hw)) return;
+        if (device.getHardwareMismatchAt() != null) return; // đã cảnh báo một lần
+        device.setHardwareMismatchAt(LocalDateTime.now());
+        try {
+            AuditLog audit = AuditLog.builder()
+                    .action("DEVICE_HARDWARE_MISMATCH")
+                    .entityName("DEVICE")
+                    .entityId(String.valueOf(device.getId()))
+                    .userId(device.getUserId())
+                    .oldValue(registered)
+                    .newValue(hw)
+                    .reason("Cấu hình phần cứng lúc chấm công khác lúc đăng ký thiết bị")
+                    .build();
+            audit.setCreatedAt(LocalDateTime.now());
+            auditLogRepository.save(audit);
+        } catch (RuntimeException ex) {
+            // Không để lỗi audit làm hỏng việc chấm công.
+            log.warn("Không ghi được audit lệch cấu hình thiết bị {}: {}", device.getId(), ex.getMessage());
+        }
     }
 
     @Override

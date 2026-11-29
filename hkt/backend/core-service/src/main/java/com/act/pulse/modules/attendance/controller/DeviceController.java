@@ -25,7 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** S28 — HR duyệt đăng ký thiết bị mới / thu hồi thiết bị mất; mọi thao tác ghi audit log. */
+/** S28 — HR duyệt đăng ký thiết bị mới / xoá thiết bị; mọi thao tác ghi audit log. */
 @RestController
 @RequestMapping("/admin/devices")
 @RequiredArgsConstructor
@@ -79,9 +79,8 @@ public class DeviceController {
         return ApiResponse.ok(out, "Danh sách thiết bị");
     }
 
-    /** 0 = chờ duyệt, 1 = đang hoạt động, 2 = đã thu hồi. */
+    /** 0 = chờ duyệt, 1 = đang hoạt động. */
     private static int rank(DeviceRegistration d) {
-        if (d.getRevokedAt() != null) return 2;
         return Boolean.TRUE.equals(d.getIsApproved()) ? 1 : 0;
     }
 
@@ -91,21 +90,21 @@ public class DeviceController {
         DeviceRegistration d = deviceRepository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy thiết bị"));
         d.setIsApproved(true);
         d.setApprovedBy(CurrentUser.userId());
-        d.setRevokedAt(null);
         d.setUpdatedAt(LocalDateTime.now());
         audit("APPROVE_DEVICE", d, "Duyệt thiết bị " + d.getDeviceFingerprint());
         return ApiResponse.ok(deviceRepository.save(d), "Đã duyệt thiết bị");
     }
 
-    @PostMapping("/{id}/revoke")
-    @Operation(summary = "Thu hồi thiết bị mất / bị trộm")
-    public ApiResponse<DeviceRegistration> revoke(@PathVariable UUID id, @RequestBody(required = false) Map<String, String> body) {
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Xoá thiết bị — máy trở về trạng thái chưa đăng ký")
+    public ApiResponse<Map<String, Object>> delete(@PathVariable UUID id,
+                                                   @RequestBody(required = false) Map<String, String> body) {
         DeviceRegistration d = deviceRepository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy thiết bị"));
-        d.setIsApproved(false);
-        d.setRevokedAt(LocalDateTime.now());
-        d.setUpdatedAt(LocalDateTime.now());
-        audit("REVOKE_DEVICE", d, body != null ? body.getOrDefault("reason", "Thu hồi thiết bị") : "Thu hồi thiết bị");
-        return ApiResponse.ok(deviceRepository.save(d), "Đã thu hồi thiết bị");
+        String reason = body != null && body.get("reason") != null && !body.get("reason").isBlank()
+                ? body.get("reason").trim() : "HR xoá thiết bị";
+        audit("DELETE_DEVICE", d, reason + " (" + d.getDeviceFingerprint() + ")");
+        deviceRepository.delete(d);
+        return ApiResponse.ok(Map.of("id", id.toString(), "deleted", true), "Đã xoá thiết bị");
     }
 
     private void audit(String action, DeviceRegistration d, String reason) {

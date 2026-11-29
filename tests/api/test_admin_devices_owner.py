@@ -75,8 +75,6 @@ def register(token, fingerprint, name, ua):
 
 
 def rank(d):
-    if d.get('revokedAt'):
-        return 2
     return 1 if d.get('isApproved') else 0
 
 
@@ -115,15 +113,15 @@ check('requestReason lưu đúng nội dung nhân viên nhập', mob.get('reques
 
 # ── Backward compatible: đủ key cũ để client/test cũ không vỡ ──
 legacy = ('id', 'userId', 'deviceFingerprint', 'deviceModel', 'osVersion', 'isApproved',
-          'grantDays', 'expiresAt', 'revokedAt', 'lastActiveAt', 'createdAt')
+          'grantDays', 'expiresAt', 'lastActiveAt', 'createdAt')
 missing = [k for k in legacy if k not in mob]
 check('Response vẫn giữ đủ key cũ', not missing, missing)
 check('id trả về đúng thiết bị', str(mob.get('id')) == str(did_mobile))
 check('id thiết bị desktop đúng', str(desk.get('id')) == str(did_desktop))
 
-# ── Thứ tự: chờ duyệt → đang hoạt động → đã thu hồi ────────────
+# ── Thứ tự: chờ duyệt → đang hoạt động ─────────────────────────
 ranks = [rank(d) for d in j['data']]
-check('Danh sách sắp xếp chờ duyệt trước, thu hồi sau', ranks == sorted(ranks), ranks)
+check('Danh sách sắp xếp chờ duyệt trước', ranks == sorted(ranks), ranks)
 
 # ── Nhân viên vẫn xem được thiết bị của mình ───────────────────
 c, j = call('GET', '/devices', E['accessToken'], expect=200)
