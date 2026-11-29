@@ -2275,6 +2275,9 @@ export const EmployeeManagementPage: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    Các dòng lỗi đã bị <b>bỏ qua</b> (không tạo hồ sơ). Sửa đúng các dòng này trong file rồi import lại.
+                  </p>
                 </div>
               )}
 

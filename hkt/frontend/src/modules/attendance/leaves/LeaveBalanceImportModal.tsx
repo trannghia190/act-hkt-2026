@@ -45,8 +45,10 @@ interface ImportResult {
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  /** Gọi sau khi ghi thành công để trang cha tải lại bảng + hiện toast. */
+  /** Gọi khi áp dụng xong và không còn dòng lỗi: trang cha đóng modal, toast + tải lại bảng. */
   onImported: (message: string) => void;
+  /** Gọi ngay sau khi ghi để tải lại bảng, dùng khi còn dòng lỗi nên phải giữ modal mở. */
+  onRefresh?: () => void;
 }
 
 const authHeaders = (): Record<string, string> => {
@@ -67,7 +69,7 @@ const fmtCutoff = (iso?: string | null) => {
   return d && m && y ? `${d}/${m}/${y}` : iso;
 };
 
-export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onImported }) => {
+export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onImported, onRefresh }) => {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -130,8 +132,13 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
       }
       const result = json.data as ImportResult;
       if (apply) {
-        onImported(`Đã nhập số dư phép cho ${result.successCount} nhân viên`
-          + (result.errorCount > 0 ? `, bỏ qua ${result.errorCount} dòng lỗi` : ''));
+        // Đã ghi vào DB → tải lại bảng ngay. Nếu còn dòng lỗi thì GIỮ modal mở để HR thấy
+        // đích danh dòng nào chưa nhập kèm lý do, thay vì đóng đi kèm một câu tóm tắt.
+        onRefresh?.();
+        setPreview(result);
+        if (result.errorCount === 0) {
+          onImported(`Đã nhập số dư phép cho ${result.successCount} nhân viên`);
+        }
       } else {
         setPreview(result);
       }
@@ -141,7 +148,7 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
       setLoading(false);
       setApplying(false);
     }
-  }, [file, onImported]);
+  }, [file, onImported, onRefresh]);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Nhập CSV số dư phép" maxWidth="4xl">
@@ -215,6 +222,19 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
 
         {preview && (
           <div className="space-y-3">
+            {preview.applied && (
+              <div className="flex items-start gap-1.5 rounded-lg border border-status-warn/30 bg-status-warn/10 px-3 py-2 text-xs text-status-warn">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Đã ghi <b>{preview.successCount}</b> dòng vào hệ thống.
+                  {preview.errorCount > 0 && (
+                    <> Còn <b>{preview.errorCount}</b> dòng lỗi chưa nhập — xem chi tiết bên dưới,
+                      sửa đúng các dòng đó trong file rồi nhập lại.</>
+                  )}
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1 rounded-full bg-status-ok/10 px-2.5 py-1 font-semibold text-status-ok">
                 <CheckCircle2 className="h-3 w-3" />
@@ -223,19 +243,34 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
               {preview.errorCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-status-danger/10 px-2.5 py-1 font-semibold text-status-danger">
                   <AlertTriangle className="h-3 w-3" />
-                  {preview.errorCount} dòng lỗi (bỏ qua)
+                  {preview.errorCount} dòng lỗi ({preview.applied ? 'chưa nhập' : 'bỏ qua'})
                 </span>
               )}
               <span className="text-ink-muted">/ {preview.totalRows} dòng dữ liệu</span>
             </div>
 
             {preview.errors.length > 0 && (
-              <div className="max-h-28 overflow-y-auto rounded-lg border border-status-danger/20 bg-status-danger/5 px-3 py-2 text-[11px] text-status-danger">
-                {preview.errors.map((e) => (
-                  <div key={`${e.rowNumber}-${e.employeeCode}-${e.message}`}>
-                    Dòng {e.rowNumber}{e.employeeCode ? ` (${e.employeeCode})` : ''}: {e.message}
-                  </div>
-                ))}
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-status-danger/20">
+                <table className="w-full min-w-[560px] text-[11px]">
+                  <thead className="sticky top-0 bg-status-danger/10 text-[9.5px] font-extrabold uppercase tracking-[0.06em] text-status-danger">
+                    <tr>
+                      <th className="px-2 py-1.5 text-left w-16">Dòng #</th>
+                      <th className="px-2 py-1.5 text-left w-28">Mã NV</th>
+                      <th className="px-2 py-1.5 text-left">Họ tên</th>
+                      <th className="px-2 py-1.5 text-left">Lý do lỗi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-status-danger/15 bg-status-danger/5 text-status-danger">
+                    {preview.errors.map((e) => (
+                      <tr key={`${e.rowNumber}-${e.employeeCode}-${e.message}`}>
+                        <td className="px-2 py-1.5 font-mono font-bold">#{e.rowNumber}</td>
+                        <td className="px-2 py-1.5 font-mono">{e.employeeCode || '—'}</td>
+                        <td className="px-2 py-1.5">{e.fullName || '—'}</td>
+                        <td className="px-2 py-1.5">{e.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
 
@@ -290,14 +325,24 @@ export const LeaveBalanceImportModal: React.FC<Props> = ({ isOpen, onClose, onIm
               <span className="text-[11px] text-ink-muted">
                 “Tổng còn” trong file là tổng phép năm + phép tồn còn lại.
               </span>
-              <button
-                type="button"
-                onClick={() => upload(true)}
-                disabled={preview.successCount === 0 || applying}
-                className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent disabled:opacity-50"
-              >
-                {applying ? 'Đang ghi…' : `Áp dụng ${preview.successCount} dòng`}
-              </button>
+              {preview.applied ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent"
+                >
+                  Đóng
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => upload(true)}
+                  disabled={preview.successCount === 0 || applying}
+                  className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent disabled:opacity-50"
+                >
+                  {applying ? 'Đang ghi…' : `Áp dụng ${preview.successCount} dòng`}
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -494,6 +494,7 @@ export const LeaveTablePage: React.FC = () => {
           showToast(msg);
           loadTable();
         }}
+        onRefresh={loadTable}
       />
     </div>
   );

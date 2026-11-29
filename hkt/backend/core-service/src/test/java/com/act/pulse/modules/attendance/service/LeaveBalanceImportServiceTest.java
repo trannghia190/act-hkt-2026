@@ -99,7 +99,25 @@ class LeaveBalanceImportServiceTest {
         assertEquals(3, result.errorCount());
         assertTrue(result.errors().get(0).message().contains("Không tìm thấy"));
         assertTrue(result.errors().get(1).message().contains("lớn hơn"));
+        // Thông báo phải nêu cả hai giá trị để HR sửa được ngay trong file.
+        assertTrue(result.errors().get(1).message().contains("(3)"), result.errors().get(1).message());
+        assertTrue(result.errors().get(1).message().contains("(2)"), result.errors().get(1).message());
         assertTrue(result.errors().get(2).message().contains("trùng"));
+    }
+
+    @Test
+    void reportsOffendingValueForInvalidNumbers() {
+        User user = User.builder()
+                .employeeCode("A1").fullName("Nguyễn Văn A").status("ACTIVE").build();
+        when(userRepository.findByEmployeeCodeIgnoreCase("A1")).thenReturn(Optional.of(user));
+
+        LeaveBalanceImportResultDto result = service.preview(file(HEADER + "A1,A,-1,0,0\n"));
+
+        assertEquals(1, result.errorCount());
+        String message = result.errors().get(0).message();
+        assertTrue(message.contains("âm"), message);
+        assertTrue(message.contains("-1"), message);
+        assertEquals(2, result.errors().get(0).rowNumber()); // header = dòng 1, dữ liệu đầu = dòng 2
     }
 
     @Test

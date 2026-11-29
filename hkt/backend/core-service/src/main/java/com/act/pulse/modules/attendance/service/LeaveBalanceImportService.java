@@ -119,7 +119,8 @@ public class LeaveBalanceImportService {
                 BigDecimal carried = validateDays(row.carried(), "Phép tồn năm cũ");
                 BigDecimal totalRemaining = validateDays(row.totalRemaining(), "Phép còn lại");
                 if (carried.compareTo(totalRemaining) > 0) {
-                    throw new IllegalArgumentException("Phép tồn năm cũ lớn hơn tổng phép còn lại");
+                    throw new IllegalArgumentException("Phép tồn năm cũ (" + plain(carried)
+                            + ") lớn hơn tổng phép còn lại (" + plain(totalRemaining) + ")");
                 }
 
                 // Ngày chốt quyết định số dư "tính đến hết ngày nào": bút toán từ hôm sau mới
@@ -277,13 +278,15 @@ public class LeaveBalanceImportService {
 
     private static BigDecimal validateDays(BigDecimal value, String label) {
         if (value.signum() < 0) {
-            throw new IllegalArgumentException(label + " không được âm");
+            throw new IllegalArgumentException(label + " không được âm (nhận được " + value.toPlainString() + ")");
         }
         if (value.compareTo(MAX_DAYS) > 0) {
-            throw new IllegalArgumentException(label + " quá lớn (tối đa " + MAX_DAYS + " ngày)");
+            throw new IllegalArgumentException(label + " quá lớn (tối đa " + MAX_DAYS + " ngày, nhận được "
+                    + value.toPlainString() + ")");
         }
         if (value.stripTrailingZeros().scale() > MAX_SCALE) {
-            throw new IllegalArgumentException(label + " chỉ nhận tối đa " + MAX_SCALE + " chữ số thập phân");
+            throw new IllegalArgumentException(label + " chỉ nhận tối đa " + MAX_SCALE
+                    + " chữ số thập phân (nhận được " + value.toPlainString() + ")");
         }
         return value.setScale(MAX_SCALE, RoundingMode.HALF_UP);
     }

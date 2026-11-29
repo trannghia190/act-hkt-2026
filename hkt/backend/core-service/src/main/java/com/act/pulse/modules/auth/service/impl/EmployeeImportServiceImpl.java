@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -310,7 +311,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
         int totalDataRows = 0;
 
-        try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
+        try (Workbook workbook = openWorkbook(file)) {
             Sheet sheet = workbook.getSheetAt(0);
             if (sheet == null) {
                 throw new IllegalArgumentException("File Excel không có dữ liệu (sheet rỗng)");
@@ -347,7 +348,14 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 String rawTeam = colTeam >= 0 ? getCellString(row.getCell(colTeam)).trim() : "";
                 String positionName = colPos >= 0 ? getCellString(row.getCell(colPos)) : "";
                 String managerRaw = colMgr >= 0 ? getCellString(row.getCell(colMgr)) : "";
-                LocalDate joinedDate = colDate >= 0 ? parseDate(row.getCell(colDate)) : LocalDate.now();
+                LocalDate joinedDate;
+                try {
+                    joinedDate = colDate >= 0 ? parseJoinedDate(row.getCell(colDate)) : LocalDate.now();
+                } catch (IllegalArgumentException ex) {
+                    // Ngày sai trước đây bị âm thầm thay bằng hôm nay — nay báo đúng dòng & giá trị để sửa.
+                    errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email, ex.getMessage()));
+                    continue;
+                }
                 String roleStr = colRole >= 0 ? getCellString(row.getCell(colRole)) : "";
                 String rawPassword = colPass >= 0 ? getCellString(row.getCell(colPass)) : "";
 
@@ -523,12 +531,28 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                                 .orElse(null);
                     }
 
-                    if (specifiedMgr != null && !"INACTIVE".equalsIgnoreCase(specifiedMgr.getStatus())
-                            && !specifiedMgr.getEmployeeCode().equalsIgnoreCase(finalCode)) {
-                        managerId = specifiedMgr.getId();
-                        managerCodeRecorded = specifiedMgr.getEmployeeCode();
-                        managerDisplayName = specifiedMgr.getFullName() + " (" + specifiedMgr.getEmployeeCode() + ")";
+                    // Nhóm chưa có trưởng nên cột "Quản lý" là nguồn duy nhất — sai thì báo dòng,
+                    // không âm thầm gán về 05ACT khiến hồ sơ có sai sếp mà không ai biết.
+                    if (specifiedMgr == null) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp \"" + normMgr + "\" không tìm thấy — nhập đúng Mã NV hoặc Email của nhân viên"));
+                        continue;
                     }
+                    if ("INACTIVE".equalsIgnoreCase(specifiedMgr.getStatus())
+                            || "LOCKED".equalsIgnoreCase(specifiedMgr.getStatus())) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp \"" + normMgr + "\" đã nghỉ việc hoặc bị khóa ("
+                                        + specifiedMgr.getEmployeeCode() + " - " + specifiedMgr.getFullName() + ")"));
+                        continue;
+                    }
+                    if (specifiedMgr.getEmployeeCode().equalsIgnoreCase(finalCode)) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp không thể là chính nhân viên này (\"" + normMgr + "\")"));
+                        continue;
+                    }
+                    managerId = specifiedMgr.getId();
+                    managerCodeRecorded = specifiedMgr.getEmployeeCode();
+                    managerDisplayName = specifiedMgr.getFullName() + " (" + specifiedMgr.getEmployeeCode() + ")";
                 }
 
                 // 8. Mật khẩu khởi tạo
@@ -555,7 +579,20 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                         .joinedDate(joinedDate)
                         .build();
 
-                User savedUser = userRepository.save(newUser);
+                User savedUser;
+                try {
+                    savedUser = userRepository.save(newUser);
+                } catch (DataAccessException ex) {
+                    // Lỗi DB (ràng buộc, kết nối) làm hỏng transaction — ném lại để rollback toàn bộ,
+                    // tránh ghi nửa vời rồi commit lỗi.
+                    throw ex;
+                } catch (RuntimeException ex) {
+                    // Lỗi bất ngờ ở một dòng chỉ loại dòng đó, không kéo sập cả file import.
+                    log.warn("Không lưu được nhân viên dòng {} ({}): {}", rowNumber, finalCode, ex.getMessage(), ex);
+                    errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                            "Không lưu được nhân viên: " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())));
+                    continue;
+                }
 
                 // Cập nhật bộ nhớ tra cứu nội bộ
                 processedCodesInBatch.add(finalCode);
@@ -741,7 +778,21 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         };
     }
 
-    private LocalDate parseDate(Cell cell) {
+    private static Workbook openWorkbook(MultipartFile file) {
+        try {
+            return WorkbookFactory.create(file.getInputStream());
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(
+                    "Không đọc được file Excel — file có thể bị hỏng hoặc không đúng định dạng (.xlsx/.xls). Chi tiết: "
+                            + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Đọc ngày vào làm. Để trống thì mặc định hôm nay; có chữ nhưng không đọc được thì ném lỗi kèm
+     * giá trị gốc để HR sửa, thay vì âm thầm thay bằng ngày hôm nay.
+     */
+    private LocalDate parseJoinedDate(Cell cell) {
         if (cell != null && cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
             try {
                 return cell.getLocalDateTimeCellValue().toLocalDate();
@@ -761,7 +812,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 return LocalDate.parse(text, dtf);
             } catch (Exception ignored) {}
         }
-        return LocalDate.now();
+        throw new IllegalArgumentException("Ngày vào làm không hợp lệ: \"" + text
+                + "\" (định dạng hợp lệ: dd/MM/yyyy hoặc yyyy-MM-dd)");
     }
 
     private String normalizeRole(String input) {
