@@ -124,10 +124,6 @@ export const OrgTreePage: React.FC = () => {
   const [newTeamLeaderId, setNewTeamLeaderId] = useState('');
 
   // Modal: Gán quản lý cho nhân viên trực tiếp
-  const [isAssignMgrModalOpen, setIsAssignMgrModalOpen] = useState(false);
-  const [targetEmployee, setTargetEmployee] = useState<EmployeeItem | null>(null);
-  const [assignMgrId, setAssignMgrId] = useState('');
-  const [assignMgrReason, setAssignMgrReason] = useState('');
 
   // Modal: Xóa nhóm + điều chuyển nhân sự sang nhóm khác
   const [isDeleteTeamModalOpen, setIsDeleteTeamModalOpen] = useState(false);
@@ -264,7 +260,7 @@ export const OrgTreePage: React.FC = () => {
       totalPendingAll += n.pendingRequestsCount;
       if (n.members) {
         n.members.forEach((m) => {
-          if (!m.managerId) brokenMembers++;
+          if (n.hasLeader && !m.managerId) brokenMembers++;
         });
       }
       if (n.children) countIssues(n.children);
@@ -395,47 +391,10 @@ export const OrgTreePage: React.FC = () => {
     }
   };
 
-  // Gán quản lý cho nhân viên
-  const handleAssignManager = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!targetEmployee || !assignMgrId) return;
-    try {
-      const res = await fetch(`/api/v1/admin/users/${targetEmployee.employeeCode}/change-manager`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          newManagerId: assignMgrId,
-          reason: assignMgrReason.trim() || 'Gán quản lý trực tiếp từ sơ đồ cây',
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        showToast(`Đã gán quản lý cho ${targetEmployee.fullName} thành công!`);
-        setIsAssignMgrModalOpen(false);
-        fetchTree();
-        if (selectedNode) {
-          setSelectedNode((prev) => {
-            if (!prev) return null;
-            return {
-              ...prev,
-              members: prev.members.map((m) =>
-                m.id === targetEmployee.id
-                  ? { ...m, managerId: assignMgrId, managerName: allUsers.find((u) => u.id === assignMgrId)?.fullName }
-                  : m
-              ),
-            };
-          });
-        }
-      } else {
-        alert(json.message || 'Lỗi gán quản lý');
-      }
-    } catch (e) {
-      alert('Lỗi kết nối máy chủ');
-    }
-  };
-
-  // Helper tính số thành viên thiếu quản lý trong 1 node
+  // Helper tính số thành viên thiếu quản lý trong 1 node.
+  // Nhóm chưa có trưởng đã được cảnh báo riêng, không tính trùng là "thiếu sếp".
   const getNoManagerCountInNode = (node: OrgNode): number => {
+    if (!node.hasLeader) return 0;
     return node.members ? node.members.filter((m) => !m.managerId).length : 0;
   };
 
@@ -1457,20 +1416,6 @@ export const OrgTreePage: React.FC = () => {
                             </span>
                           )}
 
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTargetEmployee(m);
-                                setAssignMgrId(m.managerId || '');
-                                setAssignMgrReason('Gán quản lý trực tiếp từ sơ đồ cây');
-                                setIsAssignMgrModalOpen(true);
-                              }}
-                              className="text-accent hover:underline font-bold text-[10px]"
-                            >
-                              {m.managerId ? 'Đổi sếp' : 'Gán sếp ngay'}
-                            </button>
-                          )}
                         </div>
                       </div>
                     ))
@@ -1606,58 +1551,6 @@ export const OrgTreePage: React.FC = () => {
             </Button>
             <Button variant="primary" size="sm" type="submit">
               Tạo Nhóm Ngay
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* MODAL 3: Gán Quản Lý Cho Nhân Viên */}
-      <Modal
-        isOpen={isAssignMgrModalOpen}
-        onClose={() => setIsAssignMgrModalOpen(false)}
-        title={`Gán Quản Lý Trực Tiếp Cho: ${targetEmployee?.fullName || ''}`}
-      >
-        <form onSubmit={handleAssignManager} className="space-y-4 text-xs">
-          <div>
-            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
-              Chọn Người Quản Lý Trực Tiếp <span className="text-status-danger">*</span>
-            </label>
-            <select
-              value={assignMgrId}
-              onChange={(e) => setAssignMgrId(e.target.value)}
-              required
-              className="w-full text-xs px-3 py-2 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
-            >
-              <option value="">-- Chọn sếp trực tiếp --</option>
-              {allUsers
-                .filter((u) => u.id !== targetEmployee?.id)
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName} ({u.employeeCode}) - {u.team || 'Chưa nhóm'}
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
-              Lý do thay đổi (Kiểm toán A5)
-            </label>
-            <input
-              type="text"
-              value={assignMgrReason}
-              onChange={(e) => setAssignMgrReason(e.target.value)}
-              placeholder="Ví dụ: Gán sếp trực tiếp để thông luồng duyệt..."
-              className="w-full text-xs px-3 py-2 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-line">
-            <Button variant="ghost" size="sm" type="button" onClick={() => setIsAssignMgrModalOpen(false)}>
-              Hủy
-            </Button>
-            <Button variant="primary" size="sm" type="submit">
-              Lưu &amp; Cập Nhật Sếp
             </Button>
           </div>
         </form>

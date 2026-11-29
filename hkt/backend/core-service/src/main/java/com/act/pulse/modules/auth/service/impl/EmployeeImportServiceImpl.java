@@ -484,12 +484,26 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 // 6. Xác định Chức danh (Position)
                 String finalPosition = positionName.isBlank() ? "Chuyên viên" : positionName.trim();
 
-                // 7. Xác định Quản lý trực tiếp (hỗ trợ Mã NV, Email, hoặc Họ Tên)
+                // 7. Xác định Quản lý trực tiếp.
+                // Sếp ăn theo nhóm: nhóm có trưởng hợp lệ thì trưởng nhóm thắng cột "Quản lý";
+                // chỉ khi nhóm chưa có trưởng mới dùng cột Quản lý / fallback 05ACT.
                 UUID managerId = fallbackManagerId;
                 String managerDisplayName = "Nguyễn Thanh Tùng (05ACT)";
                 String managerCodeRecorded = "05ACT";
 
-                if (!managerRaw.isBlank()) {
+                User teamLeader = null;
+                if (resolvedTeam != null && resolvedTeam.getLeaderId() != null) {
+                    teamLeader = userRepository.findById(resolvedTeam.getLeaderId()).orElse(null);
+                    if (teamLeader != null && ("INACTIVE".equalsIgnoreCase(teamLeader.getStatus())
+                            || "LOCKED".equalsIgnoreCase(teamLeader.getStatus()))) {
+                        teamLeader = null;
+                    }
+                }
+                if (teamLeader != null && !finalCode.equalsIgnoreCase(teamLeader.getEmployeeCode())) {
+                    managerId = teamLeader.getId();
+                    managerCodeRecorded = teamLeader.getEmployeeCode();
+                    managerDisplayName = teamLeader.getFullName() + " (" + teamLeader.getEmployeeCode() + ")";
+                } else if (!managerRaw.isBlank()) {
                     String normMgr = managerRaw.trim();
                     User specifiedMgr = null;
 
