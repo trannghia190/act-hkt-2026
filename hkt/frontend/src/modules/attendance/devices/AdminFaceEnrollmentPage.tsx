@@ -132,10 +132,19 @@ const PhotoLightbox: React.FC<{
 }> = ({ preview, onClose, onNavigate }) => {
   useEffect(() => {
     if (!preview) return;
+    // Chặn ở pha capture để phím ESC không chạy xuống listener của modal bên dưới:
+    // đóng ảnh lớn bằng ESC phải giữ nguyên hộp "Đối chiếu ảnh đăng ký khuôn mặt".
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowLeft') onNavigate(-1);
-      else if (e.key === 'ArrowRight') onNavigate(1);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === 'ArrowLeft') {
+        e.stopPropagation();
+        onNavigate(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.stopPropagation();
+        onNavigate(1);
+      }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -190,11 +199,29 @@ const PhotoLightbox: React.FC<{
             <ChevronLeft className="h-5 w-5" />
           </button>
         )}
-        <img
-          src={current.src}
-          alt={`Ảnh ${current.label}`}
-          className="max-h-[78vh] min-h-0 max-w-full rounded-lg object-contain shadow-2xl"
-        />
+        {many ? (
+          <button
+            type="button"
+            onClick={() => onNavigate(1)}
+            aria-label={`Xem ảnh tiếp theo: ${
+              preview.photos[(preview.index + 1) % preview.photos.length].label
+            }`}
+            title="Bấm vào ảnh để xem ảnh tiếp theo"
+            className="flex min-h-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <img
+              src={current.src}
+              alt={`Ảnh ${current.label}`}
+              className="max-h-[78vh] min-h-0 max-w-full cursor-pointer rounded-lg object-contain shadow-2xl"
+            />
+          </button>
+        ) : (
+          <img
+            src={current.src}
+            alt={`Ảnh ${current.label}`}
+            className="max-h-[78vh] min-h-0 max-w-full rounded-lg object-contain shadow-2xl"
+          />
+        )}
         {many && (
           <button
             type="button"
@@ -232,7 +259,9 @@ const PhotoLightbox: React.FC<{
       )}
 
       <p className="mx-auto mt-2 text-center text-[11px] text-canvas/60">
-        Bấm ra ngoài hoặc nhấn ESC để đóng{many ? ' · dùng phím ← → để chuyển ảnh' : ''}
+        {many
+          ? 'Bấm vào ảnh hoặc phím ← → để sang ảnh tiếp theo · ESC hoặc bấm nền để đóng, quay lại hộp đối chiếu'
+          : 'ESC hoặc bấm nền để đóng, quay lại hộp đối chiếu'}
       </p>
     </div>
   );
@@ -750,6 +779,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       <Modal
         isOpen={!!detail}
         onClose={() => (preview ? setPreview(null) : closeDetail())}
+        closeOnEscape={!preview}
         title={
           detail?.status === 'PENDING'
             ? 'Đối chiếu ảnh đăng ký khuôn mặt'
