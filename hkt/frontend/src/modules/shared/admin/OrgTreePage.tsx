@@ -35,7 +35,8 @@ import {
   Eye,
   X,
   UserPlus,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 
 export interface EmployeeItem {
@@ -127,6 +128,12 @@ export const OrgTreePage: React.FC = () => {
   const [targetEmployee, setTargetEmployee] = useState<EmployeeItem | null>(null);
   const [assignMgrId, setAssignMgrId] = useState('');
   const [assignMgrReason, setAssignMgrReason] = useState('');
+
+  // Modal: Xóa nhóm + điều chuyển nhân sự sang nhóm khác
+  const [isDeleteTeamModalOpen, setIsDeleteTeamModalOpen] = useState(false);
+  const [teamToDelete, setTeamToDelete] = useState<OrgNode | null>(null);
+  const [transferTeamId, setTransferTeamId] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -327,6 +334,64 @@ export const OrgTreePage: React.FC = () => {
       }
     } catch (e) {
       alert('Lỗi kết nối máy chủ');
+    }
+  };
+
+  // Danh sách nhóm có thể nhận nhân sự (loại trừ nhóm bị xóa và toàn bộ nhóm con của nó)
+  const collectTeamOptions = (nodes: OrgNode[], excludeId?: string): OrgNode[] => {
+    const out: OrgNode[] = [];
+    const walk = (list: OrgNode[], inExcluded: boolean) => {
+      list.forEach((n) => {
+        const excluded = inExcluded || n.id === excludeId;
+        if (!excluded) out.push(n);
+        if (n.children) walk(n.children, excluded);
+      });
+    };
+    walk(nodes, false);
+    return out;
+  };
+
+  // Mở modal xóa nhóm
+  const openDeleteTeamModal = (node: OrgNode) => {
+    setTeamToDelete(node);
+    setTransferTeamId('');
+    setDeleteReason('');
+    setIsDeleteTeamModalOpen(true);
+  };
+
+  // Xóa nhóm — bắt buộc chọn nhóm nhận nhân sự nếu nhóm còn thành viên
+  const handleDeleteTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamToDelete) return;
+    const memberCount = teamToDelete.memberCount || 0;
+    if (memberCount > 0 && !transferTeamId) {
+      alert('Nhóm đang có ' + memberCount + ' nhân sự. Vui lòng chọn nhóm nhận nhân sự trước khi xóa!');
+      return;
+    }
+    const params = new URLSearchParams();
+    if (transferTeamId) params.set('transferToTeamId', transferTeamId);
+    if (deleteReason.trim()) params.set('reason', deleteReason.trim());
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    try {
+      const res = await fetch(`/api/v1/admin/teams/${teamToDelete.id}${qs}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(json.message || 'Đã xóa nhóm thành công!');
+        setIsDeleteTeamModalOpen(false);
+        setTransferTeamId('');
+        setDeleteReason('');
+        if (selectedNode && selectedNode.id === teamToDelete.id) {
+          setSelectedNode(null);
+        }
+        fetchTree();
+      } else {
+        alert(json.message || 'Lỗi xóa nhóm');
+      }
+    } catch {
+      alert('Lỗi kết nối tới máy chủ');
     }
   };
 
@@ -559,6 +624,17 @@ export const OrgTreePage: React.FC = () => {
                   >
                     <UserCheck className="w-3 h-3" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openDeleteTeamModal(node);
+                    }}
+                    className="p-1 rounded-md bg-canvas hover:bg-status-danger-soft border border-line text-ink-secondary hover:text-status-danger font-semibold transition-colors cursor-pointer"
+                    title="Xóa nhóm"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
                 </div>
               )}
             </div>
@@ -710,19 +786,32 @@ export const OrgTreePage: React.FC = () => {
                 </div>
 
                 {canManage && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTargetTeam(node);
-                      setNewLeaderId(node.leaderId || '');
-                      setLeaderChangeReason('');
-                      setIsLeaderModalOpen(true);
-                    }}
-                    className="px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent-soft rounded-lg border border-line"
-                  >
-                    Đổi trưởng
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTargetTeam(node);
+                        setNewLeaderId(node.leaderId || '');
+                        setLeaderChangeReason('');
+                        setIsLeaderModalOpen(true);
+                      }}
+                      className="px-2 py-1 text-[11px] font-semibold text-accent hover:bg-accent-soft rounded-lg border border-line"
+                    >
+                      Đổi trưởng
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDeleteTeamModal(node);
+                      }}
+                      className="px-2 py-1 text-[11px] font-semibold text-status-danger hover:bg-status-danger-soft rounded-lg border border-line"
+                      title="Xóa nhóm"
+                    >
+                      Xóa
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (
@@ -1248,19 +1337,29 @@ export const OrgTreePage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-ink-muted">Trưởng nhóm phê duyệt:</span>
                   {canManage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTargetTeam(selectedNode);
-                        setNewLeaderId(selectedNode.leaderId || '');
-                        setLeaderChangeReason('');
-                        setIsLeaderModalOpen(true);
-                      }}
-                      className="text-[11px] font-bold text-accent hover:underline flex items-center gap-1"
-                    >
-                      <UserCheck className="w-3 h-3" />
-                      Đổi trưởng nhóm
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetTeam(selectedNode);
+                          setNewLeaderId(selectedNode.leaderId || '');
+                          setLeaderChangeReason('');
+                          setIsLeaderModalOpen(true);
+                        }}
+                        className="text-[11px] font-bold text-accent hover:underline flex items-center gap-1"
+                      >
+                        <UserCheck className="w-3 h-3" />
+                        Đổi trưởng nhóm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDeleteTeamModal(selectedNode)}
+                        className="text-[11px] font-bold text-status-danger hover:underline flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Xóa nhóm
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1559,6 +1658,74 @@ export const OrgTreePage: React.FC = () => {
             </Button>
             <Button variant="primary" size="sm" type="submit">
               Lưu &amp; Cập Nhật Sếp
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL 4: Xóa Nhóm + Điều Chuyển Nhân Sự */}
+      <Modal
+        isOpen={isDeleteTeamModalOpen}
+        onClose={() => setIsDeleteTeamModalOpen(false)}
+        title={`Xóa Nhóm: ${teamToDelete?.name || ''}`}
+      >
+        <form onSubmit={handleDeleteTeam} className="space-y-4 text-xs">
+          <div className="p-3 bg-status-danger-soft border border-status-danger-line rounded-xl text-status-danger flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-status-danger shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              Xóa nhóm là thao tác <strong>không thể hoàn tác</strong>.
+              {(teamToDelete?.memberCount || 0) > 0 ? (
+                <>
+                  {' '}Nhóm đang có <strong>{teamToDelete?.memberCount} nhân sự</strong> — vui lòng chỉ định nhóm nhận
+                  toàn bộ nhân sự này trước khi xóa.
+                </>
+              ) : (
+                ' Nhóm hiện không có nhân sự, có thể xóa ngay.'
+              )}
+            </p>
+          </div>
+
+          {(teamToDelete?.memberCount || 0) > 0 && (
+            <div>
+              <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+                Chuyển <strong>{teamToDelete?.memberCount}</strong> nhân sự sang nhóm{' '}
+                <span className="text-status-danger">*</span>
+              </label>
+              <select
+                value={transferTeamId}
+                onChange={(e) => setTransferTeamId(e.target.value)}
+                required
+                className="w-full text-xs px-3 py-2 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
+              >
+                <option value="">-- Chọn nhóm nhận nhân sự --</option>
+                {collectTeamOptions(treeData, teamToDelete?.id).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} {t.hasLeader ? `(${t.leaderName})` : '(chưa có trưởng nhóm)'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Lý do xóa (Kiểm toán A5)
+            </label>
+            <input
+              type="text"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Ví dụ: Sáp nhập nhóm theo Quyết định số 20/QĐ-NS..."
+              className="w-full text-xs px-3 py-2 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+            <Button variant="ghost" size="sm" type="button" onClick={() => setIsDeleteTeamModalOpen(false)}>
+              Hủy
+            </Button>
+            <Button variant="danger" size="sm" type="submit">
+              Xóa Nhóm
             </Button>
           </div>
         </form>

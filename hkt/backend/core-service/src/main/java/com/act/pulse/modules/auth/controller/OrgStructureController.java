@@ -2213,39 +2213,81 @@ public class OrgStructureController {
     }
 
     @DeleteMapping(value = { "/admin/teams/{id}", "/admin/departments/{id}" })
-    @Operation(summary = "Xóa nhóm / phòng ban rỗng")
-    public ApiResponse<Boolean> deleteTeam(@PathVariable String id) {
+    @Operation(summary = "Xóa nhóm / phòng ban — bắt buộc chỉ định nhóm nhận nhân sự nếu còn thành viên")
+    @Transactional
+    public ApiResponse<Map<String, Object>> deleteTeam(
+            @PathVariable String id,
+            @RequestParam(value = "transferToTeamId", required = false) String transferToTeamId,
+            @RequestParam(value = "reason", required = false) String reason) {
         UUID teamId = UUID.fromString(id.trim());
         Team team = teamRepository.findById(teamId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy nhóm: " + id));
 
         List<Team> childTeams = teamRepository.findByParentId(teamId);
         if (!childTeams.isEmpty()) {
-            throw new RuntimeException(
-                    "Không thể xóa nhóm đang có nhóm con trực thuộc (" + childTeams.size() + " nhóm con)");
+            throw new RuntimeException("Không thể xóa nhóm đang có nhóm con trực thuộc (" + childTeams.size()
+                    + " nhóm con). Hãy xử lý các nhóm con trước.");
         }
+
         List<User> members = userRepository.findByTeamId(teamId);
+        Team transferTeam = null;
         if (!members.isEmpty()) {
-            throw new RuntimeException("Không thể xóa nhóm đang có " + members.size() + " nhân sự");
+            if (transferToTeamId == null || transferToTeamId.isBlank()) {
+                throw new RuntimeException("Nhóm đang có " + members.size()
+                        + " nhân sự. Vui lòng chỉ định nhóm nhận nhân sự trước khi xóa.");
+            }
+            UUID targetId;
+            try {
+                targetId = UUID.fromString(transferToTeamId.trim());
+            } catch (Exception ex) {
+                throw new RuntimeException("Nhóm nhận nhân sự không hợp lệ.");
+            }
+            if (targetId.equals(teamId)) {
+                throw new RuntimeException("Không thể chuyển nhân sự sang chính nhóm đang xóa.");
+            }
+            transferTeam = teamRepository.findById(targetId)
+                    .orElseThrow(() -> new RuntimeException("Không tìm thấy nhóm nhận nhân sự: " + transferToTeamId));
+
+            for (User member : members) {
+                member.setTeamId(transferTeam.getId());
+            }
+            userRepository.saveAll(members);
         }
+
+        String teamName = team.getName();
+        int transferred = members.size();
+        String targetName = transferTeam != null ? transferTeam.getName() : null;
+        String targetIdStr = transferTeam != null ? transferTeam.getId().toString() : null;
 
         teamRepository.delete(team);
 
         AuditLog audit = AuditLog.builder()
                 .action("DELETE_TEAM")
                 .entityName("TEAM")
-                .entityId(team.getId().toString())
+                .entityId(teamId.toString())
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "Admin")
                 .userName(resolveActorName())
-                .oldValue("Nhóm: " + team.getName())
-                .newValue("Đã xóa nhóm")
-                .reason("Xóa nhóm rỗng không còn sử dụng")
+                .oldValue("Nhóm: " + teamName + (transferred > 0 ? " (" + transferred + " nhân sự)" : " (rỗng)"))
+                .newValue(transferred > 0
+                        ? "Đã xóa nhóm — chuyển " + transferred + " nhân sự sang \"" + targetName + "\""
+                        : "Đã xóa nhóm rỗng")
+                .reason(reason != null && !reason.isBlank() ? reason.trim() : "Xóa nhóm không còn sử dụng")
                 .ipAddress("127.0.0.1")
                 .build();
         auditLogRepository.save(audit);
 
-        return ApiResponse.ok(true, "Đã xóa nhóm thành công");
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("teamId", teamId.toString());
+        resp.put("teamName", teamName);
+        resp.put("transferredCount", transferred);
+        resp.put("targetTeamId", targetIdStr);
+        resp.put("targetTeamName", targetName);
+
+        String message = transferred > 0
+                ? "Đã xóa nhóm \"" + teamName + "\" và chuyển " + transferred + " nhân sự sang \"" + targetName + "\""
+                : "Đã xóa nhóm \"" + teamName + "\"";
+        return ApiResponse.ok(resp, message);
     }
 
     @PostMapping("/admin/leave-adjust")
