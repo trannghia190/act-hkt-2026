@@ -37,6 +37,10 @@ spring:
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
+      # Ghim session timezone theo múi giờ nghiệp vụ: Hibernate bind LocalDateTime
+      # qua setTimestamp, còn cột TIMESTAMP WITHOUT TIME ZONE do PostgreSQL cast
+      # theo session timezone — lệch zone sẽ làm giá trị ghi/đọc lệch 7 giờ.
+      connection-init-sql: SET TIME ZONE '${APP_TIMEZONE:Asia/Ho_Chi_Minh}'
 
   jpa:
     hibernate:
