@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.DECK_BASE || 'http://127.0.0.1:8899';
 const DECK = `${BASE}/deck/index.html`;
-const SLIDES = 15;
+const SLIDES = 16;
 
 const fail = (msg) => { console.error('FAIL ' + msg); process.exitCode = 1; };
 const pass = (msg) => console.log('PASS ' + msg);
