@@ -27,24 +27,33 @@ Ba câu hỏi phải trả lời được sau mỗi phần, nếu không phần 
 
 | # | Phần | Thời lượng | Slide | Demo |
 |---|------|-------------|-------|------|
-| 0 | Mở đầu — bài toán thật | 1 phút | 1 | — |
-| 1 | Ba vai trò, ba nỗi đau | 3 phút | 2–4 | — |
-| 2 | Bốn quyết định thiết kế (điểm khác biệt) | 4 phút | 5–8 | — |
-| 3 | Demo sống: 3 vai trò, 3 kịch bản | 10 phút | 9 | ✅ **trọng tâm** |
-| 4 | Độ phủ nghiệp vụ & bám sát file thật | 3 phút | 10–11 | — |
-| 5 | Kiến trúc & chất lượng kỹ thuật | 2 phút | 12 | — |
-| 6 | Giới hạn thành thật + roadmap | 2 phút | 13–14 | — |
-| 7 | Kết + Q&A | 1 phút | 15 | — |
+| 0 | Mở đầu — bài toán thật | 1 phút | 1–2 | — |
+| 1 | Ba vai trò, ba nỗi đau + chấm công 1 chạm | 4 phút | 3–6 | — |
+| 2 | Bốn quyết định thiết kế (điểm khác biệt) | 4 phút | 7–9 | — |
+| 3 | Demo sống: 3 vai trò, 3 kịch bản | 10 phút | 10 | ✅ **trọng tâm** |
+| 4 | Độ phủ nghiệp vụ & chất lượng giao diện | 3 phút | 11–12 | — |
+| 5 | Kiến trúc & đã kiểm chứng | 2 phút | 13 | — |
+| 6 | Giới hạn thành thật + roadmap | 2 phút | 14–15 | — |
+| 7 | Kết + Q&A | 1 phút | 16 | — |
 
-**Slide deck:** dùng `mockups/redesign/index.html` (mở bằng `python3 -m http.server`) làm
-nguồn ảnh — đã có 3 theme, 40 file màn hình desktop 1440 + mobile 390, logo Ascend thật.
-Nếu cần file slide riêng, ảnh chụp từ mockup chính là slide (đừng vẽ slide mới, sẽ lệch phong cách).
+**Slide deck đã dựng sẵn:** `mockups/deck/index.html` — 16 slide 1440×810, dùng đúng
+token design system của dự án, **có sẵn ảnh chụp app thật** (3 vai trò · 3 theme ·
+4 khổ mobile) nên không cần chuẩn bị gì thêm.
+
+```bash
+cd mockups && python3 -m http.server 8899
+# mở http://localhost:8899/deck/index.html
+```
+
+Phím tắt: `←/→` chuyển slide · `F` trình chiếu toàn màn · `G` bật/tắt **ghi chú
+thuyết trình** (mỗi slide có sẵn lời dẫn) · nút **In / Xuất PDF** trên thanh công cụ.
+
+> **Bật ghi chú thuyết trình (`G`) khi tập nói trước** — lời dẫn chi tiết của từng
+> slide đã viết sẵn trong file này (mục §2) và trong deck.
 
 ---
 
-## 2. Dàn ý slide + lời dẫn
-
-### Slide 0 — Bìa (10 giây)
+### Slide 1 — Bìa (10 giây)
 
 **Tiêu đề:** ACT-HKT 2026 — Quản lý Nhân sự nội bộ: Chấm công & OKR
 **Phụ:** *Bám sát quy trình đang chạy. Không ai phải đổi cách làm việc.*
@@ -55,7 +64,7 @@ Nếu cần file slide riêng, ảnh chụp từ mockup chính là slide (đừn
 
 ---
 
-### Slide 1 — Bài toán thật (1 phút)
+### Slide 2 — Bài toán thật (1 phút)
 
 **Nội dung:**
 
@@ -75,7 +84,7 @@ mà HR dùng để tính lương tháng này."
 
 ---
 
-### Slide 2 — Nhân viên: 5 phút mỗi ngày × 22 ngày (1 phút)
+### Slide 3 — Nhân viên: 5 phút mỗi ngày × 22 ngày (1 phút)
 
 **Story:** *"Anh Vũ — 136ACT, kỹ sư phần mềm. Mỗi ngày anh làm đúng 3 việc: chấm công
 vào, chấm công ra, và nhớ là mình còn 1 việc gì đó cần làm."*
@@ -93,7 +102,7 @@ chấm công xong biết chắc nó đã ghi đúng, không phải đi hỏi HR 
 
 ---
 
-### Slide 3 — Quản lý: 12 đơn/tuần (1 phút)
+### Slide 4 — Quản lý: 12 đơn/tuần (1 phút)
 
 **Story:** *"Chị Tùng — 05ACT, trưởng nhóm. Mỗi tuần chị phải duyệt 12 đơn, và 8/12 đơn
 đó giống nhau đúng một kiểu."*
@@ -111,7 +120,7 @@ là mất cả buổi sáng. Bulk approve là thứ giải quyết đúng chỗ 
 
 ---
 
-### Slide 4 — HR: 19 quy định, 1 bảng lương (1 phút)
+### Slide 5 — HR: 19 quy định, 1 bảng lương (1 phút)
 
 **Story:** *"Chị Trang — 01HR, HR Admin. Chị là người chịu điều chỉnh khi công ty đổi
 quy định, và là người gộp bảng công ra file lương."*
@@ -130,7 +139,28 @@ quy định, và là người gộp bảng công ra file lương."*
 
 ---
 
-### Slide 5 — Quyết định 1: Mọi quy định đều cấu hình được, không hard-code (1 phút)
+### Slide 6 — Chấm công 1 chạm: 5 lớp xác thực (1 phút)
+
+**Nội dung — 5 lớp chạy song song, trả về từng lớp kết quả:**
+
+| # | Lớp | Cơ chế | Nếu thiếu/sai |
+|---|---|---|---|
+| 1 | **Thiết bị** | Fingerprint trình duyệt + model/OS; tối đa **2 máy**, máy thứ 3 phải HR duyệt | Chặn + hướng dẫn thêm thiết bị |
+| 2 | **Mạng nội bộ** | IP server nhìn thấy (không tin IP client gửi) + BSSID WiFi | Chặn (trừ ngày WFH đã duyệt) |
+| 3 | **Vị trí** | Haversine, bán kính mặc định **150m** (cấu hình 50–5000m); sai số > 100m → chặn | Chặn |
+| 4 | **Đúng ca** | Ca chuẩn + ca ngoại lệ theo nhóm/chức danh, có **thứ tự ưu tiên** | Chặn |
+| 5 | **Khuôn mặt** | Camera trước + liveness + so khớp 1:1, ngưỡng 85% | Chặn, tối đa 3 lần/phiên |
+
+**Điểm khác biệt so với hệ thống thật:** khi bị chặn, người dùng **biết chính xác
+lớp nào chặn và cách khắc phục** — không phải "Chấm công thất bại".
+
+> **Câu chốt:** "Chống gian lận không phải bằng cách chặn tất cả — mà bằng cách **chặn
+> đúng lớp** và **nói rõ lý do**. Người không thể vượt 5 lớp cùng lúc; và khi bị chặn
+> họ luôn biết phải làm gì tiếp."
+
+---
+
+### Slide 7 — Quyết định 1: Mọi quy định đều cấu hình được, không hard-code (1 phút)
 
 **Nội dung:**
 
@@ -149,7 +179,7 @@ quy định, và là người gộp bảng công ra file lương."*
 
 ---
 
-### Slide 6 — Quyết định 2: AI chỉ ở đúng 1 chỗ, và nói rõ giới hạn (1 phút)
+### Slide 8 — Quyết định 2: AI chỉ ở đúng 1 chỗ, và nói rõ giới hạn (1 phút)
 
 **Nội dung:**
 
@@ -175,28 +205,7 @@ quy định, và là người gộp bảng công ra file lương."*
 
 ---
 
-### Slide 7 — Quyết định 3: Chấm công 5 lớp, nói thẳng lớp nào làm việc (1 phút)
-
-**Nội dung — 5 lớp chạy song song, trả về từng lớp kết quả:**
-
-| # | Lớp | Cơ chế | Nếu thiếu/sai |
-|---|---|---|---|
-| 1 | **Thiết bị** | Fingerprint trình duyệt + model/OS; tối đa **2 máy**, máy thứ 3 phải HR duyệt | Chặn + hướng dẫn thêm thiết bị |
-| 2 | **Mạng nội bộ** | IP server nhìn thấy (không tin IP client gửi) + BSSID WiFi | Chặn (trừ ngày WFH đã duyệt) |
-| 3 | **Vị trí** | Haversine, bán kính mặc định **150m** (cấu hình 50–5000m); sai số > 100m → chặn | Chặn |
-| 4 | **Đúng ca** | Ca chuẩn + ca ngoại lệ theo nhóm/chức danh, có **thứ tự ưu tiên** | Chặn |
-| 5 | **Khuôn mặt** | Camera trước + liveness + so khớp 1:1, ngưỡng 85% | Chặn, tối đa 3 lần/phiên |
-
-**Điểm khác biệt so với hệ thống thật:** khi bị chặn, người dùng **biết chính xác
-lớp nào chặn và cách khắc phục** — không phải "Chấm công thất bại".
-
-> **Câu chốt:** "Chống gian lận không phải bằng cách chặn tất cả — mà bằng cách **chặn
-> đúng lớp** và **nói rõ lý do**. Người không thể vượt 5 lớp cùng lúc; và khi bị chặn
-> họ luôn biết phải làm gì tiếp."
-
----
-
-### Slide 8 — Quyết định 4: Bám sát file thật, không bịa thêm (1 phút)
+### Slide 9 — Quyết định 4: Bám sát file thật, không bịa thêm (1 phút)
 
 **Nội dung — bảng đối chiếu "file gốc ↔ hệ thống":**
 
@@ -215,7 +224,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 9 — Dẫn vào demo (15 giây)
+### Slide 10 — Dẫn vào demo (15 giây)
 
 **Nội dung:** 3 dòng, 3 ảnh thumbnail:
 * Nhân viên (136ACT) — 1 chạm chấm công
@@ -227,7 +236,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 10 — Độ phủ nghiệp vụ (1 phút)
+### Slide 11 — Độ phủ nghiệp vụ (1 phút)
 
 **Nội dung — 3 cột:**
 
@@ -249,7 +258,25 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 11 — Kiến trúc (45 giây)
+### Slide 12 — Chất lượng giao diện (1 phút)
+
+**Nội dung:** 3 ảnh theme + 2 ảnh điện thoại, kèm các con số đo được:
+
+| Điểm | Bằng chứng |
+|---|---|
+| **3 theme** đổi runtime | Ascend Clean (sáng) · Midnight Rail (rail tối) · Bento Studio (nền tối) — người dùng tự chọn trong hồ sơ |
+| **Tương phản WCAG AA** | Đo tự động trên cả 3 theme (4.5:1 body · 3:1 chữ lớn) |
+| **Responsive thật** | 7 bề rộng 320 / 360 / 390 / 414 / 768 / 1024 / 1440 — **không phần tử nào tràn ngang** |
+| **Mobile là bố cục riêng** | Bảng nhiều cột trên desktop → **danh sách 2 dòng** trên điện thoại; bottom nav 5 mục |
+| **Không emoji làm icon** | Toàn bộ SVG inline · tap target ≥ 32px |
+
+> **Lời dẫn:** "Ba theme đổi ở runtime — kể cả ẩn trong hồ sơ cá nhân. Quan trọng hơn:
+> **mobile KHÔNG phải bản thu nhỏ của desktop**, mà là bố cục riêng. Nhìn ảnh điện thoại:
+> bảng 53 cột trên desktop, sang điện thoại là danh sách 2 dòng — không mất cột nào."
+
+---
+
+### Slide 13 — Kiến trúc (45 giây)
 
 **Nội dung — sơ đồ 5 khối:**
 
@@ -286,27 +313,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 12 — Giới hạn thành thật (1 phút) ← **ĐỪNG BỎ SLIDE NÀY**
-
-**Nội dung:**
-
-| Chưa làm / làm dở | Trạng thái | Hướng xử lý |
-|---|---|---|
-| **Chấm công offline** | Đã **bỏ hẳn** khỏi code: dữ liệu client gửi lên không kiểm chứng được, ảnh hưởng thẳng bảng công → server từ chối rõ ràng, hướng dẫn tạo đơn bổ sung công | Quyết định có chủ ý, đã ghi trong tài liệu |
-| **Phân hệ CMS** (đăng thông báo/chính sách/biểu mẫu theo bài) | Chưa có module riêng. Đang phục vụ bằng **"Nội quy & quy chế"** (sinh tự động từ 19 quy định) | P1 — dùng chung nền rule/versioning sẵn có |
-| **Ủy quyền khi quản lý vắng** | Đã bỏ khỏi nghiệp vụ (giải quyết bằng rule `approval_flow` + tự duyệt) | Chỉ thêm lại nếu HR yêu cầu |
-| **Device binding phần cứng** | Web responsive dùng fingerprint trình duyệt — chặn ở mức thiết bị logic, không phải MDM | Cần app native / MDM để siết thêm |
-| **Offline nhập liệu khi mạng yếu** | Chưa có IndexedDB queue | P1 |
-| **Khuôn mặt trên lượt chấm công hộ** | Đã chặn: người dùng thường chỉ đối chiếu được chính mình; HR/luồng nội bộ vẫn đối chiếu 1:N | Có ghi audit log |
-| **Hiệu năng chấm công < 4s** | Đo được trên điện thoại, điều kiện văn phòng + WiFi ổn định | Không cam kết khi mạng yếu |
-
-> **Lời dẫn:** "Em nói thẳng những chỗ **chưa xong**, vì HR sẽ tự tìm ra thôi — và
-> khi đó niềm tin mới mất. Cái chúng em cam kết là: **những gì đã bật thì chạy thật,
-> và luôn có dấu vết kiểm toán**."
-
----
-
-### Slide 13 — Roadmap (45 giây)
+### Slide 14 — Giới hạn thành thật (1 phút) ← **ĐỪNG BỎ SLIDE NÀY**
 
 | Giai đoạn | Nội dung | Cam kết |
 |---|---|---|
@@ -317,7 +324,23 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 14 — Kết (30 giây)
+### Slide 15 — Roadmap (45 giây)
+
+**Nội dung:**
+
+| Giai đoạn | Nội dung | Cam kết |
+|---|---|---|
+| **Đã chạy** | 2 module (Chấm công · OKR) + nền tảng dùng chung, 45 màn, 220 endpoint, 40 bảng, dữ liệu thật của công ty | Dùng thử nội bộ ngay |
+| **P1 — 1 tháng** | Phân hệ CMS (thông báo · chính sách · biểu mẫu) · Offline queue · 3 theme hoàn thiện | Bổ sung phần bài toán HR còn thiếu |
+| **P2 — 1 quý** | Đẩy thẳng ra **phiếu lương** (câu hỏi Mục 7 #1 của HR — hiện đã chốt là chỉ xuất bảng công, nhưng đường nâng cấp đã có) · Tích hợp phần mềm kế toán | |
+| **P3 — 2 quý** | Chấm công offline bằng chữ ký số server · MDM/device binding phần cứng · Báo cáo phân tích theo xu hướng | |
+
+> **Điều kiện lên production:** 1 tuần chạy song song với Excel hiện tại, đối chiếu
+> từng dòng trước khi chuyển hẳn.
+
+---
+
+### Slide 16 — Kết (30 giây)
 
 **Nội dung:**
 
@@ -414,23 +437,37 @@ kịch bản này, vẫn chứng minh được đúng painpoint:
 | 8 | *"Dữ liệu lưu ở đâu? An toàn không?"* | PostgreSQL 16 + pgvector, 40 bảng, 88 migration Flyway, mọi thao tác sửa dữ liệu công/điểm đều ghi audit append-only. Bảo mật: bcrypt(12), JWT HS512 access 15' + refresh 7 ngày (xoay vòng, thu hồi khi đổi mật khẩu), OTP thật 6 số 15' tối đa 5 lần, khoá 5 lần sai → 10' → vĩnh viễn, chặn IDOR, HS512 cho lời gọi nội bộ Core↔AI, CSP + security headers, `X-Internal-Token` bị Nginx strip. |
 | 9 | *"Nhân viên có phải cài app không?"* | **Không** — web responsive, mở bằng Safari/Chrome trên điện thoại là chạy, cùng URL với desktop. Không có PWA/app riêng, không lên App Store. |
 | 10 | *"Chi phí vận hành? Cần hạ tầng gì?"* | Postgres + Redis + 2 backend + 1 frontend, Docker Compose sẵn (`hkt/deploy/docker/docker-compose.yml`), có manifest K8s. AI Face chạy CPU được — YuNet + SFace là model nhẹ, không cần GPU. |
-| 11 | *"Còn thiếu gì?"* | Nói thẳng slide 12: CMS (P1), offline queue (P1), device binding phần cứng cần MDM, export trực tiếp ra phiếu lương (P2 — HR đã chốt hiện chỉ cần bảng công). |
+| 11 | *"Còn thiếu gì?"* | Nói thẳng slide 14: CMS (P1), offline queue (P1), device binding phần cứng cần MDM, export trực tiếp ra phiếu lương (P2 — HR đã chốt hiện chỉ cần bảng công). |
 | 12 | *"Bao giờ lên production?"* | Kỹ thuật đã chạy được local end-to-end. Lên production cần: đổi secret (`JWT_SECRET`, `INTERNAL_API_TOKEN` sinh ngẫu nhiên), cấu hình SMTP Gmail thật + VAPID key cố định, chạy migration trên DB thật, và 1 tuần chạy song song với Excel hiện tại để đối chiếu. |
 
 ---
 
-## 5. Slide deck — cách dựng nhanh
+## 5. Slide deck — đã dựng sẵn
 
-**Phương án A (khuyến nghị, 30 phút):** dùng chính `mockups/redesign/` làm slide.
-* 40 file màn hình, mỗi file có sẵn `.frame-desktop` (1440) + `.frame-mobile` (390)
-  và thanh đổi theme/khổ.
-* Chạy `cd mockups/redesign && python3 -m http.server 8899` → `/index.html`.
-* Ảnh chụp màn hình thật của app (Playwright) và chèn vào slide ở slide 3–4.
+**Deck chính thức:** `mockups/deck/index.html` — 16 slide 1440×810.
 
-**Phương án B (nếu cần file .pptx):** dựng 15 slide theo dàn ý §2, mỗi slide:
-* 1 câu headline (≤ 9 từ) + 1 bảng/1 ảnh + 1 dòng "số liệu cần nhớ".
-* Ảnh lấy từ `mockups/redesign/screens/*.html` (chụp ở theme `midnight-rail`, khổ 1440).
-* Font: Inter (body) + Plus Jakarta Sans (heading) + JetBrains Mono (số) — đúng brand token.
+* Toàn bộ ảnh trong deck là **ảnh chụp trực tiếp từ hệ thống đang chạy**
+  (`localhost:3000`) — 3 vai trò demo · 3 theme · 4 khổ mobile — không phải ảnh vẽ tay.
+* Dùng đúng token design system của dự án (`docs/26`): đỏ Ascend, Inter +
+  Plus Jakarta Sans + JetBrains Mono, bo góc 13–14px, chip 31px.
+* Mỗi slide có **ghi chú thuyết trình** viết sẵn (bật/tắt bằng phím `G`).
+* Nút chọn theme trên toolbar — đổi runtime, lưu localStorage.
+
+```bash
+cd mockups && python3 -m http.server 8899
+# http://localhost:8899/deck/index.html
+```
+
+**Phương án B (nếu đối tác bắt buộc file .pptx):** xuất PDF từ deck bằng nút
+**In / Xuất PDF** (khung in đã đặt sẵn 1440×810 = khổ 16:9), rồi import vào
+PowerPoint / Keynote. Mỗi slide giữ nguyên bố cục.
+
+**Phương án C (nếu cần thêm ảnh mới):** chụp lại bằng Playwright rồi nén webp:
+
+```bash
+cd hkt/frontend
+cwebp -q 82 ảnh.png -o mockups/deck/img/w-<tên>.webp
+```
 
 ---
 
@@ -444,6 +481,7 @@ kịch bản này, vẫn chứng minh được đúng painpoint:
       (bảng `okr_items` phải có 6 dòng — nếu 0 thì demo OKR sẽ trố)
 - [ ] Camera test trước: mở trang chấm công, xác nhận camera bật và khung khuôn mặt hiện
 - [ ] Export Excel: bấm thử 1 lần, mở file bằng Excel/Sheets xem đúng 53 cột
+- [ ] Mở trước deck: `http://localhost:8899/deck/index.html` — bấm `G` để bật ghi chú thuyết trình
 - [ ] Mở trước 3 file: `mockups/redesign/index.html` (slide) · `doc/Pine team_T10.2026...xlsx`
       (đối chiếu khi bị hỏi) · `doc/2026 OKR _ Guidance.pdf` (đối chiếu form OKR)
 - [ ] Bật `Cmd+K` trước khi lên sân khấu (biết phím tắt hoạt động)
