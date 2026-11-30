@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { Badge } from './Badge';
-import { Eye, EyeOff, ShieldAlert, Clock, UserCheck } from 'lucide-react';
+import { Eye, EyeOff, ShieldAlert, Clock, UserCheck, RotateCcw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { isHrLike, roleLabel } from '../../utils/roles';
 
@@ -23,6 +23,7 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
   const [targetEmail, setTargetEmail] = useState('');
   const [testMessage, setTestMessage] = useState('Thử nghiệm gửi email thông báo từ hệ thống Ascend Tech 2026.');
   const [isLoading, setIsLoading] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [isConfigured, setIsConfigured] = useState(false);
   const [currentSender, setCurrentSender] = useState('');
   const [lastConfiguredAt, setLastConfiguredAt] = useState<string | null>(null);
@@ -53,6 +54,50 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
     }
   }, [isOpen]);
 
+  const handleResetSmtp = async () => {
+    if (!isHrOrAdmin) {
+      alert('Chỉ HR hoặc Quản trị viên mới có quyền reset cấu hình Gmail Doanh Nghiệp!');
+      return;
+    }
+    if (!window.confirm('Bạn có chắc chắn muốn ngắt kết nối và reset tài khoản Gmail gửi thông báo về trạng thái "Chưa thiết lập"? Hệ thống sẽ không thể gửi email thông báo tự động cho đến khi cấu hình lại.')) {
+      return;
+    }
+
+    setIsResetting(true);
+    setResult(null);
+    const token = localStorage.getItem('token');
+    const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+
+    try {
+      const res = await fetch('/api/v1/auth/reset-smtp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setIsConfigured(false);
+        setCurrentSender('Chưa thiết lập');
+        setLastConfiguredAt(null);
+        setLastConfiguredBy(null);
+        setGmailUser('');
+        setAppPassword('');
+        setResult({
+          success: true,
+          message: '✓ Đã reset tài khoản Gmail gửi thông báo về trạng thái chưa thiết lập!'
+        });
+      } else {
+        throw new Error(data.message || 'Không thể reset cấu hình Gmail');
+      }
+    } catch (err: any) {
+      setResult({
+        success: false,
+        message: 'Lỗi khi reset cấu hình Gmail: ' + (err.message || 'Không thể kết nối máy chủ')
+      });
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
   const handleSaveAndTest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isHrOrAdmin) {
@@ -60,8 +105,8 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
       return;
     }
 
-    if (!gmailUser.trim() || !appPassword.trim() || !targetEmail.trim()) {
-      alert('Vui lòng nhập đầy đủ Gmail gửi, Mật khẩu ứng dụng và Địa chỉ nhận thật!');
+    if (!gmailUser.trim() || !appPassword.trim()) {
+      alert('Vui lòng nhập đầy đủ Gmail gửi và Mật khẩu ứng dụng (Google App Password)!');
       return;
     }
 
@@ -89,36 +134,45 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
         throw new Error(configData.message || 'Lỗi lưu cấu hình SMTP');
       }
 
-      // Step 2: Send real test email
-      const testRes = await fetch('/api/v1/auth/test-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          targetEmail: targetEmail.trim(),
-          message: testMessage.trim()
-        })
-      });
+      setIsConfigured(true);
+      setCurrentSender(gmailUser.trim());
 
-      const testData = await testRes.json();
-      if (testRes.ok && testData.data === true) {
-        setIsConfigured(true);
-        setCurrentSender(gmailUser.trim());
-        setResult({
-          success: true,
-          message: `✓ THÀNH CÔNG! Đã lưu cấu hình và gửi email thật tới ${targetEmail.trim()}. Hãy mở hòm thư Gmail của bạn để kiểm tra!`
-        });
-        // Refresh status to show updated lastConfigured info
-        fetch('/api/v1/auth/smtp-status', { headers: authHeaders })
-          .then(r => r.json())
-          .then(d => {
-            if (d?.data?.lastConfiguredAt) setLastConfiguredAt(d.data.lastConfiguredAt);
-            if (d?.data?.lastConfiguredBy) setLastConfiguredBy(d.data.lastConfiguredBy);
+      // Refresh status to show updated lastConfigured info
+      fetch('/api/v1/auth/smtp-status', { headers: authHeaders })
+        .then(r => r.json())
+        .then(d => {
+          if (d?.data?.lastConfiguredAt) setLastConfiguredAt(d.data.lastConfiguredAt);
+          if (d?.data?.lastConfiguredBy) setLastConfiguredBy(d.data.lastConfiguredBy);
+        })
+        .catch(() => {});
+
+      // Step 2: Send real test email if recipient email provided (Optional)
+      if (targetEmail.trim()) {
+        const testRes = await fetch('/api/v1/auth/test-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({
+            targetEmail: targetEmail.trim(),
+            message: testMessage.trim()
           })
-          .catch(() => {});
+        });
+
+        const testData = await testRes.json();
+        if (testRes.ok && testData.data === true) {
+          setResult({
+            success: true,
+            message: `✓ THÀNH CÔNG! Đã lưu cấu hình và gửi email thật tới ${targetEmail.trim()}. Hãy mở hòm thư Gmail của bạn để kiểm tra!`
+          });
+        } else {
+          setResult({
+            success: false,
+            message: `⚠️ Đã lưu cấu hình SMTP nhưng gửi thử thất bại: ${testData.message || 'Không thể xác thực với smtp.gmail.com:587. Vui lòng kiểm tra Mật khẩu ứng dụng (16 ký tự) và đảm bảo đã bật 2-Step Verification trên tài khoản Google.'}`
+          });
+        }
       } else {
         setResult({
-          success: false,
-          message: `✕ Gửi thất bại: ${testData.message || 'Không thể xác thực với smtp.gmail.com:587. Vui lòng kiểm tra Mật khẩu ứng dụng (16 ký tự) và đảm bảo đã bật 2-Step Verification trên tài khoản Google.'}`
+          success: true,
+          message: '✓ THÀNH CÔNG! Đã lưu cấu hình tài khoản Gmail gửi thông báo vào hệ thống.'
         });
       }
     } catch (err: any) {
@@ -150,8 +204,8 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
         )}
 
         {/* Status Header */}
-        <div className="p-3 bg-surface rounded-xl border border-line space-y-1.5">
-          <div className="flex items-center justify-between">
+        <div className="p-3 bg-surface rounded-xl border border-line space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-ink">Trạng thái SMTP hiện tại:</span>
               {isConfigured ? (
@@ -160,8 +214,22 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
                 <Badge variant="warn">Chưa kết nối</Badge>
               )}
             </div>
-            <div className="text-ink-muted text-[11px]">
-              Tài khoản gửi: <strong className="text-ink">{currentSender || 'Chưa thiết lập'}</strong>
+            <div className="flex items-center gap-2">
+              <div className="text-ink-muted text-[11px]">
+                Tài khoản gửi: <strong className="text-ink">{currentSender || 'Chưa thiết lập'}</strong>
+              </div>
+              {isConfigured && isHrOrAdmin && (
+                <button
+                  type="button"
+                  onClick={handleResetSmtp}
+                  disabled={isResetting || isLoading}
+                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-status-danger-line bg-status-danger-soft text-status-danger hover:bg-status-danger hover:text-white transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                  title="Reset tài khoản Gmail về trạng thái chưa thiết lập"
+                >
+                  <RotateCcw size={12} className={isResetting ? 'animate-spin' : ''} />
+                  <span>Reset tài khoản</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -298,16 +366,18 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
           </div>
 
           <div className="pt-2 border-t border-line">
-            <label className="block text-ink font-semibold mb-1">
-              Địa chỉ Gmail người nhận kiểm thử (Recipient Email thật) *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-ink font-semibold text-xs">
+                Địa chỉ Gmail người nhận kiểm thử (Recipient Email thật)
+              </label>
+              <span className="text-[11px] text-ink-muted italic">(Tùy chọn - Không bắt buộc)</span>
+            </div>
             <input
               type="email"
-              required
               disabled={!isHrOrAdmin}
               value={targetEmail}
               onChange={e => setTargetEmail(e.target.value)}
-              placeholder="Nhập email cá nhân thực tế của bạn để nhận thư (VD: sang.nguyen@gmail.com)"
+              placeholder="Nhập email cá nhân thực tế nếu muốn nhận thử (VD: sang.nguyen@gmail.com) - có thể để trống"
               className="w-full px-3 py-2 rounded-lg border border-line bg-surface text-ink text-xs disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -336,13 +406,34 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-line">
-            <Button variant="outline" size="sm" type="button" onClick={onClose}>
-              Đóng
-            </Button>
-            <Button variant="primary" size="sm" type="submit" disabled={isLoading || !isHrOrAdmin}>
-              {isLoading ? '⏳ Đang kết nối & gửi mail...' : '🚀 Lưu Cấu Hình & Gửi Thử Ngay'}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line">
+            <div>
+              {isConfigured && isHrOrAdmin && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={handleResetSmtp}
+                  disabled={isLoading || isResetting}
+                  className="text-status-danger border-status-danger-line hover:bg-status-danger-soft text-xs"
+                >
+                  <RotateCcw size={13} className={`mr-1.5 ${isResetting ? 'animate-spin' : ''}`} />
+                  {isResetting ? 'Đang reset...' : 'Reset về chưa thiết lập'}
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2 ml-auto">
+              <Button variant="outline" size="sm" type="button" onClick={onClose}>
+                Đóng
+              </Button>
+              <Button variant="primary" size="sm" type="submit" disabled={isLoading || isResetting || !isHrOrAdmin}>
+                {isLoading
+                  ? '⏳ Đang xử lý...'
+                  : targetEmail.trim()
+                    ? '🚀 Lưu Cấu Hình & Gửi Thử Ngay'
+                    : '💾 Lưu Cấu Hình'}
+              </Button>
+            </div>
           </div>
         </form>
       </div>

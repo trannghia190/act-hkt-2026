@@ -202,6 +202,38 @@ public class AuthController {
         return ApiResponse.ok(authService.getSmtpStatus(), "Trạng thái cấu hình SMTP");
     }
 
+    @PostMapping("/reset-smtp")
+    @DeleteMapping({ "/reset-smtp", "/config-smtp" })
+    @Operation(summary = "Reset tài khoản Gmail gửi thông báo về trạng thái chưa thiết lập")
+    public ApiResponse<Boolean> resetSmtp() {
+        String role = CurrentUser.role();
+        boolean isHrOrAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        if (!isHrOrAdmin) {
+            throw new org.springframework.security.access.AccessDeniedException("Chỉ HR/Admin mới có quyền reset cấu hình Gmail gửi thông báo.");
+        }
+        boolean ok = authService.resetSmtpConfig();
+        if (ok) {
+            try {
+                String actor = CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : (CurrentUser.role() != null ? CurrentUser.role() : "HR_ADMIN");
+                AuditLog audit = AuditLog.builder()
+                        .action("RESET_GMAIL_SMTP")
+                        .entityName("SYSTEM_CONFIG")
+                        .entityId("GMAIL_SMTP")
+                        .userId(CurrentUser.userId())
+                        .userCode(actor)
+                        .userName(actor)
+                        .oldValue("Gmail SMTP đã cấu hình")
+                        .newValue("Chưa thiết lập")
+                        .reason("Reset tài khoản Gmail gửi thông báo về trạng thái ban đầu")
+                        .ipAddress("127.0.0.1")
+                        .build();
+                auditLogRepository.save(audit);
+            } catch (Exception ignored) {
+            }
+        }
+        return ApiResponse.ok(ok, ok ? "Đã reset tài khoản Gmail gửi thông báo về trạng thái chưa thiết lập!" : "Lỗi khi reset cấu hình Gmail.");
+    }
+
     @PostMapping("/enroll-face")
     @Operation(summary = "Gửi yêu cầu đăng ký khuôn mặt — chờ HR duyệt trước khi có hiệu lực (S01-B)")
     public ApiResponse<EnrollFaceResponse> enrollFace(@RequestBody EnrollFaceRequest request) {

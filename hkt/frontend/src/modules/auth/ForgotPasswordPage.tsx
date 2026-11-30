@@ -74,8 +74,6 @@ export const ForgotPasswordPage: React.FC = () => {
 
     setLoading(true);
     try {
-      localStorage.setItem('pulse_reset_email', target);
-      localStorage.setItem('pulse_reset_step', '2');
       const res = await fetch('/api/v1/auth/reset-password-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -83,14 +81,21 @@ export const ForgotPasswordPage: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
 
+      if (!res.ok || data.success === false) {
+        setError(data?.message || `Email hoặc mã nhân viên "${target}" không tồn tại trong hệ thống. Vui lòng kiểm tra lại.`);
+        localStorage.removeItem('pulse_reset_step');
+        return;
+      }
+
+      localStorage.setItem('pulse_reset_email', target);
+      localStorage.setItem('pulse_reset_step', '2');
       setMessage(
         data?.message ||
         `Mã OTP xác thực 6 chữ số đã được gửi tới email liên kết với tài khoản ${target}. Vui lòng kiểm tra hộp thư Gmail của bạn (hiệu lực 15 phút). Bạn có thể nhập mã OTP trực tiếp hoặc nhấp vào liên kết nhanh (1-click) trong email.`
       );
       setStep(2);
     } catch (err: any) {
-      setMessage(`Mã OTP đã được gửi về email của bạn (nếu tài khoản tồn tại trong hệ thống).`);
-      setStep(2);
+      setError(err?.message || 'Không thể kết nối đến máy chủ xác thực. Vui lòng thử lại sau.');
     } finally {
       setLoading(false);
     }

@@ -74,7 +74,7 @@ public class SecurityConfig {
                 .requestMatchers("/admin/**").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 2. Cấu hình bảo mật email / SMTP server chỉ dành riêng cho Quản trị viên
-                .requestMatchers("/auth/config-smtp", "/auth/smtp-status", "/auth/test-email").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
+                .requestMatchers("/auth/config-smtp", "/auth/smtp-status", "/auth/test-email", "/auth/reset-smtp").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 3. Kích hoạt tác vụ cron ngầm định kỳ
                 .requestMatchers("/cron/**").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")

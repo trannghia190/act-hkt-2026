@@ -205,6 +205,38 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
+    public boolean resetSmtpConfig(String resetBy) {
+        try {
+            if (mailSender instanceof JavaMailSenderImpl impl) {
+                impl.setUsername(null);
+                impl.setPassword(null);
+                impl.setHost("smtp.gmail.com");
+                impl.setPort(587);
+                impl.getJavaMailProperties().clear();
+            }
+            this.senderEmail = null;
+            this.mailHost = null;
+            this.lastConfiguredAt = null;
+            this.lastConfiguredBy = null;
+
+            systemConfigRepository.findByConfigKey(SMTP_CONFIG_KEY).ifPresent(systemConfigRepository::delete);
+
+            try {
+                File oldFile = new File(".smtp-config.properties");
+                if (oldFile.exists() && oldFile.isFile()) {
+                    oldFile.delete();
+                }
+            } catch (Exception ignored) {}
+
+            log.info("Đã reset cấu hình Gmail SMTP gửi thông báo về trạng thái chưa thiết lập bởi {}", resetBy);
+            return true;
+        } catch (Exception e) {
+            log.error("Lỗi khi reset cấu hình SMTP: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
     public boolean isSmtpConfigured() {
         if (mailSender instanceof JavaMailSenderImpl impl) {
             return impl.getUsername() != null && !impl.getUsername().isBlank()
