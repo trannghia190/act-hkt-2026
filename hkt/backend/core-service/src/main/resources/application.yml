@@ -7,6 +7,12 @@ spring:
   application:
     name: pulse-core-service
 
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 25MB
+      max-request-size: 30MB
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/pulse_db}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
@@ -72,8 +78,8 @@ app:
     refresh-expiration-ms: 604800000 # 7 ngày — business docs/01 §3.2
   mail:
     # Dev: chưa cấu hình SMTP thì in email ra log và coi như đã gửi (run-local.sh bật).
-    # Production: để false — thiếu SMTP thì email bị bỏ qua kèm cảnh báo trong log.
-    dev-log: ${MAIL_DEV_LOG:false}
+    # Mặc định true cho local dev để QA/Dev kiểm tra nội dung email và link hành động trực tiếp trong logs.
+    dev-log: ${MAIL_DEV_LOG:true}
   services:
     ai-face-service-url: ${AI_FACE_SERVICE_URL:http://localhost:8000}
   webauthn:
