@@ -57,7 +57,7 @@ for (let n = 1; n <= SCENES; n++) {
     });
     return { over, worst: Math.round(worst) };
   });
-  if (r.over > 0) overflowSc.push(`cảnh ${n} (${r.worst}px)`);
+  if (r.over > 0) overflowScenes.push(`cảnh ${n} (${r.worst}px)`);
 }
 overflowScenes.length === 0
   ? pass('không cảnh nào tràn ra ngoài khung')
