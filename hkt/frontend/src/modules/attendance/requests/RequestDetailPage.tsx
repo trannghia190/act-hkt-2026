@@ -10,7 +10,6 @@ import {
   Clock,
   FileText,
   Paperclip,
-  Upload,
 } from 'lucide-react';
 import { hasManagerMenu, isAdmin } from '../../../utils/roles';
 
@@ -46,7 +45,6 @@ export const RequestDetailPage: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<any[]>([]);
-  const [uploading, setUploading] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const [acting, setActing] = useState(false);
 
@@ -85,7 +83,6 @@ export const RequestDetailPage: React.FC = () => {
   const me = (() => { try { return JSON.parse(localStorage.getItem('pulse_auth_user') || '{}'); } catch { return {}; } })();
   /** Chủ đơn = người tạo. Chỉ chủ đơn mới được sửa/gửi/hủy đơn của mình. */
   const isOwner = Boolean(data?.employeeCode) && me?.employeeCode === data.employeeCode;
-  const canUpload = isOwner && (req?.status === 'PENDING_APPROVAL' || req?.status === 'DRAFT');
 
   /** Mở form sửa ở màn "Đơn của tôi" (deep-link ?edit=<id>). */
   const goEdit = () => {
@@ -134,25 +131,7 @@ export const RequestDetailPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const uploadMany = async (files: File[]) => {
-    if (!files.length) return;
-    setUploading(true);
-    setError(null);
-    for (const file of files) {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(`/api/v1/requests/${id}/attachments`, {
-        method: 'POST', headers: token() ? { Authorization: `Bearer ${token()}` } : {}, body: fd,
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(`Tải file "${file.name}" thất bại: ${json?.message || 'lỗi không xác định'}`);
-        break;
-      }
-    }
-    setUploading(false);
-    loadAttachments();
-  };
+  // Giấy tờ chỉ đính kèm khi tạo/sửa đơn — trang chi tiết chỉ xem và tải file.
 
   // Dữ liệu đơn đã parse sẵn để dùng cho cả desktop lẫn mobile.
   let payload: any = {};
@@ -373,7 +352,9 @@ export const RequestDetailPage: React.FC = () => {
               </div>
               <div className="p-4">
                 {attachments.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-ink-muted">Chưa có file đính kèm.</p>
+                  <p className="py-4 text-center text-xs text-ink-muted">
+                    Chưa có file đính kèm.
+                  </p>
                 ) : (
                   <ul className="space-y-2">
                     {attachments.map((a: any) => (
@@ -399,24 +380,10 @@ export const RequestDetailPage: React.FC = () => {
                   </ul>
                 )}
 
-                {canUpload && (
-                  <label className="mt-3 block border-t border-line pt-3 text-[11px]">
-                    <span className="flex items-center gap-1.5 font-semibold text-ink">
-                      <Upload className="h-3.5 w-3.5" />
-                      Đính kèm thêm (ảnh/PDF)
-                    </span>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*,application/pdf"
-                      disabled={uploading}
-                      className="mt-1.5 block w-full text-[11px] text-ink-muted file:mr-2 file:rounded-lg file:border file:border-line file:bg-surface file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-ink"
-                      onChange={e => { const files = Array.from(e.target.files || []); if (files.length) uploadMany(files); e.currentTarget.value = ''; }}
-                    />
-                    <span className="mt-1 block text-[10.5px] text-ink-muted">
-                      Có thể chọn 1 hoặc nhiều file ảnh/PDF (mỗi file tối đa 10MB).
-                    </span>
-                  </label>
+                {isOwner && (req?.status === 'DRAFT' || req?.status === 'PENDING_APPROVAL' || req?.status === 'REJECTED') && (
+                  <p className="mt-3 border-t border-line pt-3 text-[10.5px] text-ink-muted">
+                    Giấy tờ được đính kèm khi tạo hoặc sửa đơn — trang này chỉ xem và tải file.
+                  </p>
                 )}
               </div>
             </div>
