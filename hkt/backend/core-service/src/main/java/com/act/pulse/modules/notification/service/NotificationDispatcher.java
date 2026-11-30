@@ -42,11 +42,14 @@ public class NotificationDispatcher {
     private final NotificationRepository notificationRepository;
     private final NotificationDeliveryRepository deliveryRepository;
     private final NotificationPreferenceService preferenceService;
-    private final NotificationPushService pushService;
-    private final com.act.pulse.common.service.EmailService emailService;
-    private final com.act.pulse.modules.auth.repository.UserRepository userRepository;
+    /** Email/push chạy nền — xem {@link NotificationChannelSender} để biết lý do. */
+    private final NotificationChannelSender channelSender;
 
-    /** Kết quả gửi một sự kiện (dùng cho test + log). */
+    /**
+     * Kết quả gửi một sự kiện (dùng cho test + log).
+     * <p>{@code emailDelivered}/{@code pushDelivered} luôn {@code false} vì hai kênh này
+     * chạy nền — xem {@link NotificationChannelSender}. {@code webDelivered} vẫn chính xác.</p>
+     */
     public record DispatchResult(String eventKey, String notificationId,
                                  boolean webDelivered, boolean emailDelivered,
                                  boolean pushDelivered, boolean deferredToDigest,
@@ -108,7 +111,6 @@ public class NotificationDispatcher {
         }
 
         // ── Kênh PUSH: bị chặn bởi quiet hours hoặc vượt hạn mức/ngày ───────
-        boolean pushDelivered = false;
         boolean deferred = false;
         String reason = "OK";
         if (wantPush) {
@@ -121,21 +123,22 @@ public class NotificationDispatcher {
                 recordDelivery(userId, eventKey, CHANNEL_DEFERRED, entity == null ? null : entity.getId(),
                         dedupeKey == null ? eventKey : dedupeKey, title, content, actionUrl);
             } else {
-                pushDelivered = pushService.send(userId, title, content, actionUrl);
-                recordDelivery(userId, eventKey, CHANNEL_PUSH, entity == null ? null : entity.getId(), dedupeKey);
+                // Đẩy ra luồng nền: SMTP/push có thể mất vài giây, không được giữ request.
+                channelSender.sendPush(userId, eventKey, entity == null ? null : entity.getId(),
+                        dedupeKey, title, content, actionUrl);
             }
         }
 
-        // ── Kênh EMAIL ───────────────────────────────────────────────────────
-        boolean emailDelivered = false;
+        // ── Kênh EMAIL (nền) ─────────────────────────────────────────────────
         if (wantEmail) {
-            emailDelivered = emailService.sendEventEmail(recipientEmail(userId), recipientName(userId),
-                    title, content, actionUrl);
-            recordDelivery(userId, eventKey, CHANNEL_EMAIL, entity == null ? null : entity.getId(), dedupeKey);
+            channelSender.sendEmail(userId, eventKey, entity == null ? null : entity.getId(),
+                    dedupeKey, title, content, actionUrl);
         }
 
+        // email/push giờ chạy nền nên không biết kết quả ngay — false ở đây nghĩa
+        // là "không gửi đồng bộ", không phải "gửi thất bại". Kênh WEB vẫn chính xác.
         return new DispatchResult(eventKey, entity == null ? null : entity.getId().toString(),
-                wantWeb, emailDelivered, pushDelivered, deferred, reason);
+                wantWeb, false, false, deferred, reason);
     }
 
     /** Đã vượt hạn mức push trong ngày chưa? */
@@ -162,14 +165,6 @@ public class NotificationDispatcher {
                 .actionUrl(actionUrl)
                 .deliveredAt(LocalDateTime.now())
                 .build());
-    }
-
-    private String recipientEmail(UUID userId) {
-        return userRepository.findById(userId).map(u -> u.getEmail()).orElse(null);
-    }
-
-    private String recipientName(UUID userId) {
-        return userRepository.findById(userId).map(u -> u.getFullName()).orElse(null);
     }
 
     /** Các mục bị dồn (chưa gửi) của user — job digest 08:00 dùng để gửi bù. */
