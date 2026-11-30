@@ -127,6 +127,7 @@ const ACTION_LABELS: Record<
   REVOKE_DEVICE: { label: 'Thu hồi thiết bị', variant: 'warn' },
   DELETE_DEVICE: { label: 'Xoá thiết bị', variant: 'danger' },
   CANCEL_DEVICE_REQUEST: { label: 'Huỷ xin thiết bị', variant: 'gray' },
+  DEVICE_HARDWARE_MISMATCH: { label: 'Lệch cấu hình thiết bị', variant: 'warn' },
   ADMIN_RESET_PASSWORD: { label: 'Cấp lại mật khẩu', variant: 'danger' },
   CREATE_USER: { label: 'Tạo nhân sự', variant: 'accent' },
   UPDATE_USER: { label: 'Sửa nhân sự', variant: 'accent' },

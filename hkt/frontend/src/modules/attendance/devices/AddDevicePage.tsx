@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Fingerprint, Send, Smartphone } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
 import { Badge } from '../../../components/common/Badge';
-import { getDeviceFingerprint } from '../../../utils/deviceFingerprint';
+import { getDeviceKey, getHardwareFingerprint, getLegacyFingerprint } from '../../../utils/deviceIdentity';
+import { detectClientDeviceType } from '../../../utils/deviceType';
 
-/** Hạn mức thiết bị mặc định — khớp attendance_security.max_devices bên backend. */
-const MAX_DEVICES = 2;
+/** Hạn mức mặc định khi chưa tải được cấu hình — backend vẫn là nguồn quyết định. */
+const DEFAULT_MAX_DEVICES = 2;
 
 const authToken = (): string => {
   try {
@@ -34,28 +35,31 @@ export const AddDevicePage: React.FC = () => {
   // Còn hạn mức → kích hoạt ngay; hết hạn mức mới phải nhập lý do + chờ HR duyệt.
   const [withinQuota, setWithinQuota] = useState<boolean | null>(null);
   const [approvedCount, setApprovedCount] = useState(0);
+  const [maxDevices, setMaxDevices] = useState(DEFAULT_MAX_DEVICES);
 
-  const [fingerprint] = useState(getDeviceFingerprint());
+  const [deviceKey] = useState(getDeviceKey());
+  const [hardwareFingerprint] = useState(getHardwareFingerprint());
+  const [legacyFingerprint] = useState(getLegacyFingerprint());
 
   useEffect(() => {
     const token = authToken();
-    fetch('/api/v1/devices', { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    const qs = deviceKey ? `?deviceKey=${encodeURIComponent(deviceKey)}` : '';
+    fetch(`/api/v1/devices/quota${qs}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       .then((r) => r.json())
       .then((j) => {
-        const approved = Array.isArray(j?.data)
-          ? j.data.filter((d: any) => d.isApproved && !d.revokedAt).length
-          : 0;
-        setApprovedCount(approved);
-        setWithinQuota(approved < MAX_DEVICES);
+        const d = j?.data || {};
+        if (typeof d.maxDevices === 'number') setMaxDevices(d.maxDevices);
+        if (typeof d.approvedCount === 'number') setApprovedCount(d.approvedCount);
+        setWithinQuota(!!d.withinQuota);
       })
       .catch(() => setWithinQuota(false));
-  }, []);
+  }, [deviceKey]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (withinQuota === null) return;
     if (!withinQuota && !reason.trim()) {
-      setError(`Bắt buộc nhập lý do khi đăng ký quá ${MAX_DEVICES} thiết bị`);
+      setError(`Bắt buộc nhập lý do khi đăng ký quá ${maxDevices} thiết bị`);
       return;
     }
     setError(null);
@@ -72,10 +76,14 @@ export const AddDevicePage: React.FC = () => {
           'X-Office-Network': 'true',
         },
         body: JSON.stringify({
-          fingerprint,
+          deviceKey,
+          hardwareFingerprint,
+          legacyFingerprint,
           deviceName,
           reason: reason.trim() || 'Đăng ký thiết bị trong hạn mức',
           wifiBssid: 'ACT_OFFICE_5G',
+          // Giúp server phân biệt iPad (UA giống macOS); server chỉ dùng để hiển thị.
+          deviceTypeHint: detectClientDeviceType(),
         }),
       });
 
@@ -131,22 +139,22 @@ export const AddDevicePage: React.FC = () => {
           <div className="min-w-0">
             <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-canvas/60">Đăng ký thiết bị</div>
             <div className="mt-1 font-display text-lg font-extrabold">
-              {withinQuota === false ? `Đã đủ hạn mức ${MAX_DEVICES}/${MAX_DEVICES} thiết bị` : 'Kích hoạt thiết bị đang mở'}
+              {withinQuota === false ? `Đã đủ hạn mức ${maxDevices}/${maxDevices} thiết bị` : 'Kích hoạt thiết bị đang mở'}
             </div>
             <p className="mt-1 max-w-md text-xs leading-relaxed text-canvas/75">
               {withinQuota === false
-                ? 'Bạn đang đăng ký thêm máy ngoài hạn mức — cần nêu lý do, gửi từ Wi-Fi nội bộ và chờ HR duyệt trong 30 ngày.'
+                ? 'Bạn đang đăng ký thêm máy ngoài hạn mức — cần nêu lý do, gửi từ Wi-Fi nội bộ và chờ HR duyệt.'
                 : 'Máy trong hạn mức kích hoạt ngay, không cần lý do hay chờ HR duyệt.'}
             </p>
           </div>
           <dl className="ml-auto flex gap-7">
             <div>
-              <dd className="font-display text-2xl font-extrabold tabular-nums">{approvedCount}/{MAX_DEVICES}</dd>
+              <dd className="font-display text-2xl font-extrabold tabular-nums">{approvedCount}/{maxDevices}</dd>
               <dt className="text-[11px] text-canvas/60">đã dùng</dt>
             </div>
             <div>
-              <dd className="font-display text-2xl font-extrabold tabular-nums">{withinQuota === false ? '30' : 'Ngay'}</dd>
-              <dt className="text-[11px] text-canvas/60">{withinQuota === false ? 'ngày hiệu lực' : 'kích hoạt'}</dt>
+              <dd className="font-display text-2xl font-extrabold tabular-nums">{withinQuota === false ? 'HR' : 'Ngay'}</dd>
+              <dt className="text-[11px] text-canvas/60">{withinQuota === false ? 'sẽ duyệt' : 'kích hoạt'}</dt>
             </div>
             <div>
               <dd className="font-display text-xl font-extrabold">Wi-Fi</dd>
@@ -164,9 +172,9 @@ export const AddDevicePage: React.FC = () => {
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
             {activeNow ? (
-              <>Thiết bị <code className="rounded bg-surface px-1 font-mono">{fingerprint}</code> đã dùng để chấm công được ngay.</>
+              <>Thiết bị <code className="rounded bg-surface px-1 font-mono">{deviceKey}</code> đã dùng để chấm công được ngay.</>
             ) : (
-              <>Thiết bị <code className="rounded bg-surface px-1 font-mono">{fingerprint}</code> đang ở hàng chờ HR duyệt.
+              <>Thiết bị <code className="rounded bg-surface px-1 font-mono">{deviceKey}</code> đang ở hàng chờ HR duyệt.
                 Sau khi HR phê duyệt, bạn có thể dùng thiết bị này để chấm công.</>
             )}
           </p>
@@ -180,18 +188,18 @@ export const AddDevicePage: React.FC = () => {
         <form onSubmit={handleSubmit} className="rounded-[13px] border border-line bg-surface">
           <div className="border-b border-line px-4 py-3">
             <div className="text-[13.5px] font-bold text-ink">Thông tin thiết bị</div>
-            <div className="mt-0.5 text-[11px] text-ink-muted">Fingerprint do trình duyệt sinh, không sửa được — chỉ đổi tên để dễ nhận biết</div>
+            <div className="mt-0.5 text-[11px] text-ink-muted">Mã định danh do trình duyệt sinh một lần và giữ nguyên — không đổi khi cập nhật trình duyệt</div>
           </div>
           <div className="space-y-3 px-4 py-3.5">
             <label className="block">
               <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-ink">
                 <Fingerprint className="h-3 w-3" />
-                Mã định danh thiết bị (Fingerprint)
+                Mã định danh thiết bị (Device key)
               </span>
               <input
                 type="text"
                 readOnly
-                value={fingerprint}
+                value={deviceKey}
                 className="w-full rounded-lg border border-line bg-canvas p-2 font-mono text-xs text-ink-secondary"
               />
             </label>
@@ -227,7 +235,7 @@ export const AddDevicePage: React.FC = () => {
                     placeholder="VD: Đổi máy mới do điện thoại cũ bị hỏng màn hình…"
                   />
                   <span className="mt-1 block text-[11px] text-ink-muted">
-                    Bạn đã đủ {MAX_DEVICES} thiết bị — thiếu lý do hệ thống sẽ không cho phép gửi yêu cầu.
+                    Bạn đã đủ {maxDevices} thiết bị — thiếu lý do hệ thống sẽ không cho phép gửi yêu cầu.
                   </span>
                 </label>
 
@@ -239,7 +247,7 @@ export const AddDevicePage: React.FC = () => {
                 <div className="rounded-[10px] border border-line bg-canvas p-2.5 text-[11px] leading-relaxed text-ink-muted">
                   <b className="mb-0.5 block text-[11.5px] text-ink">Quy định phê duyệt</b>
                   • Chỉ gửi được yêu cầu từ mạng nội bộ công ty (ACT_OFFICE_5G).<br />
-                  • Yêu cầu có thời hạn hiệu lực 30 ngày trong hàng chờ của HR.
+                  • Yêu cầu vào hàng chờ HR phê duyệt; duyệt xong là dùng được ngay, không có thời hạn.
                 </div>
               </>
             ) : null}

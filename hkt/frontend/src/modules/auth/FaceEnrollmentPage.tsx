@@ -12,17 +12,14 @@ import {
   Trash2,
   ShieldCheck,
   UserCheck,
-  Search,
-  Plus,
   Users,
 } from 'lucide-react';
 
-interface EnrolledEmployee {
-  employee_code: string;
-  full_name: string;
-  department: string;
-  has_face_vector: boolean;
-  enrolled_at?: string;
+interface FaceEnrollmentStatus {
+  status: string;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  rejectReason?: string | null;
 }
 
 interface VerifyResult {
@@ -45,8 +42,8 @@ export const FaceEnrollmentPage: React.FC = () => {
   const navigate = useNavigate();
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
 
-  // Active sub-view: 'enroll' (1 frontal angle) | 'verify' (test verification) | 'crud' (face profile list)
-  const [activeTab, setActiveTab] = useState<'enroll' | 'verify' | 'crud'>('enroll');
+  // 'enroll' (đăng ký) | 'verify' (thử xác thực) | 'mine' (chỉ hồ sơ của chính mình)
+  const [activeTab, setActiveTab] = useState<'enroll' | 'verify' | 'mine'>('enroll');
 
   // Multi-angle mode (B0 support)
   const [enrollMode, setEnrollMode] = useState<'single' | 'three'>('single');
@@ -77,10 +74,9 @@ export const FaceEnrollmentPage: React.FC = () => {
   const [verifyStatus, setVerifyStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
 
-  // CRUD list state
-  const [enrolledList, setEnrolledList] = useState<EnrolledEmployee[]>([]);
-  const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  // Trạng thái yêu cầu gần nhất — để hiển thị lý do HR từ chối.
+  const [lastRequest, setLastRequest] = useState<FaceEnrollmentStatus | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
 
   // Synchronize initial user state
   useEffect(() => {
@@ -89,6 +85,39 @@ export const FaceEnrollmentPage: React.FC = () => {
     if (user?.department) setDepartment(user.department);
     if (user?.employeeCode && !expectedCode) setExpectedCode(user.employeeCode);
   }, [user]);
+
+  // Tải trạng thái yêu cầu gần nhất (chờ duyệt / bị từ chối kèm lý do).
+  useEffect(() => {
+    let cancelled = false;
+    let token = user?.accessToken;
+    if (!token) {
+      try {
+        token = JSON.parse(localStorage.getItem('pulse_auth_user') || 'null')?.accessToken;
+      } catch {
+        token = undefined;
+      }
+    }
+    if (!token) return;
+    fetch('/api/v1/auth/face-enrollment/latest', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !json?.success) return;
+        const request: FaceEnrollmentStatus | null = json.data ?? null;
+        setLastRequest(request);
+        // Đồng bộ chip "Chờ duyệt mặt" nếu HR vừa quyết định trong lúc phiên đang mở.
+        if (request?.status === 'PENDING' && !user?.facePending) {
+          updateUser({ facePending: true });
+        } else if (request && request.status !== 'PENDING' && user?.facePending) {
+          updateUser({ facePending: false });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.accessToken, user?.facePending]);
 
   // Start webcam
   const startCamera = async () => {
@@ -121,6 +150,19 @@ export const FaceEnrollmentPage: React.FC = () => {
     setIsCameraActive(false);
   };
 
+  /** Stream còn thật sự chạy không — sau lỗi camera, track có thể đã chết. */
+  const hasLiveStream = () =>
+    !!stream && stream.getVideoTracks().some((t) => t.readyState === 'live');
+
+  /** "Chụp lại": bỏ ảnh đã chụp và bảo đảm camera đang chạy (không để khung đen). */
+  const handleRetake = (target: 'enroll' | 'verify') => {
+    if (target === 'enroll') setCapturedImage(null);
+    else setVerifyImage(null);
+    if (!isCameraActive || !hasLiveStream()) {
+      startCamera();
+    }
+  };
+
   // Auto initialize camera when on enroll or verify tab
   useEffect(() => {
     if (activeTab === 'enroll' || activeTab === 'verify') {
@@ -133,43 +175,32 @@ export const FaceEnrollmentPage: React.FC = () => {
     };
   }, [activeTab]);
 
-  // Ensure video element plays when stream updates
+  // Gắn stream vào thẻ <video> mỗi khi thẻ được mount lại — bấm "Chụp lại" gỡ ảnh
+  // làm <video> mount lại, nếu chỉ phụ thuộc [stream, activeTab] thì khung bị đen.
   useEffect(() => {
     if (videoRef.current && stream) {
       videoRef.current.srcObject = stream;
       videoRef.current.play().catch(() => undefined);
     }
-  }, [stream, activeTab]);
-
-  // Load enrolled employee profiles from AI Face Service
-  const fetchEnrolledEmployees = async () => {
-    setIsLoadingList(true);
-    try {
-      const res = await fetch('/ai-face/api/v1/face/employees');
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setEnrolledList(data);
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to load enrolled faces:', err);
-    } finally {
-      setIsLoadingList(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchEnrolledEmployees();
-  }, []);
+  }, [stream, activeTab, capturedImage, verifyImage]);
 
   // Capture single photo from webcam
   const handleCapturePhoto = () => {
     if (!videoRef.current || !canvasRef.current) return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    canvas.width = video.videoWidth || 480;
-    canvas.height = video.videoHeight || 480;
+    if (!video.videoWidth || !video.videoHeight) {
+      const msg = 'Camera chưa sẵn sàng — đợi khung hình trực tiếp hiện ra rồi hãy chụp.';
+      if (activeTab === 'enroll') {
+        setEnrollStatus('error');
+        setEnrollMessage(msg);
+      } else {
+        alert(msg);
+      }
+      return;
+    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.save();
@@ -240,51 +271,45 @@ export const FaceEnrollmentPage: React.FC = () => {
         } catch (_) {}
       }
 
-      // 1. Send biometric image(s) to AI Face Service (OpenCV YuNet + SFace)
-      const aiRes = await fetch('/ai-face/api/v1/face/enroll-json', {
+      // Gửi thẳng Core Service: Core gọi AI trích vector và tạo yêu cầu chờ HR duyệt.
+      // UI KHÔNG gọi AI trực tiếp — nếu không, kẻ gian có thể ghi hồ sơ active
+      // bằng cách gọi thẳng AI, bỏ qua bước duyệt.
+      const enrollRes = await fetch('/api/v1/auth/enroll-face', {
         method: 'POST',
         headers: reqHeaders,
         body: JSON.stringify({
-          employee_code: targetCode,
-          full_name: user.fullName || targetCode,
-          department: user.department || 'Khối Kỹ Thuật',
-          frontal_image: capturedImage,
-          left_image: capturedLeft || undefined,
-          right_image: capturedRight || undefined,
+          employeeCode: targetCode,
+          frontalImage: capturedImage,
+          leftImage: capturedLeft || undefined,
+          rightImage: capturedRight || undefined,
+          consent: true,
         }),
       });
 
-      const aiJson = await aiRes.json().catch(() => ({}));
-      if (!aiRes.ok) {
-        throw new Error(aiJson.detail || aiJson.message || 'Không thể trích xuất vector khuôn mặt từ ảnh.');
+      const enrollJson = await enrollRes.json().catch(() => ({}));
+      if (!enrollRes.ok || enrollJson.success === false) {
+        throw new Error(
+          enrollJson.message || enrollJson.detail || 'Không thể gửi yêu cầu đăng ký khuôn mặt.'
+        );
       }
 
-      // 2. Synchronize status with Core Service using authentic AI embedding
-      try {
-        await fetch('/api/v1/auth/enroll-face', {
-          method: 'POST',
-          headers: reqHeaders,
-          body: JSON.stringify({
-            employeeCode: targetCode,
-            faceDataUrl: capturedImage,
-            confidenceScore: 0.98,
-            embedding: aiJson.embedding || undefined,
-          }),
+      // Chờ HR duyệt — KHÔNG bật faceEnrolled cho đến khi hồ sơ active.
+      const isSelf = (targetCode || '').toLowerCase() === (user?.employeeCode || '').toLowerCase();
+      if (isSelf) {
+        updateUser({ facePending: true });
+        // Bỏ banner/lý do từ chối của yêu cầu cũ, nếu không trang vẫn hiện trạng thái cũ.
+        setLastRequest({
+          status: 'PENDING',
+          submittedAt: new Date().toISOString(),
+          rejectReason: null,
         });
-      } catch (err) {
-        console.warn('Core auth sync warning:', err);
       }
-
-      // 3. Cập nhật AuthContext — đã đăng ký cho chính mình
-      updateUser({ faceEnrolled: true, status: 'ACTIVE' });
 
       setEnrollStatus('success');
       setEnrollMessage(
-        aiJson.message || `Đăng ký thành công mẫu khuôn mặt cho ${user.fullName || targetCode} (${targetCode})!`
+        enrollJson.message ||
+          `Đã gửi yêu cầu đăng ký khuôn mặt cho ${isSelf ? user.fullName || targetCode : targetCode} (${targetCode}). Vui lòng chờ HR duyệt.`
       );
-
-      // Refresh list
-      fetchEnrolledEmployees();
     } catch (err: any) {
       setEnrollStatus('error');
       setEnrollMessage(err?.message || 'Đăng ký khuôn mặt thất bại. Vui lòng căn chỉnh lại góc mặt và thử lại.');
@@ -303,8 +328,8 @@ export const FaceEnrollmentPage: React.FC = () => {
     setVerifyResult(null);
 
     try {
-      // Kiểm tra khuôn mặt gọi AI service; AI service không yêu cầu token,
-      // nhưng vẫn gửi kèm token để proxy/audit thống nhất.
+      // Kiểm tra khuôn mặt gọi AI service; AI BẮT BUỘC access token hợp lệ để
+      // chống dò danh tính. Thiếu token → AI trả 401.
       const coreHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
       if (user?.accessToken) {
         coreHeaders['Authorization'] = `Bearer ${user.accessToken}`;
@@ -336,64 +361,39 @@ export const FaceEnrollmentPage: React.FC = () => {
     }
   };
 
-  // Delete Face Profile (CRUD - Delete)
-  const handleDeleteFace = async (code: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xoá mẫu khuôn mặt sinh trắc học của nhân viên ${code}?`)) {
+  /** Xoá hồ sơ của chính mình — quyền và dữ liệu do Core Service quyết định. */
+  const handleDeleteOwnProfile = async () => {
+    const code = user?.employeeCode;
+    if (!code) return;
+    if (!window.confirm('Bạn có chắc muốn xoá hồ sơ khuôn mặt của mình? Mẫu đã nạp sẽ mất hiệu lực chấm công ngay.')) {
       return;
     }
-
+    setIsResetting(true);
     try {
-      // 1. Delete from AI Face Service
-      const aiRes = await fetch(`/ai-face/api/v1/face/employees/${encodeURIComponent(code)}`, {
-        method: 'DELETE',
-      });
-
-      // 2. Delete from Core Service
-      try {
-        await fetch(`/api/v1/auth/face-profile/${encodeURIComponent(code)}`, {
-          method: 'DELETE',
-        });
-      } catch (_) {}
-
-      if (user?.employeeCode && user.employeeCode.toLowerCase() === code.toLowerCase()) {
-        updateUser({ faceEnrolled: false });
+      let token = user?.accessToken;
+      if (!token) {
+        token = JSON.parse(localStorage.getItem('pulse_auth_user') || 'null')?.accessToken;
       }
-
-      alert(`Đã xoá mẫu khuôn mặt của nhân viên ${code} thành công.`);
-      fetchEnrolledEmployees();
+      const res = await fetch(`/api/v1/auth/face-profile/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        throw new Error(json?.message || 'Xoá hồ sơ thất bại.');
+      }
+      updateUser({ faceEnrolled: false, facePending: false });
+      setLastRequest(null);
+      setEnrollStatus('idle');
+      setEnrollMessage(null);
+      setCapturedImage(null);
+      window.alert('Đã xoá hồ sơ khuôn mặt của bạn.');
     } catch (err: any) {
-      alert(`Xoá thất bại: ${err?.message || 'Lỗi không xác định'}`);
+      window.alert(err?.message || 'Xoá hồ sơ thất bại.');
+    } finally {
+      setIsResetting(false);
     }
   };
-
-  // Quick edit / select employee for re-enrollment (CRUD - Update)
-  const handleSelectForUpdate = (emp: EnrolledEmployee) => {
-    setEmployeeCode(emp.employee_code);
-    setFullName(emp.full_name);
-    setDepartment(emp.department);
-    setCapturedImage(null);
-    setEnrollStatus('idle');
-    setEnrollMessage(null);
-    setActiveTab('enroll');
-  };
-
-  // Quick select employee for verification test
-  const handleSelectForVerify = (emp: EnrolledEmployee) => {
-    setExpectedCode(emp.employee_code);
-    setVerifyResult(null);
-    setActiveTab('verify');
-  };
-
-  // Filtered employees list
-  const filteredList = enrolledList.filter((emp) => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return true;
-    return (
-      emp.employee_code.toLowerCase().includes(q) ||
-      emp.full_name.toLowerCase().includes(q) ||
-      emp.department.toLowerCase().includes(q)
-    );
-  });
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -412,7 +412,8 @@ export const FaceEnrollmentPage: React.FC = () => {
               Đăng ký khuôn mặt
             </h1>
             <Badge variant="accent">A2</Badge>
-            {enrolledList.length > 0 && <Badge variant="ok">hồ sơ đã nạp</Badge>}
+            {user?.faceEnrolled && <Badge variant="ok">hồ sơ đã nạp</Badge>}
+            {user?.facePending && <Badge variant="warn">chờ HR duyệt</Badge>}
           </div>
           <p className="mt-1 max-w-2xl text-xs text-ink-muted">
             Chụp 1 góc chính diện, trích vector 128D bằng SFace — ảnh gốc không lưu, không tải lên máy chủ. Dùng cho chấm công và xác thực 1:N.
@@ -443,8 +444,8 @@ export const FaceEnrollmentPage: React.FC = () => {
           </div>
           <dl className="flex gap-6">
             <div>
-              <dd className="font-display text-2xl font-extrabold tabular-nums">{enrolledList.length}</dd>
-              <dt className="text-[11px] text-canvas/60">hồ sơ đã nạp</dt>
+              <dd className="font-display text-2xl font-extrabold tabular-nums">{user?.faceEnrolled ? 1 : 0}</dd>
+              <dt className="text-[11px] text-canvas/60">hồ sơ của tôi</dt>
             </div>
             <div>
               <dd className="font-display text-2xl font-extrabold tabular-nums">1</dd>
@@ -463,12 +464,12 @@ export const FaceEnrollmentPage: React.FC = () => {
         {([
           { id: 'enroll', icon: Camera, label: 'Đăng ký 1 góc (chính diện)' },
           { id: 'verify', icon: UserCheck, label: 'Thử nghiệm xác thực (1:N)' },
-          { id: 'crud', icon: Users, label: `Quản lý hồ sơ (${enrolledList.length})` },
+          { id: 'mine', icon: Users, label: 'Hồ sơ của tôi' },
         ] as const).map(t => (
           <button
             key={t.id}
             type="button"
-            onClick={() => { setActiveTab(t.id); if (t.id === 'crud') fetchEnrolledEmployees(); }}
+            onClick={() => setActiveTab(t.id)}
             className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 transition-colors ${
               activeTab === t.id
                 ? 'border-accent font-bold text-accent'
@@ -480,6 +481,27 @@ export const FaceEnrollmentPage: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {(lastRequest ? lastRequest.status === 'PENDING' : user?.facePending) && !user?.faceEnrolled && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-status-warn-line bg-status-warn-soft px-4 py-3 text-xs text-status-warn">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="leading-relaxed">
+            <b>Hồ sơ khuôn mặt đang chờ HR duyệt.</b> Hồ sơ chỉ có hiệu lực chấm công sau khi
+            được duyệt. Nếu ảnh chưa đạt, HR sẽ từ chối kèm lý do — bạn có thể gửi lại ảnh mới.
+          </div>
+        </div>
+      )}
+
+      {lastRequest?.status === 'REJECTED' && !user?.faceEnrolled && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-status-danger-line bg-status-danger-soft px-4 py-3 text-xs text-status-danger">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="leading-relaxed">
+            <b>Yêu cầu đăng ký khuôn mặt trước đã bị HR từ chối.</b>{' '}
+            Lý do: {lastRequest.rejectReason || 'HR không nêu lý do cụ thể.'} Bạn có thể chụp lại
+            và gửi ảnh mới bên dưới.
+          </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* TAB 1: ENROLLMENT (1 FRONT-FACING ANGLE)                                  */}
@@ -538,7 +560,7 @@ export const FaceEnrollmentPage: React.FC = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setCapturedImage(null)}
+                    onClick={() => handleRetake('enroll')}
                     className="text-xs flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -708,11 +730,11 @@ export const FaceEnrollmentPage: React.FC = () => {
                 className="w-full py-2.5 text-xs font-bold"
               >
                 {enrollStatus === 'processing'
-                  ? 'Đang trích xuất vector & lưu trữ...'
-                  : 'Xác nhận & đăng ký khuôn mặt'}
+                  ? 'Đang trích xuất vector & gửi yêu cầu...'
+                  : 'Gửi yêu cầu đăng ký khuôn mặt'}
               </Button>
               <p className="text-center text-[10px] text-ink-muted">
-                Dữ liệu sinh trắc học được mã hoá — ảnh gốc không lưu trên máy chủ.
+                Hồ sơ cần HR duyệt trước khi có hiệu lực. Ảnh chụp chỉ dùng để đối chiếu khi duyệt.
               </p>
             </Card>
           </div>
@@ -769,7 +791,7 @@ export const FaceEnrollmentPage: React.FC = () => {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setVerifyImage(null)}
+                      onClick={() => handleRetake('verify')}
                       className="text-xs flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -893,130 +915,90 @@ export const FaceEnrollmentPage: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 3: CRUD LIST & MANAGEMENT                                             */}
+      {/* TAB 3: HỒ SƠ CỦA TÔI — không lộ danh sách hồ sơ của người khác             */}
       {/* ========================================================================= */}
-      {activeTab === 'crud' && (
+      {activeTab === 'mine' && (
         <Card className="p-5 border border-line bg-canvas space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-4">
+          <div className="border-b border-line pb-4">
+            <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+              <Users className="w-4 h-4 text-accent" />
+              Hồ sơ khuôn mặt của tôi
+            </h2>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Bạn chỉ xem được hồ sơ của chính mình. Danh sách toàn bộ nhân viên do HR quản lý
+              tại màn <b>Duyệt khuôn mặt</b>.
+            </p>
+          </div>
+
+          <dl className="grid gap-3 text-xs sm:grid-cols-2">
             <div>
-              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                <Users className="w-4 h-4 text-accent" />
-                Danh Sách Hồ Sơ Sinh Trắc Học Đã Nạp ({enrolledList.length})
-              </h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                Các hồ sơ khuôn mặt lưu trong SQLite và đồng bộ vào PostgreSQL pgvector
-              </p>
+              <dt className="text-ink-muted">Mã nhân viên</dt>
+              <dd className="mt-0.5 font-mono font-bold text-ink">{user?.employeeCode || '—'}</dd>
             </div>
+            <div>
+              <dt className="text-ink-muted">Họ và tên</dt>
+              <dd className="mt-0.5 font-semibold text-ink">{user?.fullName || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-ink-muted">Phòng ban</dt>
+              <dd className="mt-0.5 text-ink">{user?.department || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-ink-muted">Trạng thái</dt>
+              <dd className="mt-1">
+                {user?.faceEnrolled ? (
+                  <Badge variant="ok">Đã nạp — có hiệu lực chấm công</Badge>
+                ) : user?.facePending || lastRequest?.status === 'PENDING' ? (
+                  <Badge variant="warn">Chờ HR duyệt</Badge>
+                ) : lastRequest?.status === 'REJECTED' ? (
+                  <Badge variant="danger">Bị từ chối</Badge>
+                ) : (
+                  <Badge variant="gray">Chưa đăng ký</Badge>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-ink-muted">Gửi lúc</dt>
+              <dd className="mt-0.5 font-mono text-[11px] text-ink">
+                {lastRequest?.submittedAt ? new Date(lastRequest.submittedAt).toLocaleString('vi-VN') : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-ink-muted">HR xử lý lúc</dt>
+              <dd className="mt-0.5 font-mono text-[11px] text-ink">
+                {lastRequest?.reviewedAt ? new Date(lastRequest.reviewedAt).toLocaleString('vi-VN') : '—'}
+              </dd>
+            </div>
+          </dl>
 
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm theo mã, tên..."
-                  className="text-xs pl-8 pr-3 py-1.5 bg-canvas border border-line rounded-lg text-ink focus:border-accent outline-hidden w-48"
-                />
-              </div>
+          {lastRequest?.status === 'REJECTED' && lastRequest.rejectReason && (
+            <div className="rounded-lg border border-status-danger-line bg-status-danger-soft px-3 py-2 text-xs text-status-danger">
+              <b>Lý do từ chối:</b> {lastRequest.rejectReason}
+            </div>
+          )}
 
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => { setCapturedImage(null); setActiveTab('enroll'); }}
+              className="text-xs"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              {user?.faceEnrolled ? 'Đăng ký lại' : 'Đăng ký khuôn mặt'}
+            </Button>
+            {(user?.faceEnrolled || user?.facePending) && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={fetchEnrolledEmployees}
-                disabled={isLoadingList}
-                className="text-xs flex items-center gap-1.5"
+                onClick={handleDeleteOwnProfile}
+                disabled={isResetting}
+                className="text-xs text-status-danger"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-                Làm Mới
+                <Trash2 className="w-3.5 h-3.5" />
+                {isResetting ? 'Đang xoá…' : 'Xoá hồ sơ của tôi'}
               </Button>
-
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setCapturedImage(null);
-                  setActiveTab('enroll');
-                }}
-                className="text-xs flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Đăng Ký Mới
-              </Button>
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas-subtle border-y border-line text-ink-muted font-medium">
-                <tr>
-                  <th className="py-2.5 px-3">Mã NV</th>
-                  <th className="py-2.5 px-3">Họ Và Tên</th>
-                  <th className="py-2.5 px-3">Phòng Ban</th>
-                  <th className="py-2.5 px-3">Trạng Thái Vector</th>
-                  <th className="py-2.5 px-3">Thời Gian Đăng Ký</th>
-                  <th className="py-2.5 px-3 text-right">Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {filteredList.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-ink-muted">
-                      {isLoadingList ? 'Đang tải danh sách...' : 'Chưa có hồ sơ khuôn mặt nào được đăng ký.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredList.map((emp) => (
-                    <tr key={emp.employee_code} className="hover:bg-canvas-subtle/50 transition-colors">
-                      <td className="py-3 px-3 font-mono font-bold text-ink">
-                        {emp.employee_code}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-ink">
-                        {emp.full_name}
-                      </td>
-                      <td className="py-3 px-3 text-ink-muted">
-                        {emp.department}
-                      </td>
-                      <td className="py-3 px-3">
-                        <Badge variant={emp.has_face_vector ? 'ok' : 'gray'} className="text-[10px]">
-                          {emp.has_face_vector ? '✓ 128D ONNX Active' : 'Chưa Có Vector'}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-3 text-ink-muted font-mono text-[11px]">
-                        {emp.enrolled_at ? new Date(emp.enrolled_at).toLocaleString('vi-VN') : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectForVerify(emp)}
-                          className="px-2 py-1 rounded bg-accent-soft text-accent-dark hover:bg-accent-soft/80 text-[11px] font-semibold"
-                          title="Thử nghiệm nhận diện khuôn mặt nhân viên này"
-                        >
-                          Verify
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectForUpdate(emp)}
-                          className="px-2 py-1 rounded border border-line text-ink hover:border-accent text-[11px] font-medium"
-                          title="Chụp lại mẫu mới để cập nhật"
-                        >
-                          Cập nhật
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteFace(emp.employee_code)}
-                          className="px-2 py-1 rounded border border-line text-status-danger hover:bg-status-danger-soft text-[11px] font-medium"
-                          title="Xoá mẫu khuôn mặt sinh trắc học"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            )}
           </div>
         </Card>
       )}

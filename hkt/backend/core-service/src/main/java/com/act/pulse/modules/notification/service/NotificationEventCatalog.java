@@ -51,6 +51,13 @@ public final class NotificationEventCatalog {
         def("FORGOT_ATTENDANCE", "Quên chấm công 2 ngày liên tiếp", CATEGORY_ATTENDANCE, true, true, true);
         def("ADJUST_DEADLINE_SOON", "Hạn nộp đơn bổ sung công sắp tới", CATEGORY_ATTENDANCE, true, false, true);
         def("ADJUST_OVERDUE", "Hạn nộp đơn bổ sung công quá hạn", CATEGORY_ATTENDANCE, true, true, true);
+        defFor(Set.of(ROLE_HR),
+                "FACE_ENROLLMENT_SUBMITTED", "Có yêu cầu đăng ký khuôn mặt cần duyệt",
+                CATEGORY_ATTENDANCE, true, true, true);
+        def("FACE_ENROLLMENT_APPROVED", "Đăng ký khuôn mặt của tôi được duyệt",
+                CATEGORY_ATTENDANCE, true, true, true);
+        def("FACE_ENROLLMENT_REJECTED", "Đăng ký khuôn mặt của tôi bị từ chối",
+                CATEGORY_ATTENDANCE, true, true, true);
         // ── Đơn từ & phép ───────────────────────────────────────────────────
         defFor(Set.of(ROLE_MANAGER),
                 "APPROVAL_OVERDUE", "Đơn chờ duyệt quá hạn SLA 48h", CATEGORY_REQUEST, true, true, true);
@@ -58,6 +65,8 @@ public final class NotificationEventCatalog {
                 "REQUEST_SUBMITTED", "Đơn mới được nộp (cần duyệt)", CATEGORY_REQUEST, true, true, true);
         def("REQUEST_APPROVED", "Đơn của tôi được duyệt", CATEGORY_REQUEST, true, true, true);
         def("REQUEST_REJECTED", "Đơn của tôi bị từ chối / trả lại", CATEGORY_REQUEST, true, true, true);
+        def("LEAVE_LEDGER_ADJUSTED", "Sổ phép được điều chỉnh do ngày lễ thay đổi",
+                CATEGORY_REQUEST, true, true, false);
         defFor(Set.of(ROLE_MANAGER),
                 "REQUEST_WITHDRAWN", "Đơn chờ duyệt bị rút lại / hủy", CATEGORY_REQUEST, true, true, true);
         defFor(Set.of(ROLE_MANAGER),

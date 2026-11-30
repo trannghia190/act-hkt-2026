@@ -1,11 +1,10 @@
 """Nhân viên tự xóa thiết bị trong "Thiết bị của tôi" (S27).
 
-Nhân viên xóa được MỌI thiết bị thuộc tài khoản mình:
+Nhân viên xóa được thiết bị thuộc tài khoản mình:
   - máy đang chờ duyệt  → hủy yêu cầu,
-  - máy đã được duyệt   → tự thu hồi, máy đó không chấm công được nữa,
-  - máy đã bị HR thu hồi → dọn khỏi danh sách.
+  - máy đã được duyệt   → bỏ đăng ký, máy đó không chấm công được nữa.
 Nhưng không xóa được thiết bị của người khác, và mọi lần xóa đều để lại audit
-(CANCEL_DEVICE_REQUEST cho máy chờ duyệt, DELETE_DEVICE cho máy đã duyệt/thu hồi).
+(CANCEL_DEVICE_REQUEST cho máy chờ duyệt, DELETE_DEVICE cho máy đã duyệt).
 Chạy: python3 tests/api/test_device_pending_cancel.py
 """
 import json, urllib.request, urllib.error, sys, subprocess
@@ -72,6 +71,8 @@ H = login('01HR')
 # ── 1. Máy đang chờ duyệt: hủy yêu cầu ─────────────────────────
 fp = PREFIX + 'PENDING'
 did = register(E, fp, 'Máy test chờ duyệt')
+# Ép về PENDING: đăng ký trong hạn mức giờ tự kích hoạt, test cần một hàng chờ duyệt.
+psql(f"update devices set is_approved=false where id='{did}'")
 c, j = call('GET', '/devices', E, expect=200)
 mine = [d for d in j['data'] if d['id'] == did]
 check('Yêu cầu mới nằm trong danh sách thiết bị của tôi', len(mine) == 1 and mine[0]['isApproved'] is False, mine)
@@ -118,23 +119,6 @@ device_layer = next((l for l in layers if l.get('layer') == 'DEVICE'), None)
 check('Chấm công bằng thiết bị đã xóa bị chặn ở lớp THIẾT BỊ',
       device_layer is not None and device_layer.get('passed') is False,
       {'rejectReason': (j.get('data') or {}).get('rejectReason'), 'deviceLayer': device_layer})
-
-# ── 3. Máy đã bị HR thu hồi: nhân viên dọn khỏi danh sách ──────
-fp3 = PREFIX + 'REVOKED'
-did3 = register(E, fp3, 'Máy test thu hồi')
-call('POST', f'/admin/devices/{did3}/approve', H, {}, expect=200)
-call('POST', f'/admin/devices/{did3}/revoke', H, {'reason': 'ZZ test thu hồi'}, expect=200)
-c, j = call('GET', '/devices', E, expect=200)
-row = next((d for d in j['data'] if d['id'] == did3), None)
-check('Thiết bị bị thu hồi có revokedAt trong API', row is not None and row.get('revokedAt'), row)
-
-c, j = call('DELETE', f'/devices/{did3}', E, expect=200)
-data = j.get('data', {})
-check('Nhân viên xóa được thiết bị đã bị thu hồi',
-      data.get('deleted') is True and data.get('previousStatus') == 'REVOKED', data)
-check('Hàng thiết bị thu hồi bị xóa khỏi DB', device_rows(fp3) == '0')
-check('Có audit DELETE_DEVICE (old_value=REVOKED)',
-      psql(f"select old_value from audit_logs where action='DELETE_DEVICE' and reason like '%{fp3}%'") == 'REVOKED')
 
 cleanup()
 print('\nALL DEVICE DELETE CHECKS PASSED')

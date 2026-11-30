@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -310,7 +311,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
         int totalDataRows = 0;
 
-        try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
+        try (Workbook workbook = openWorkbook(file)) {
             Sheet sheet = workbook.getSheetAt(0);
             if (sheet == null) {
                 throw new IllegalArgumentException("File Excel không có dữ liệu (sheet rỗng)");
@@ -320,28 +321,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
             // Nhận diện linh hoạt thứ tự các cột từ header (dòng 0)
             Row headerRow = sheet.getRow(0);
-            int colCode = -1, colName = -1, colPhone = -1, colEmail = -1, colDept = -1, colTeam = -1, colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1;
-            if (headerRow != null) {
-                for (int c = headerRow.getFirstCellNum(); c < headerRow.getLastCellNum(); c++) {
-                    String h = getCellString(headerRow.getCell(c)).toLowerCase().trim();
-                    if (h.contains("mã nv") || h.contains("mã nhân viên") || h.equals("code") || h.equals("employee_code")) colCode = c;
-                    else if (h.contains("họ và tên") || h.contains("họ tên") || h.equals("name") || h.equals("fullname")) colName = c;
-                    else if (h.contains("điện thoại") || h.contains("phone") || h.contains("sđt") || h.contains("sdt")) colPhone = c;
-                    else if (h.contains("email") || h.contains("thư điện tử")) colEmail = c;
-                    else if (h.contains("phòng ban") && h.contains("nhóm")) {
-                        // File cũ có 1 cột gộp "Phòng ban / Nhóm"
-                        if (colDept < 0) colDept = c;
-                        if (colTeam < 0) colTeam = c;
-                    }
-                    else if (h.contains("phòng ban") || h.contains("department") || h.contains("khối") || h.contains("bộ phận")) colDept = c;
-                    else if (h.contains("nhóm") || h.contains("team") || h.contains("squad") || h.contains("tổ")) colTeam = c;
-                    else if (h.contains("chức danh") || h.contains("vị trí") || h.contains("position") || h.contains("title") || h.contains("chức vụ")) colPos = c;
-                    else if (h.contains("quản lý") || h.contains("ql") || h.contains("manager") || h.contains("leader")) colMgr = c;
-                    else if (h.contains("ngày vào") || h.contains("ngày gia nhập") || h.contains("join") || h.contains("hire") || h.contains("bắt đầu")) colDate = c;
-                    else if (h.contains("vai trò") || h.contains("role") || h.contains("quyền")) colRole = c;
-                    else if (h.contains("mật khẩu") || h.contains("password") || h.contains("pass")) colPass = c;
-                }
-            }
+            int[] columns = detectColumnIndexes(headerRow);
+            int colCode = columns[0], colName = columns[1], colPhone = columns[2], colEmail = columns[3],
+                    colDept = columns[4], colTeam = columns[5], colPos = columns[6], colMgr = columns[7],
+                    colDate = columns[8], colRole = columns[9], colPass = columns[10];
 
             // Fallback nếu không có dòng header chuẩn
             if (colName < 0 && colEmail < 0) {
@@ -365,7 +348,14 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 String rawTeam = colTeam >= 0 ? getCellString(row.getCell(colTeam)).trim() : "";
                 String positionName = colPos >= 0 ? getCellString(row.getCell(colPos)) : "";
                 String managerRaw = colMgr >= 0 ? getCellString(row.getCell(colMgr)) : "";
-                LocalDate joinedDate = colDate >= 0 ? parseDate(row.getCell(colDate)) : LocalDate.now();
+                LocalDate joinedDate;
+                try {
+                    joinedDate = colDate >= 0 ? parseJoinedDate(row.getCell(colDate)) : LocalDate.now();
+                } catch (IllegalArgumentException ex) {
+                    // Ngày sai trước đây bị âm thầm thay bằng hôm nay — nay báo đúng dòng & giá trị để sửa.
+                    errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email, ex.getMessage()));
+                    continue;
+                }
                 String roleStr = colRole >= 0 ? getCellString(row.getCell(colRole)) : "";
                 String rawPassword = colPass >= 0 ? getCellString(row.getCell(colPass)) : "";
 
@@ -502,12 +492,26 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 // 6. Xác định Chức danh (Position)
                 String finalPosition = positionName.isBlank() ? "Chuyên viên" : positionName.trim();
 
-                // 7. Xác định Quản lý trực tiếp (hỗ trợ Mã NV, Email, hoặc Họ Tên)
+                // 7. Xác định Quản lý trực tiếp.
+                // Sếp ăn theo nhóm: nhóm có trưởng hợp lệ thì trưởng nhóm thắng cột "Quản lý";
+                // chỉ khi nhóm chưa có trưởng mới dùng cột Quản lý / fallback 05ACT.
                 UUID managerId = fallbackManagerId;
                 String managerDisplayName = "Nguyễn Thanh Tùng (05ACT)";
                 String managerCodeRecorded = "05ACT";
 
-                if (!managerRaw.isBlank()) {
+                User teamLeader = null;
+                if (resolvedTeam != null && resolvedTeam.getLeaderId() != null) {
+                    teamLeader = userRepository.findById(resolvedTeam.getLeaderId()).orElse(null);
+                    if (teamLeader != null && ("INACTIVE".equalsIgnoreCase(teamLeader.getStatus())
+                            || "LOCKED".equalsIgnoreCase(teamLeader.getStatus()))) {
+                        teamLeader = null;
+                    }
+                }
+                if (teamLeader != null && !finalCode.equalsIgnoreCase(teamLeader.getEmployeeCode())) {
+                    managerId = teamLeader.getId();
+                    managerCodeRecorded = teamLeader.getEmployeeCode();
+                    managerDisplayName = teamLeader.getFullName() + " (" + teamLeader.getEmployeeCode() + ")";
+                } else if (!managerRaw.isBlank()) {
                     String normMgr = managerRaw.trim();
                     User specifiedMgr = null;
 
@@ -527,12 +531,28 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                                 .orElse(null);
                     }
 
-                    if (specifiedMgr != null && !"INACTIVE".equalsIgnoreCase(specifiedMgr.getStatus())
-                            && !specifiedMgr.getEmployeeCode().equalsIgnoreCase(finalCode)) {
-                        managerId = specifiedMgr.getId();
-                        managerCodeRecorded = specifiedMgr.getEmployeeCode();
-                        managerDisplayName = specifiedMgr.getFullName() + " (" + specifiedMgr.getEmployeeCode() + ")";
+                    // Nhóm chưa có trưởng nên cột "Quản lý" là nguồn duy nhất — sai thì báo dòng,
+                    // không âm thầm gán về 05ACT khiến hồ sơ có sai sếp mà không ai biết.
+                    if (specifiedMgr == null) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp \"" + normMgr + "\" không tìm thấy — nhập đúng Mã NV hoặc Email của nhân viên"));
+                        continue;
                     }
+                    if ("INACTIVE".equalsIgnoreCase(specifiedMgr.getStatus())
+                            || "LOCKED".equalsIgnoreCase(specifiedMgr.getStatus())) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp \"" + normMgr + "\" đã nghỉ việc hoặc bị khóa ("
+                                        + specifiedMgr.getEmployeeCode() + " - " + specifiedMgr.getFullName() + ")"));
+                        continue;
+                    }
+                    if (specifiedMgr.getEmployeeCode().equalsIgnoreCase(finalCode)) {
+                        errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                                "Quản lý trực tiếp không thể là chính nhân viên này (\"" + normMgr + "\")"));
+                        continue;
+                    }
+                    managerId = specifiedMgr.getId();
+                    managerCodeRecorded = specifiedMgr.getEmployeeCode();
+                    managerDisplayName = specifiedMgr.getFullName() + " (" + specifiedMgr.getEmployeeCode() + ")";
                 }
 
                 // 8. Mật khẩu khởi tạo
@@ -559,7 +579,20 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                         .joinedDate(joinedDate)
                         .build();
 
-                User savedUser = userRepository.save(newUser);
+                User savedUser;
+                try {
+                    savedUser = userRepository.save(newUser);
+                } catch (DataAccessException ex) {
+                    // Lỗi DB (ràng buộc, kết nối) làm hỏng transaction — ném lại để rollback toàn bộ,
+                    // tránh ghi nửa vời rồi commit lỗi.
+                    throw ex;
+                } catch (RuntimeException ex) {
+                    // Lỗi bất ngờ ở một dòng chỉ loại dòng đó, không kéo sập cả file import.
+                    log.warn("Không lưu được nhân viên dòng {} ({}): {}", rowNumber, finalCode, ex.getMessage(), ex);
+                    errorList.add(new ImportErrorDetail(rowNumber, rawCode, fullName, email,
+                            "Không lưu được nhân viên: " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())));
+                    continue;
+                }
 
                 // Cập nhật bộ nhớ tra cứu nội bộ
                 processedCodesInBatch.add(finalCode);
@@ -655,6 +688,53 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 .build();
     }
 
+    /**
+     * Nhận diện thứ tự cột từ dòng header. Trả về mảng 11 phần tử theo thứ tự:
+     * [mã NV, họ tên, SĐT, email, phòng ban, nhóm, chức danh, quản lý, ngày vào, vai trò, mật khẩu].
+     * Giá trị -1 = không có cột tương ứng.
+     * Tách riêng (package-private) để có test hồi quy cho lỗi nhận nhầm cột.
+     */
+    static int[] detectColumnIndexes(Row headerRow) {
+        int colCode = -1, colName = -1, colPhone = -1, colEmail = -1, colDept = -1, colTeam = -1,
+                colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1;
+        if (headerRow != null) {
+            for (int c = Math.max(headerRow.getFirstCellNum(), 0); c < headerRow.getLastCellNum(); c++) {
+                String h = getCellString(headerRow.getCell(c)).toLowerCase().trim();
+                // Kiểm tra cột quản lý TRƯỚC cột mã NV: header "Quản lý trực tiếp (Mã NV hoặc Email)"
+                // cũng chứa "mã nv", nếu ngược lại sẽ bị nhận nhầm thành cột Mã nhân viên.
+                if (isManagerHeader(h)) colMgr = c;
+                else if (isEmployeeCodeHeader(h)) colCode = c;
+                else if (h.contains("họ và tên") || h.contains("họ tên") || h.equals("name") || h.equals("fullname")) colName = c;
+                else if (h.contains("điện thoại") || h.contains("phone") || h.contains("sđt") || h.contains("sdt")) colPhone = c;
+                else if (h.contains("email") || h.contains("thư điện tử")) colEmail = c;
+                else if (h.contains("phòng ban") && h.contains("nhóm")) {
+                    // File cũ có 1 cột gộp "Phòng ban / Nhóm"
+                    if (colDept < 0) colDept = c;
+                    if (colTeam < 0) colTeam = c;
+                }
+                else if (h.contains("phòng ban") || h.contains("department") || h.contains("khối") || h.contains("bộ phận")) colDept = c;
+                else if (h.contains("nhóm") || h.contains("team") || h.contains("squad") || h.contains("tổ")) colTeam = c;
+                else if (h.contains("chức danh") || h.contains("vị trí") || h.contains("position") || h.contains("title") || h.contains("chức vụ")) colPos = c;
+                else if (h.contains("ngày vào") || h.contains("ngày gia nhập") || h.contains("join") || h.contains("hire") || h.contains("bắt đầu")) colDate = c;
+                else if (h.contains("vai trò") || h.contains("role") || h.contains("quyền")) colRole = c;
+                else if (h.contains("mật khẩu") || h.contains("password") || h.contains("pass")) colPass = c;
+            }
+        }
+        return new int[]{colCode, colName, colPhone, colEmail, colDept, colTeam, colPos, colMgr, colDate, colRole, colPass};
+    }
+
+    private static boolean isManagerHeader(String h) {
+        return h.contains("quản lý") || h.contains("quan ly") || h.contains("manager")
+                || h.contains("leader") || h.contains("trưởng nhóm") || h.contains("trưởng phòng")
+                || h.equals("ql") || h.startsWith("ql ") || h.contains("(ql");
+    }
+
+    private static boolean isEmployeeCodeHeader(String h) {
+        return h.contains("mã nv") || h.contains("mã nhân viên") || h.contains("mã số nhân viên")
+                || h.equals("code") || h.equals("employee_code") || h.equals("employee code")
+                || h.equals("emp code") || h.equals("manv") || h.equals("mnv");
+    }
+
     private boolean isRowEmpty(Row row) {
         if (row == null) return true;
         for (int c = row.getFirstCellNum(); c < row.getLastCellNum(); c++) {
@@ -666,7 +746,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         return true;
     }
 
-    private String getCellString(Cell cell) {
+    private static String getCellString(Cell cell) {
         if (cell == null) return "";
         return switch (cell.getCellType()) {
             case STRING -> cell.getStringCellValue().trim();
@@ -698,7 +778,21 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
         };
     }
 
-    private LocalDate parseDate(Cell cell) {
+    private static Workbook openWorkbook(MultipartFile file) {
+        try {
+            return WorkbookFactory.create(file.getInputStream());
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(
+                    "Không đọc được file Excel — file có thể bị hỏng hoặc không đúng định dạng (.xlsx/.xls). Chi tiết: "
+                            + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Đọc ngày vào làm. Để trống thì mặc định hôm nay; có chữ nhưng không đọc được thì ném lỗi kèm
+     * giá trị gốc để HR sửa, thay vì âm thầm thay bằng ngày hôm nay.
+     */
+    private LocalDate parseJoinedDate(Cell cell) {
         if (cell != null && cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
             try {
                 return cell.getLocalDateTimeCellValue().toLocalDate();
@@ -718,7 +812,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 return LocalDate.parse(text, dtf);
             } catch (Exception ignored) {}
         }
-        return LocalDate.now();
+        throw new IllegalArgumentException("Ngày vào làm không hợp lệ: \"" + text
+                + "\" (định dạng hợp lệ: dd/MM/yyyy hoặc yyyy-MM-dd)");
     }
 
     private String normalizeRole(String input) {

@@ -18,7 +18,7 @@ const EXAMPLES: Record<string, string> = {
   late_early: 'Đi muộn 10 phút → nộp đơn trong 3 ngày, tối đa 2 lần/tháng.',
   wfh: 'Đăng ký WFH thứ Sáu → tối đa 2 ngày/tuần; ngày thứ 3 bị chặn.',
   attendance_security: 'Camera khớp 98% + trong Wi-Fi công ty + trong 150m → chấm công hợp lệ.',
-  leave_carryover: 'Còn 7 ngày phép tồn sau 01/04 → chỉ giữ 5 ngày, 2 ngày hết hiệu lực.',
+  leave_carryover: 'Qua mốc giữ tối đa → phần tồn vượt bị cắt; qua mốc hết hạn → toàn bộ tồn về 0.',
   okr_evaluation: 'Business 4 + People 5 → điểm TB 4.5, không xếp loại A/B/C/D.',
   notification: 'Quá 3 push/ngày → dồn vào email digest 08:00 hôm sau.',
 };

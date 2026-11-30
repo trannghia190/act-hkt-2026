@@ -158,6 +158,16 @@ public class RequestController {
         }
     }
 
+    /** Nửa ngày phải rơi vào ngày làm việc — ngày lễ/cuối tuần không có buổi để nghỉ. */
+    private void assertHalfDayOnWorkday(LocalDate workDate, String payload) {
+        boolean halfDay = payload != null && payload.contains("half_day_period");
+        if (!halfDay) return;
+        LocalDate date = workDate == null ? LocalDate.now() : workDate;
+        if (leaveQuotaService.dayCount(date, date, payload) <= 0) {
+            throw new RuntimeException("Ngày đã chọn là ngày lễ hoặc cuối tuần — không thể nghỉ nửa ngày. Chọn ngày làm việc khác.");
+        }
+    }
+
     @PostMapping("/check-conflicts")
     @Operation(summary = "Kiểm tra trùng ngày với đơn nghỉ phép/WFH đang chờ hoặc đã duyệt")
     public ApiResponse<List<Map<String, Object>>> checkConflicts(@RequestBody CreateRequest body) {
@@ -231,12 +241,17 @@ public class RequestController {
             LeaveType lt = requireActiveLeaveType(body.getLeaveType() == null ? "AL" : body.getLeaveType());
             assertUnitAllowsHalfDay(lt, body.getPayload());
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
-            int submitWithin = lt.getSubmitWithinDays() == null ? 3 : lt.getSubmitWithinDays();
-            if (!Boolean.TRUE.equals(body.getDraft()) && workDate.isBefore(LocalDate.now().minusDays(submitWithin))) {
-                throw new RuntimeException("Loại nghỉ này chỉ được gửi trong vòng " + submitWithin + " ngày kể từ ngày nghỉ");
-            }
+            assertHalfDayOnWorkday(workDate, body.getPayload());
             // Chỉ chặn khi GỬI quản lý: đơn nháp vẫn lưu được để bổ sung/điều chỉnh sau.
             if (!Boolean.TRUE.equals(body.getDraft())) {
+                // Đơn phép năm không được "đi trước" quá xa: sổ phép trừ theo thời điểm
+                // duyệt nên đơn 2033 duyệt năm nay sẽ ăn nhầm quỹ năm nay.
+                leaveQuotaService.assertBookableWindow(lt, workDate, body.getEndDate(),
+                        ruleService.getInt("leave_request", "max_advance_days", 180));
+                int submitWithin = lt.getSubmitWithinDays() == null ? 3 : lt.getSubmitWithinDays();
+                if (workDate.isBefore(LocalDate.now().minusDays(submitWithin))) {
+                    throw new RuntimeException("Loại nghỉ này chỉ được gửi trong vòng " + submitWithin + " ngày kể từ ngày nghỉ");
+                }
                 assertEnoughLeaveBalance(userId, lt, workDate, body.getEndDate(), body.getPayload(), null);
             }
         }
@@ -763,9 +778,12 @@ public class RequestController {
             LeaveType lt = leaveTypeRepository.findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
             if (lt != null) {
                 assertUnitAllowsHalfDay(lt, r.getPayload());
+                assertHalfDayOnWorkday(r.getWorkDate(), r.getPayload());
                 if (Boolean.TRUE.equals(lt.getRequiresAttachment()) && requestAttachmentRepository.countByRequestId(id) == 0) {
                     throw new RuntimeException("Loại nghỉ này bắt buộc có giấy tờ đính kèm");
                 }
+                leaveQuotaService.assertBookableWindow(lt, r.getWorkDate(), r.getEndDate(),
+                        ruleService.getInt("leave_request", "max_advance_days", 180));
                 // Sửa & gửi lại cũng là GỬI quản lý → phải kiểm tra lại quỹ phép.
                 assertEnoughLeaveBalance(r.getUserId(), lt, r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
             }
@@ -857,7 +875,14 @@ public class RequestController {
         if (!"DRAFT".equals(r.getStatus())) throw new RuntimeException("Chỉ gửi duyệt được đơn nháp");
         assertSubmitWindow(r);
         if ("LEAVE".equals(r.getRequestType())) {
-            LeaveType lt = leaveTypeRepository.findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
+            LeaveType lt = requireActiveLeaveType(r.getLeaveType() == null ? "AL" : r.getLeaveType());
+            LocalDate workDate = r.getWorkDate() == null ? LocalDate.now() : r.getWorkDate();
+            // Nháp lưu lúc ngày còn là ngày làm việc, nhưng có thể đã thành ngày lễ/cuối tuần
+            // trước lúc gửi — phải kiểm lại để không lọt đơn nửa ngày vào ngày không có buổi.
+            assertUnitAllowsHalfDay(lt, r.getPayload());
+            assertHalfDayOnWorkday(workDate, r.getPayload());
+            leaveQuotaService.assertBookableWindow(lt, r.getWorkDate(), r.getEndDate(),
+                    ruleService.getInt("leave_request", "max_advance_days", 180));
             assertEnoughLeaveBalance(r.getUserId(), lt, r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
         }
         r.setStatus("PENDING_APPROVAL");
@@ -995,23 +1020,38 @@ public class RequestController {
      * không trừ phép năm nên vẫn gửi được). Quỹ khả dụng = sổ phép còn lại
      * − ngày của các đơn đang chờ duyệt (đơn chờ chưa bị trừ sổ).
      */
+    /** Giải thích vì sao quỹ khả dụng thấp hơn "còn lại" trên màn hình: tồn đã quá mốc hết hạn. */
+    private String carryExpiryNote(UUID userId, LocalDate start, LocalDate end, String payload) {
+        BigDecimal expiredCarry = leaveQuotaService.unusableCarryFor(userId, start, end, payload);
+        if (expiredCarry.compareTo(BigDecimal.ZERO) <= 0) return "";
+        LocalDate expiry = leaveQuotaService.carryExpiryDate(start);
+        String by = expiry != null
+                ? expiry.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "trước mốc hết hạn bảo lưu";
+        return " (còn " + fmtDays(expiredCarry) + " ngày phép tồn nhưng chỉ dùng được cho ngày nghỉ trước " + by + ")";
+    }
+
     private void assertEnoughLeaveBalance(UUID userId, LeaveType lt, LocalDate start, LocalDate end,
                                           String payload, UUID excludeId) {
         if (lt == null || !Boolean.TRUE.equals(lt.getDeductsAnnualLeave())) return;
         double days = leaveQuotaService.dayCount(start, end, payload);
         if (days <= 0) return;
         BigDecimal need = BigDecimal.valueOf(days);
-        BigDecimal available = leaveQuotaService.availableForLeave(userId, excludeId);
+        // Tính theo đúng ngày nghỉ: phép tồn hết hạn giữa đơn thì không được cộng vào quỹ.
+        BigDecimal available = leaveQuotaService.availableForLeave(userId, excludeId, start, end, payload);
         if (available.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new RuntimeException("Đã hết ngày phép — không thể gửi đơn nghỉ phép năm. "
+            throw new RuntimeException("Đã hết ngày phép khả dụng cho khoảng nghỉ này"
+                    + carryExpiryNote(userId, start, end, payload) + ". "
                     + "Bạn có thể chọn loại nghỉ khác (nghỉ ốm, không lương…) hoặc liên hệ HR.");
         }
         if (need.compareTo(available) > 0) {
             BigDecimal pending = leaveQuotaService.pendingDeductDays(userId, excludeId);
             String pendingNote = pending.compareTo(BigDecimal.ZERO) > 0
                     ? " (đã trừ " + fmtDays(pending) + " ngày cho đơn đang chờ duyệt)" : "";
+            String carryNote = carryExpiryNote(userId, start, end, payload);
             throw new RuntimeException("Không đủ ngày phép — đơn cần " + fmtDays(need)
-                    + " ngày, chỉ còn " + fmtDays(available) + " ngày phép khả dụng" + pendingNote + ".");
+                    + " ngày, chỉ còn " + fmtDays(available) + " ngày phép khả dụng" + pendingNote
+                    + carryNote + ".");
         }
     }
 
@@ -1041,6 +1081,16 @@ public class RequestController {
             throw new RuntimeException("Loại nghỉ này bắt buộc có giấy tờ đính kèm — nhân viên cần tải file trước khi duyệt");
         }
         boolean wasApproved = "APPROVED".equals(r.getStatus());
+        // Duyệt lại phải kiểm tra cùng điều kiện lúc gửi: đơn có thể đã chờ lâu,
+        // hoặc dữ liệu cũ được tạo trước khi có giới hạn ngày tương lai.
+        if (approve && "LEAVE".equals(r.getRequestType()) && !wasApproved) {
+            LeaveType approvalType = leaveTypeRepository
+                    .findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
+            leaveQuotaService.assertBookableWindow(approvalType, r.getWorkDate(), r.getEndDate(),
+                    ruleService.getInt("leave_request", "max_advance_days", 180));
+            assertEnoughLeaveBalance(owner.getId(), approvalType, r.getWorkDate(), r.getEndDate(),
+                    r.getPayload(), r.getId());
+        }
         r.setStatus(approve ? "APPROVED" : "REJECTED");
         r.setDecidedBy(me);
         r.setDecidedAt(LocalDateTime.now());
@@ -1055,9 +1105,11 @@ public class RequestController {
                 BigDecimal amount = BigDecimal.valueOf(-days);
                 leaveLedgerRepository.save(LeaveLedgerEntry.builder()
                         .userId(owner.getId())
+                        .requestId(r.getId())
                         .leaveType(r.getLeaveType() == null ? "AL" : r.getLeaveType())
                         .action("USED")
                         .amount(amount)
+                        .effectiveDate(r.getWorkDate())
                         .balanceAfter(prev.add(amount))
                         .reason("Duyệt đơn nghỉ " + (r.getLeaveType() == null ? "AL" : r.getLeaveType())
                                 + " ngày " + r.getWorkDate()

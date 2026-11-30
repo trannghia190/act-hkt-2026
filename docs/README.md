@@ -55,6 +55,7 @@ Danh mục toàn bộ 22 tài liệu kỹ thuật và đặc tả nghiệp vụ 
 | **24** | [24-review-pr.md](24-review-pr.md) | Đánh giá PR và các điểm cần sửa trước khi merge. |
 | **25** | [25-execution-plan-nghia.md](25-execution-plan-nghia.md) | Kế hoạch thực thi 21 task (C + D + E) bám theo `task-tracking.xlsx`. |
 | **26** | [26-design-system-rules.md](26-design-system-rules.md) | **Quy tắc design system cho 3 theme**: nút (primary/secondary/outline/danger/success/ghost), tab & segmented control, badge trạng thái, form, card/bảng/modal, rail, checklist trước khi merge. |
+| **27** | [27-tech-security-hardening.md](27-tech-security-hardening.md) | **Gia cố bảo mật (2026-11-29)**: reset mật khẩu OTP thật, chặn IDOR đổi mật khẩu, JWT `typ` access/refresh, CORS & security headers/CSP, xác thực HS512 cho AI Face, strip token nội bộ ở Nginx, bind `127.0.0.1`, tắt Swagger mặc định, biến `JWT_SECRET`/`INTERNAL_API_TOKEN` — kèm hướng dẫn nâng cấp & kiểm thử. |
 
 > ⚠️ **Đọc `23-tech-gap-map.md` trước khi code.** Nhóm 2 đang mô tả một hệ thống khác với hệ thống đã chốt (45 cột, xếp loại A/B/C/D, dry-run, ủy quyền, 1 thiết bị, Keycloak…). Khi có mâu thuẫn, **Nhóm 1 (01–09) là nguồn sự thật**. *Phần đăng nhập đã đồng thuận: cả hai đều là Non-SSO — chỉ còn gỡ Keycloak + đồng bộ TTL token.*
 

@@ -17,6 +17,7 @@ import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.repository.RuleRepository;
 import com.act.pulse.modules.attendance.repository.ShiftRepository;
 import com.act.pulse.modules.attendance.service.LeaveAccrualService;
+import com.act.pulse.modules.attendance.service.LeaveHolidayReconciliationService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.attendance.repository.TeamRepository;
 import com.act.pulse.modules.auth.entity.User;
@@ -67,6 +68,9 @@ public class OrgStructureController {
     private LeaveAccrualService leaveAccrualService;
 
     @Autowired
+    private LeaveHolidayReconciliationService leaveHolidayReconciliationService;
+
+    @Autowired
     private RequestRepository requestRepository;
 
     @Autowired
@@ -89,6 +93,9 @@ public class OrgStructureController {
 
     @Autowired
     private com.act.pulse.modules.auth.service.AuthService authService;
+
+    @Autowired
+    private com.act.pulse.modules.auth.service.UserPurgeService userPurgeService;
 
     @Data
     @Builder
@@ -164,14 +171,6 @@ public class OrgStructureController {
         private boolean generateRandomPassword;
         /** Ngày onboard — căn cứ tính thâm niên & cộng phép năm/thâm niên. Null = hôm nay. */
         private LocalDate joinedDate;
-    }
-
-    @Data
-    @NoArgsConstructor
-    @AllArgsConstructor
-    public static class ChangeManagerRequest {
-        private String newManagerId;
-        private String reason;
     }
 
     @Data
@@ -750,11 +749,24 @@ public class OrgStructureController {
         // Ca mặc định: ca chuẩn toàn công ty (SHIFT_STANDARD) — nhân sự mới không có ca ngoại lệ.
         UUID defaultShiftId = shiftResolver.standardShiftId();
 
-        // Tự gán quản lý trực tiếp mặc định (05ACT)
+        // Sếp mặc định: ưu tiên trưởng nhóm của nhóm mặc định (sếp ăn theo nhóm);
+        // chỉ fallback 05ACT khi nhóm chưa có trưởng hợp lệ.
         UUID defaultManagerId = null;
-        Optional<User> mgrOpt = userRepository.findByEmployeeCodeIgnoreCase("05ACT");
-        if (mgrOpt.isPresent()) {
-            defaultManagerId = mgrOpt.get().getId();
+        if (defaultTeamId != null) {
+            Team defaultTeam = teamRepository.findById(defaultTeamId).orElse(null);
+            if (defaultTeam != null && defaultTeam.getLeaderId() != null) {
+                User defaultLeader = userRepository.findById(defaultTeam.getLeaderId()).orElse(null);
+                if (defaultLeader != null && !"INACTIVE".equalsIgnoreCase(defaultLeader.getStatus())
+                        && !"LOCKED".equalsIgnoreCase(defaultLeader.getStatus())) {
+                    defaultManagerId = defaultLeader.getId();
+                }
+            }
+        }
+        if (defaultManagerId == null) {
+            Optional<User> mgrOpt = userRepository.findByEmployeeCodeIgnoreCase("05ACT");
+            if (mgrOpt.isPresent()) {
+                defaultManagerId = mgrOpt.get().getId();
+            }
         }
 
         // Trùng mã/email → báo lỗi & CHẶN, không ghi đè hồ sơ nhân viên đang có.
@@ -914,110 +926,43 @@ public class OrgStructureController {
                 + rawPassword + ". " + emailStatusMessage);
     }
 
-    @RequestMapping(value = { "/admin/users/{id}/change-manager", "/admin/users/{id}/manager" }, method = {
-            RequestMethod.POST, RequestMethod.PUT })
-    @Operation(summary = "Đổi quản lý trực tiếp của nhân viên — bắt buộc lý do, ghi audit log, chuyển đơn chờ duyệt")
-    public ApiResponse<Map<String, Object>> changeManager(
-            @PathVariable String id,
-            @RequestBody ChangeManagerRequest req) {
-        if (req.getReason() == null || req.getReason().trim().isBlank()) {
-            throw new RuntimeException("Lý do đổi quản lý là bắt buộc");
-        }
-        if (req.getNewManagerId() == null || req.getNewManagerId().trim().isBlank()) {
-            throw new RuntimeException("Vui lòng chọn quản lý mới");
-        }
-
-        // 1. Tìm nhân viên
-        User user = findUserByIdOrCode(id);
-
-        // 2. Tìm quản lý mới
-        User newManager = findUserByIdOrCode(req.getNewManagerId());
-
-        if (user.getId().equals(newManager.getId())) {
-            throw new RuntimeException("Không thể tự gán chính mình làm quản lý");
-        }
-        if ("INACTIVE".equalsIgnoreCase(newManager.getStatus()) || "LOCKED".equalsIgnoreCase(newManager.getStatus())) {
-            throw new RuntimeException("Người quản lý được chọn (" + newManager.getFullName() + ") đang không hoạt động hoặc bị khóa!");
-        }
-
-        // Lấy tên quản lý cũ
-        String oldManagerName = "Chưa có";
-        if (user.getManagerId() != null) {
-            Optional<User> oldM = userRepository.findById(user.getManagerId());
-            if (oldM.isPresent()) {
-                oldManagerName = oldM.get().getFullName() + " (" + oldM.get().getEmployeeCode() + ")";
+    /**
+     * Đồng bộ sếp trực tiếp của nhân viên theo trưởng nhóm (leader) của nhóm.
+     * Bất biến: manager_id = teams.leader_id (trừ khi chính nhân viên là trưởng nhóm).
+     * Nhóm chưa có trưởng / trưởng đã nghỉ hoặc bị khóa -> manager_id = null
+     * (luồng duyệt tự fallback sang HR theo resolveActiveApprover).
+     * Khi sếp thay đổi, các đơn đang chờ được bàn giao sang sếp mới.
+     *
+     * @return số đơn chờ đã bàn giao
+     */
+    private int applyTeamLeaderAsManager(User u, UUID teamId) {
+        Team team = teamId == null ? null : teamRepository.findById(teamId).orElse(null);
+        UUID newMgrId = null;
+        if (team != null && team.getLeaderId() != null) {
+            if (team.getLeaderId().equals(u.getId())) {
+                // Chính là trưởng nhóm của nhóm -> không tự gán mình làm sếp.
+                return 0;
+            }
+            User leader = userRepository.findById(team.getLeaderId()).orElse(null);
+            if (leader != null && !"INACTIVE".equalsIgnoreCase(leader.getStatus())
+                    && !"LOCKED".equalsIgnoreCase(leader.getStatus())) {
+                newMgrId = team.getLeaderId();
             }
         }
 
-        // 3. Cập nhật quản lý mới
-        user.setManagerId(newManager.getId());
-        userRepository.save(user);
-
-        // 4. Chuyển các đơn đang chờ sang quản lý mới (không làm mất đơn)
-        List<RequestEntity> pendingRequests = requestRepository.findByUserIdAndStatus(user.getId(), "PENDING_APPROVAL");
-        int transferredCount = 0;
-        for (RequestEntity r : pendingRequests) {
-            r.setDecidedBy(newManager.getId());
-            requestRepository.save(r);
-            transferredCount++;
+        if (Objects.equals(u.getManagerId(), newMgrId)) {
+            return 0;
         }
+        u.setManagerId(newMgrId);
 
-        // Bắn thông báo cập nhật quản lý cho nhân viên và quản lý mới
-        try {
-            notificationDispatcher.dispatch(
-                    "MANAGER_REASSIGNED",
-                    user.getId(),
-                    "Cập nhật người quản lý trực tiếp",
-                    "Người quản lý phê duyệt trực tiếp của bạn đã được cập nhật thành: "
-                            + newManager.getFullName() + " (" + newManager.getEmployeeCode() + ").",
-                    "SYSTEM",
-                    "MEDIUM",
-                    "/attendance/requests",
-                    "mgr-updated:" + user.getId() + ":" + System.currentTimeMillis()
-            );
-
-            notificationDispatcher.dispatch(
-                    "MANAGER_REASSIGNED",
-                    newManager.getId(),
-                    "Phân công quản lý nhân sự mới",
-                    "Bạn đã được phân công làm người quản lý trực tiếp cho nhân viên "
-                            + user.getFullName() + " (" + user.getEmployeeCode() + "). Đã tiếp nhận " + transferredCount + " đơn chờ duyệt.",
-                    "SYSTEM",
-                    "MEDIUM",
-                    "/attendance/approvals",
-                    "subordinate-assigned:" + newManager.getId() + ":" + user.getId() + ":" + System.currentTimeMillis()
-            );
-        } catch (Exception ignored) {}
-
-        String actorName = resolveActorName();
-
-        // 5. Ghi nhật ký kiểm toán (Audit Log)
-        AuditLog audit = AuditLog.builder()
-                .action("CHANGE_MANAGER")
-                .entityName("USER")
-                .entityId(user.getId().toString())
-                .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
-                .userName(actorName)
-                .oldValue("Quản lý cũ: " + oldManagerName)
-                .newValue("Quản lý mới: " + newManager.getFullName() + " (" + newManager.getEmployeeCode() + ")")
-                .reason(req.getReason().trim())
-                .ipAddress("127.0.0.1")
-                .build();
-        auditLogRepository.save(audit);
-
-        Map<String, Object> respData = new HashMap<>();
-        respData.put("userId", user.getId().toString());
-        respData.put("employeeCode", user.getEmployeeCode());
-        respData.put("fullName", user.getFullName());
-        respData.put("newManagerId", newManager.getId().toString());
-        respData.put("newManagerName", newManager.getFullName());
-        respData.put("newManagerCode", newManager.getEmployeeCode());
-        respData.put("transferredRequestsCount", transferredCount);
-        respData.put("reason", req.getReason().trim());
-
-        return ApiResponse.ok(respData,
-                "Đổi quản lý thành công! Đã chuyển " + transferredCount + " đơn chờ sang quản lý mới.");
+        int transferred = 0;
+        List<RequestEntity> pending = requestRepository.findByUserIdAndStatus(u.getId(), "PENDING_APPROVAL");
+        for (RequestEntity r : pending) {
+            r.setDecidedBy(newMgrId);
+            requestRepository.save(r);
+            transferred++;
+        }
+        return transferred;
     }
 
     @RequestMapping(value = { "/admin/users/{id}/change-team", "/admin/users/{id}/team" }, method = {
@@ -1045,8 +990,16 @@ public class OrgStructureController {
             }
         }
 
+        Team targetTeam = targetTeamId != null ? teamRepository.findById(targetTeamId).orElse(null) : null;
+        String resolvedTeamName = targetTeam != null ? targetTeam.getName()
+                : (targetTeamName != null && !targetTeamName.isBlank() ? targetTeamName.trim() : "Chưa có nhóm");
+
         user.setTeamId(targetTeamId);
+        // Sếp trực tiếp tự ăn theo trưởng nhóm của nhóm đích (bỏ tính năng đổi sếp riêng).
+        int transferredCount = applyTeamLeaderAsManager(user, targetTeamId);
         userRepository.save(user);
+        String newManagerName = user.getManagerId() != null
+                ? userRepository.findById(user.getManagerId()).map(User::getFullName).orElse(null) : null;
 
         // Audit log
         AuditLog audit = AuditLog.builder()
@@ -1056,7 +1009,8 @@ public class OrgStructureController {
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
                 .userName(resolveActorName())
-                .newValue("Chuyển sang nhóm: " + (targetTeamName != null ? targetTeamName : "Chưa có nhóm"))
+                .newValue("Chuyển sang nhóm: " + resolvedTeamName
+                        + (newManagerName != null ? " — sếp mới: " + newManagerName : " — nhóm chưa có trưởng, chuyển HR duyệt"))
                 .reason(req.getReason() != null ? req.getReason().trim() : "Điều chuyển nhân sự")
                 .ipAddress("127.0.0.1")
                 .build();
@@ -1066,9 +1020,13 @@ public class OrgStructureController {
         respData.put("userId", user.getId().toString());
         respData.put("employeeCode", user.getEmployeeCode());
         respData.put("teamId", targetTeamId != null ? targetTeamId.toString() : null);
-        respData.put("teamName", targetTeamName);
+        respData.put("teamName", resolvedTeamName);
+        respData.put("managerId", user.getManagerId() != null ? user.getManagerId().toString() : null);
+        respData.put("managerName", newManagerName);
+        respData.put("transferredRequestsCount", transferredCount);
 
-        return ApiResponse.ok(respData, "Đổi nhóm thành công");
+        return ApiResponse.ok(respData,
+                "Đổi nhóm thành công" + (newManagerName != null ? " — quản lý trực tiếp: " + newManagerName : ""));
     }
 
     private String resolveActorName() {
@@ -1125,6 +1083,9 @@ public class OrgStructureController {
     @Operation(summary = "Admin cấp lại mật khẩu & Mở khóa Brute-Force (S40-C)")
     public ApiResponse<String> adminResetPassword(@PathVariable String id) {
         User user = findUserByIdOrCode(id);
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Nhân viên đã nghỉ việc — không thể cấp lại mật khẩu. Hãy kích hoạt lại tài khoản trước.");
+        }
         String tempPass = generateSecureRandomPassword();
         user.setMustChangePassword(true);
         user.setStatus("ACTIVE");
@@ -1346,132 +1307,125 @@ public class OrgStructureController {
                         + "Đã chuyển " + transferred + " đơn chờ duyệt sang cấp quản lý kế tiếp.");
     }
 
-    @DeleteMapping("/admin/users/{id}")
-    @Operation(summary = "Xóa mềm / Vô hiệu hóa tài khoản nhân sự (S40 / A3)")
-    public ApiResponse<Map<String, Object>> deleteEmployee(
-            @PathVariable String id,
-            @RequestParam(required = false) String replacementManagerId,
-            @RequestParam(required = false, defaultValue = "Vô hiệu hóa nhân viên khỏi hệ thống") String reason) {
+    @PostMapping("/admin/users/{id}/lock")
+    @Operation(summary = "Tạm khóa tài khoản (LOCKED) — chặn đăng nhập & thu hồi phiên, GIỮ NGUYÊN vị trí tổ chức")
+    public ApiResponse<EmployeeDto> lockEmployee(@PathVariable String id,
+                                                 @RequestBody(required = false) Map<String, Object> req) {
         User u = findUserByIdOrCode(id);
+        if (CurrentUser.userId() != null && CurrentUser.userId().equals(u.getId())) {
+            throw new RuntimeException("Không thể tự tạm khóa tài khoản của chính mình");
+        }
+        if ("INACTIVE".equalsIgnoreCase(u.getStatus())) {
+            throw new RuntimeException("Nhân viên " + u.getEmployeeCode() + " đã nghỉ việc — không thể tạm khóa");
+        }
+        if ("LOCKED".equalsIgnoreCase(u.getStatus())) {
+            return ApiResponse.ok(toEmployeeDto(u), "Tài khoản " + u.getEmployeeCode() + " đã ở trạng thái tạm khóa");
+        }
+        String reason = req != null && req.get("reason") != null && !String.valueOf(req.get("reason")).isBlank()
+                ? String.valueOf(req.get("reason")).trim()
+                : "Tạm khóa tài khoản từ trang quản lý nhân sự";
         String oldStatus = u.getStatus();
-        u.setStatus("INACTIVE");
-        u.setTeamId(null);
-        u.setManagerId(null);
+        u.setStatus("LOCKED");
         userRepository.save(u);
+        // Khác "Đã nghỉ": tạm khóa KHÔNG chuyển cấp dưới/đơn chờ; chỉ chặn phiên hiện tại.
+        authService.revokeAllSessions(u.getId(), "TẠM KHÓA: " + reason);
 
-        int transferred = cleanupDeactivatedUser(u, replacementManagerId, reason);
-
-        AuditLog audit = AuditLog.builder()
-                .action("DELETE_USER")
+        auditLogRepository.save(AuditLog.builder()
+                .action("LOCK_USER")
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: " + oldStatus)
-                .newValue("Trạng thái: INACTIVE (Vô hiệu hóa)")
+                .newValue("Trạng thái: LOCKED")
                 .reason(reason)
                 .ipAddress("127.0.0.1")
-                .build();
-        auditLogRepository.save(audit);
+                .build());
 
-        Map<String, Object> resp = new HashMap<>();
-        resp.put("userId", u.getId().toString());
-        resp.put("employeeCode", u.getEmployeeCode());
-        resp.put("transferredRequestsCount", transferred);
-        return ApiResponse.ok(resp, "Đã vô hiệu hóa tài khoản " + u.getFullName() + " (" + u.getEmployeeCode() + ") thành công. Đã chuyển " + transferred + " đơn chờ duyệt.");
+        return ApiResponse.ok(toEmployeeDto(u),
+                "Đã tạm khóa " + u.getFullName() + " (" + u.getEmployeeCode() + "). Toàn bộ phiên đăng nhập đã bị thu hồi.");
     }
 
-    @PostMapping("/admin/users/bulk-assign-manager")
-    @Operation(summary = "Phân công người quản lý trực tiếp hàng loạt cho nhiều nhân viên")
-    public ApiResponse<Map<String, Object>> bulkAssignManager(@RequestBody Map<String, Object> req) {
-        Object userIdsObj = req.get("userIds");
-        String managerIdStr = (String) req.get("managerId");
-        String reason = req.get("reason") != null ? String.valueOf(req.get("reason")).trim() : "Phân công quản lý hàng loạt";
-
-        if (managerIdStr == null || managerIdStr.isBlank()) {
-            throw new RuntimeException("Vui lòng chọn người quản lý mới!");
+    @PostMapping("/admin/users/{id}/unlock")
+    @Operation(summary = "Mở khóa tài khoản đang tạm khóa (LOCKED) → ACTIVE")
+    public ApiResponse<EmployeeDto> unlockEmployee(@PathVariable String id,
+                                                   @RequestBody(required = false) Map<String, Object> req) {
+        User u = findUserByIdOrCode(id);
+        if (!"LOCKED".equalsIgnoreCase(u.getStatus())) {
+            throw new RuntimeException("Tài khoản " + u.getEmployeeCode() + " không ở trạng thái tạm khóa");
         }
-        User newManager = findUserByIdOrCode(managerIdStr);
-        if ("INACTIVE".equalsIgnoreCase(newManager.getStatus()) || "LOCKED".equalsIgnoreCase(newManager.getStatus())) {
-            throw new RuntimeException("Người quản lý được chọn (" + newManager.getFullName() + ") đang không hoạt động hoặc bị khóa!");
-        }
+        String reason = req != null && req.get("reason") != null && !String.valueOf(req.get("reason")).isBlank()
+                ? String.valueOf(req.get("reason")).trim()
+                : "Mở khóa tài khoản từ trang quản lý nhân sự";
+        u.setStatus("ACTIVE");
+        userRepository.save(u);
 
-        List<String> userIds = new ArrayList<>();
-        if (userIdsObj instanceof List<?> list) {
-            for (Object item : list) {
-                if (item != null) userIds.add(String.valueOf(item).trim());
-            }
-        }
-
-        int updatedCount = 0;
-        int transferredRequestsTotal = 0;
-
-        for (String uid : userIds) {
-            try {
-                User u = findUserByIdOrCode(uid);
-                if (u.getId().equals(newManager.getId())) {
-                    continue; // Không thể tự gán mình làm quản lý
-                }
-                u.setManagerId(newManager.getId());
-                userRepository.save(u);
-                updatedCount++;
-
-                List<RequestEntity> pending = requestRepository.findByUserIdAndStatus(u.getId(), "PENDING_APPROVAL");
-                for (RequestEntity r : pending) {
-                    r.setDecidedBy(newManager.getId());
-                    requestRepository.save(r);
-                    transferredRequestsTotal++;
-                }
-
-                try {
-                    notificationDispatcher.dispatch(
-                            "MANAGER_REASSIGNED",
-                            u.getId(),
-                            "Cập nhật người quản lý trực tiếp",
-                            "Người quản lý phê duyệt trực tiếp của bạn đã được cập nhật thành: "
-                                    + newManager.getFullName() + " (" + newManager.getEmployeeCode() + ").",
-                            "SYSTEM",
-                            "MEDIUM",
-                            "/attendance/requests",
-                            "mgr-bulk:" + u.getId() + ":" + System.currentTimeMillis()
-                    );
-                } catch (Exception ignored) {}
-            } catch (Exception ignored) {}
-        }
-
-        try {
-            notificationDispatcher.dispatch(
-                    "MANAGER_REASSIGNED",
-                    newManager.getId(),
-                    "Phân công quản lý nhân sự hàng loạt",
-                    "Bạn đã được phân công làm người quản lý cho " + updatedCount + " nhân sự mới. Đã tiếp nhận " + transferredRequestsTotal + " đơn chờ duyệt.",
-                    "SYSTEM",
-                    "HIGH",
-                    "/attendance/approvals",
-                    "mgr-bulk-mgr:" + newManager.getId() + ":" + System.currentTimeMillis()
-            );
-        } catch (Exception ignored) {}
-
-        AuditLog audit = AuditLog.builder()
-                .action("BULK_ASSIGN_MANAGER")
+        auditLogRepository.save(AuditLog.builder()
+                .action("UNLOCK_USER")
                 .entityName("USER")
+                .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
                 .userName(resolveActorName())
-                .newValue("Gán " + updatedCount + " nhân viên sang quản lý: " + newManager.getFullName() + " (" + newManager.getEmployeeCode() + ")")
+                .oldValue("Trạng thái: LOCKED")
+                .newValue("Trạng thái: ACTIVE")
+                .reason(reason)
+                .ipAddress("127.0.0.1")
+                .build());
+
+        return ApiResponse.ok(toEmployeeDto(u),
+                "Đã mở khóa tài khoản " + u.getFullName() + " (" + u.getEmployeeCode() + ").");
+    }
+
+    @DeleteMapping("/admin/users/{id}")
+    @Operation(summary = "Xóa VĨNH VIỄN nhân sự cùng toàn bộ dữ liệu liên quan (không khôi phục được)")
+    public ApiResponse<Map<String, Object>> deleteEmployee(
+            @PathVariable String id,
+            @RequestParam(required = false) String replacementManagerId,
+            @RequestParam(required = false, defaultValue = "Xóa vĩnh viễn nhân sự khỏi hệ thống") String reason) {
+        User u = findUserByIdOrCode(id);
+
+        // Không cho HR tự xóa chính mình — tránh mất phiên quản trị đang dùng.
+        UUID actorId = CurrentUser.userId();
+        if (actorId != null && actorId.equals(u.getId())) {
+            throw new RuntimeException("Không thể xóa chính tài khoản đang đăng nhập.");
+        }
+
+        // Chụp lại thông tin cần cho audit/response TRƯỚC khi xóa bản ghi.
+        String oldStatus = u.getStatus();
+        String employeeCode = u.getEmployeeCode();
+        String fullName = u.getFullName();
+        String userIdStr = u.getId().toString();
+
+        // 1) Chuyển cấp dưới & đơn chờ sang quản lý kế tiếp + thu hồi phiên (tổ chức không mồ côi).
+        int transferred = cleanupDeactivatedUser(u, replacementManagerId, reason);
+
+        // 2) Ghi audit TRƯỚC khi xóa — audit_logs không FK tới user bị xóa.
+        AuditLog audit = AuditLog.builder()
+                .action("HARD_DELETE_USER")
+                .entityName("USER")
+                .entityId(userIdStr)
+                .userId(actorId)
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userName(resolveActorName())
+                .oldValue("Trạng thái: " + oldStatus + ", Mã: " + employeeCode + ", Tên: " + fullName)
+                .newValue("XÓA VĨNH VIỄN khỏi hệ thống")
                 .reason(reason)
                 .ipAddress("127.0.0.1")
                 .build();
         auditLogRepository.save(audit);
+        auditLogRepository.flush();
 
-        Map<String, Object> result = new HashMap<>();
-        result.put("updatedCount", updatedCount);
-        result.put("transferredRequestsCount", transferredRequestsTotal);
-        result.put("newManagerName", newManager.getFullName());
-        result.put("newManagerCode", newManager.getEmployeeCode());
+        // 3) Xóa CỨNG: user + toàn bộ dữ liệu liên quan, NULL hóa tham chiếu chéo.
+        long deletedRecords = userPurgeService.purge(u);
 
-        return ApiResponse.ok(result, "Đã cập nhật quản lý thành công cho " + updatedCount + " nhân viên.");
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("userId", userIdStr);
+        resp.put("employeeCode", employeeCode);
+        resp.put("transferredRequestsCount", transferred);
+        resp.put("deletedRecords", deletedRecords);
+        return ApiResponse.ok(resp, "Đã xóa vĩnh viễn " + fullName + " (" + employeeCode + ") cùng " + deletedRecords + " bản ghi liên quan. Đã chuyển " + transferred + " đơn chờ duyệt.");
     }
 
     @PostMapping("/admin/users/bulk-assign-team")
@@ -1498,10 +1452,13 @@ public class OrgStructureController {
         }
 
         int updatedCount = 0;
+        int transferredRequestsTotal = 0;
         for (String uid : userIds) {
             try {
                 User u = findUserByIdOrCode(uid);
                 u.setTeamId(teamId);
+                // Sếp trực tiếp tự ăn theo trưởng nhóm của nhóm đích.
+                transferredRequestsTotal += applyTeamLeaderAsManager(u, teamId);
                 userRepository.save(u);
                 updatedCount++;
             } catch (Exception ignored) {}
@@ -1522,6 +1479,7 @@ public class OrgStructureController {
         Map<String, Object> result = new HashMap<>();
         result.put("updatedCount", updatedCount);
         result.put("teamName", teamName);
+        result.put("transferredRequestsCount", transferredRequestsTotal);
 
         return ApiResponse.ok(result, "Đã điều chuyển " + updatedCount + " nhân viên sang nhóm " + teamName + " thành công.");
     }
@@ -1555,48 +1513,35 @@ public class OrgStructureController {
         }
         if (req.containsKey("status") && req.get("status") != null) {
             String newStatus = String.valueOf(req.get("status")).toUpperCase().trim();
+            if (!java.util.Set.of("ACTIVE", "PENDING_ACTIVATION", "LOCKED", "INACTIVE").contains(newStatus)) {
+                throw new RuntimeException("Trạng thái không hợp lệ: " + newStatus);
+            }
             if (!newStatus.equals(u.getStatus())) {
                 u.setStatus(newStatus);
-                if ("INACTIVE".equalsIgnoreCase(newStatus) || "LOCKED".equalsIgnoreCase(newStatus)) {
+                if ("INACTIVE".equalsIgnoreCase(newStatus)) {
                     String replacementMgr = req.containsKey("replacementManagerId")
                             ? String.valueOf(req.get("replacementManagerId")).trim() : null;
                     cleanupDeactivatedUser(u, replacementMgr, "Cập nhật trạng thái người dùng thành " + newStatus);
+                } else if ("LOCKED".equalsIgnoreCase(newStatus)) {
+                    // Tạm khóa: chỉ chặn đăng nhập & thu hồi phiên, không chuyển cấp dưới/đơn chờ.
+                    authService.revokeAllSessions(u.getId(), "Cập nhật trạng thái người dùng thành LOCKED");
                 }
             }
         }
         if (req.containsKey("teamId")) {
             String teamIdStr = String.valueOf(req.get("teamId"));
+            UUID oldTeamId = u.getTeamId();
+            UUID newTeamId = null;
             if (teamIdStr != null && !teamIdStr.isBlank() && !"null".equalsIgnoreCase(teamIdStr)) {
                 try {
-                    u.setTeamId(UUID.fromString(teamIdStr.trim()));
+                    newTeamId = UUID.fromString(teamIdStr.trim());
                 } catch (Exception ignored) {}
-            } else {
-                u.setTeamId(null);
             }
-        }
-        if (req.containsKey("managerId")) {
-            String mgrIdStr = String.valueOf(req.get("managerId"));
-            if (mgrIdStr != null && !mgrIdStr.isBlank() && !"null".equalsIgnoreCase(mgrIdStr)) {
-                try {
-                    UUID newMgrId = UUID.fromString(mgrIdStr.trim());
-                    User newMgr = userRepository.findById(newMgrId).orElse(null);
-                    if (newMgr != null && ("INACTIVE".equalsIgnoreCase(newMgr.getStatus()) || "LOCKED".equalsIgnoreCase(newMgr.getStatus()))) {
-                        throw new RuntimeException("Người quản lý được chọn (" + newMgr.getFullName() + ") đang không hoạt động hoặc bị khóa!");
-                    }
-                    if (!newMgrId.equals(u.getManagerId())) {
-                        u.setManagerId(newMgrId);
-                        // Tự động chuyển các đơn chờ duyệt sang người quản lý mới
-                        List<RequestEntity> pending = requestRepository.findByUserIdAndStatus(u.getId(), "PENDING_APPROVAL");
-                        for (RequestEntity r : pending) {
-                            r.setDecidedBy(newMgrId);
-                            requestRepository.save(r);
-                        }
-                    }
-                } catch (RuntimeException re) {
-                    throw re;
-                } catch (Exception ignored) {}
-            } else {
-                u.setManagerId(null);
+            u.setTeamId(newTeamId);
+            // Sếp trực tiếp tự ăn theo trưởng nhóm; chỉ đồng bộ khi nhóm thực sự thay đổi
+            // (tránh sửa hồ sơ không liên quan làm reset sếp của nhóm chưa có trưởng).
+            if (!Objects.equals(oldTeamId, newTeamId)) {
+                applyTeamLeaderAsManager(u, newTeamId);
             }
         }
 
@@ -1844,7 +1789,11 @@ public class OrgStructureController {
             User creator = userRepository.findById(creatorId).orElse(null);
             if (creator != null) holiday.setCreatedByName(creator.getFullName());
         }
-        return ApiResponse.ok(holidayRepository.save(holiday), "Thêm ngày lễ thành công");
+        Holiday saved = holidayRepository.save(holiday);
+        int adjusted = leaveHolidayReconciliationService.reconcile(saved.dates(),
+                "thêm ngày lễ \"" + saved.getName() + "\"");
+        return ApiResponse.ok(saved, "Thêm ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @PutMapping("/admin/holidays/{id}")
@@ -1852,6 +1801,7 @@ public class OrgStructureController {
     public ApiResponse<Holiday> updateHoliday(@PathVariable java.util.UUID id, @RequestBody Holiday req) {
         Holiday h = holidayRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy ngày lễ"));
+        Set<LocalDate> changedDates = new LinkedHashSet<>(h.dates());
         if (req.getName() != null) {
             if (req.getName().isBlank()) throw new RuntimeException("Nhập tên ngày nghỉ lễ");
             h.setName(req.getName().trim());
@@ -1865,7 +1815,12 @@ public class OrgStructureController {
                 .ifPresent(other -> {
                     throw new RuntimeException("Đã có ngày lễ khác bắt đầu ngày " + h.getHolidayDate());
                 });
-        return ApiResponse.ok(holidayRepository.save(h), "Cập nhật ngày lễ thành công");
+        Holiday saved = holidayRepository.save(h);
+        changedDates.addAll(saved.dates());
+        int adjusted = leaveHolidayReconciliationService.reconcile(changedDates,
+                "cập nhật ngày lễ \"" + saved.getName() + "\"");
+        return ApiResponse.ok(saved, "Cập nhật ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @DeleteMapping("/admin/holidays/{id}")
@@ -1873,8 +1828,14 @@ public class OrgStructureController {
     public ApiResponse<String> deleteHoliday(@PathVariable java.util.UUID id) {
         Holiday h = holidayRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy ngày lễ"));
+        List<LocalDate> removedDates = h.dates();
+        String name = h.getName();
         holidayRepository.delete(h);
-        return ApiResponse.ok("Đã xóa ngày lễ " + h.getName(), "Xóa ngày lễ thành công");
+        holidayRepository.flush();
+        int adjusted = leaveHolidayReconciliationService.reconcile(removedDates,
+                "xóa ngày lễ \"" + name + "\"");
+        return ApiResponse.ok("Đã xóa ngày lễ " + name, "Xóa ngày lễ thành công"
+                + (adjusted > 0 ? " — đã điều chỉnh " + adjusted + " đơn nghỉ đã duyệt" : ""));
     }
 
     @PostMapping(value = { "/admin/teams", "/admin/departments" })
@@ -2193,39 +2154,81 @@ public class OrgStructureController {
     }
 
     @DeleteMapping(value = { "/admin/teams/{id}", "/admin/departments/{id}" })
-    @Operation(summary = "Xóa nhóm / phòng ban rỗng")
-    public ApiResponse<Boolean> deleteTeam(@PathVariable String id) {
+    @Operation(summary = "Xóa nhóm / phòng ban — bắt buộc chỉ định nhóm nhận nhân sự nếu còn thành viên")
+    @Transactional
+    public ApiResponse<Map<String, Object>> deleteTeam(
+            @PathVariable String id,
+            @RequestParam(value = "transferToTeamId", required = false) String transferToTeamId,
+            @RequestParam(value = "reason", required = false) String reason) {
         UUID teamId = UUID.fromString(id.trim());
         Team team = teamRepository.findById(teamId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy nhóm: " + id));
 
         List<Team> childTeams = teamRepository.findByParentId(teamId);
         if (!childTeams.isEmpty()) {
-            throw new RuntimeException(
-                    "Không thể xóa nhóm đang có nhóm con trực thuộc (" + childTeams.size() + " nhóm con)");
+            throw new RuntimeException("Không thể xóa nhóm đang có nhóm con trực thuộc (" + childTeams.size()
+                    + " nhóm con). Hãy xử lý các nhóm con trước.");
         }
+
         List<User> members = userRepository.findByTeamId(teamId);
+        Team transferTeam = null;
         if (!members.isEmpty()) {
-            throw new RuntimeException("Không thể xóa nhóm đang có " + members.size() + " nhân sự");
+            if (transferToTeamId == null || transferToTeamId.isBlank()) {
+                throw new RuntimeException("Nhóm đang có " + members.size()
+                        + " nhân sự. Vui lòng chỉ định nhóm nhận nhân sự trước khi xóa.");
+            }
+            UUID targetId;
+            try {
+                targetId = UUID.fromString(transferToTeamId.trim());
+            } catch (Exception ex) {
+                throw new RuntimeException("Nhóm nhận nhân sự không hợp lệ.");
+            }
+            if (targetId.equals(teamId)) {
+                throw new RuntimeException("Không thể chuyển nhân sự sang chính nhóm đang xóa.");
+            }
+            transferTeam = teamRepository.findById(targetId)
+                    .orElseThrow(() -> new RuntimeException("Không tìm thấy nhóm nhận nhân sự: " + transferToTeamId));
+
+            for (User member : members) {
+                member.setTeamId(transferTeam.getId());
+            }
+            userRepository.saveAll(members);
         }
+
+        String teamName = team.getName();
+        int transferred = members.size();
+        String targetName = transferTeam != null ? transferTeam.getName() : null;
+        String targetIdStr = transferTeam != null ? transferTeam.getId().toString() : null;
 
         teamRepository.delete(team);
 
         AuditLog audit = AuditLog.builder()
                 .action("DELETE_TEAM")
                 .entityName("TEAM")
-                .entityId(team.getId().toString())
+                .entityId(teamId.toString())
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "Admin")
                 .userName(resolveActorName())
-                .oldValue("Nhóm: " + team.getName())
-                .newValue("Đã xóa nhóm")
-                .reason("Xóa nhóm rỗng không còn sử dụng")
+                .oldValue("Nhóm: " + teamName + (transferred > 0 ? " (" + transferred + " nhân sự)" : " (rỗng)"))
+                .newValue(transferred > 0
+                        ? "Đã xóa nhóm — chuyển " + transferred + " nhân sự sang \"" + targetName + "\""
+                        : "Đã xóa nhóm rỗng")
+                .reason(reason != null && !reason.isBlank() ? reason.trim() : "Xóa nhóm không còn sử dụng")
                 .ipAddress("127.0.0.1")
                 .build();
         auditLogRepository.save(audit);
 
-        return ApiResponse.ok(true, "Đã xóa nhóm thành công");
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("teamId", teamId.toString());
+        resp.put("teamName", teamName);
+        resp.put("transferredCount", transferred);
+        resp.put("targetTeamId", targetIdStr);
+        resp.put("targetTeamName", targetName);
+
+        String message = transferred > 0
+                ? "Đã xóa nhóm \"" + teamName + "\" và chuyển " + transferred + " nhân sự sang \"" + targetName + "\""
+                : "Đã xóa nhóm \"" + teamName + "\"";
+        return ApiResponse.ok(resp, message);
     }
 
     @PostMapping("/admin/leave-adjust")
@@ -2321,7 +2324,7 @@ public class OrgStructureController {
                     "/okr/my-okr?section=assessment"));
             results.add(Map.of("title", "Quy định Đi muộn, về sớm", "subtitle", "Chính sách · 2 lần/tháng", "kind",
                     "rule", "url", "/admin/policy-doc"));
-            results.add(Map.of("title", "Quy định Phép tồn & chuyển phép", "subtitle", "Chính sách · Hạn 31/03", "kind",
+            results.add(Map.of("title", "Quy định Phép tồn & chuyển phép", "subtitle", "Chính sách · Mốc bảo lưu và hết hạn", "kind",
                     "rule", "url", "/admin/policy-doc"));
             return ApiResponse.ok(results, "Tìm kiếm nhanh thành công");
         }
@@ -2331,8 +2334,8 @@ public class OrgStructureController {
                 Map.of("title", "Quy định Đi muộn, về sớm", "keywords", "dieu di muon muon som 60 phut 2 lan", "url",
                         "/admin/policy-doc", "sub", "Chính sách · Quota 2 lần/tháng, tối đa 60 phút"),
                 Map.of("title", "Quy định Phép tồn & chuyển phép năm", "keywords",
-                        "phep phep ton nghi phep phep nam 31 03", "url", "/admin/policy-doc", "sub",
-                        "Chính sách · Hạn bảo lưu phép tồn đến 31/03"),
+                        "phep phep ton nghi phep phep nam bao luu het han", "url", "/admin/policy-doc", "sub",
+                        "Chính sách · Mốc bảo lưu và hết hạn phép tồn"),
                 Map.of("title", "Quy định Làm việc từ xa (WFH)", "keywords", "wfh lam viec tu xa online bao cao", "url",
                         "/admin/policy-doc", "sub", "Chính sách · Tối đa 2 ngày/tuần, báo cáo cuối ngày"),
                 Map.of("title", "Quy định Bổ sung chấm công quên quét", "keywords",

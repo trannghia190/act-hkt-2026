@@ -32,10 +32,22 @@ public class JwtService {
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expiration-ms:900000}") long accessExpirationMs,
             @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs) {
-        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (keyBytes.length < 64) {
-            throw new IllegalStateException(
-                    "app.jwt.secret phải dài tối thiểu 64 byte cho thuật toán HS512");
+        byte[] keyBytes;
+        if (secret == null || secret.isBlank()) {
+            // Không có JWT_SECRET → dùng khoá ngẫu nhiên tạm thời cho mỗi lần khởi
+            // động, thay vì một secret cố định ai đọc mã nguồn cũng biết. Ở
+            // production BẮT BUỘC đặt JWT_SECRET để phiên không bị mất khi restart.
+            keyBytes = new byte[64];
+            new java.security.SecureRandom().nextBytes(keyBytes);
+            org.slf4j.LoggerFactory.getLogger(JwtService.class).warn(
+                    "JWT_SECRET chưa được cấu hình — đang dùng khoá tạm thời; "
+                            + "mọi phiên sẽ mất hiệu lực khi khởi động lại service.");
+        } else {
+            keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+            if (keyBytes.length < 64) {
+                throw new IllegalStateException(
+                        "app.jwt.secret phải dài tối thiểu 64 byte cho thuật toán HS512");
+            }
         }
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTtl = Duration.ofMillis(accessExpirationMs);
@@ -57,6 +69,7 @@ public class JwtService {
         claims.put("uid", userId.toString());
         claims.put("ec", employeeCode);
         claims.put("role", role);
+        claims.put("typ", "access");
         if (forceChangePassword) {
             claims.put("scope", "FORCE_CHANGE_PASSWORD");
         }
@@ -74,6 +87,7 @@ public class JwtService {
         return Jwts.builder()
                 .subject(userId.toString())
                 .id(UUID.randomUUID().toString())
+                .claim("typ", "refresh")
                 .issuedAt(new Date())
                 .expiration(Date.from(Instant.now().plus(refreshTtl)))
                 .signWith(signingKey, Jwts.SIG.HS512)
@@ -111,6 +125,15 @@ public class JwtService {
 
     public boolean isForceChangePassword(Claims claims) {
         return "FORCE_CHANGE_PASSWORD".equals(claims.get("scope", String.class));
+    }
+
+    /**
+     * Chỉ access token mới được dùng để xác thực request. Refresh token (hạn 7
+     * ngày) KHÔNG được chấp nhận như access token, nếu không thì có thể bỏ qua
+     * vòng đời 15 phút và cơ chế thu hồi phiên.
+     */
+    public boolean isAccessToken(Claims claims) {
+        return "access".equals(claims.get("typ", String.class));
     }
 
     /** Mã băm của refresh token — chỉ lưu mã băm trong DB, không lưu bản thô. */

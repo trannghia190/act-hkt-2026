@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, Clock, Fingerprint, Laptop, Plus, ScanFace, ShieldCheck, Smartphone, Trash2 } from 'lucide-react';
+import { Ban, Clock, Fingerprint, Laptop, Plus, ScanFace, ShieldCheck, Smartphone, Tablet, Trash2 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { Badge } from '../../../components/common/Badge';
 import { Panel } from '../../../components/common/Panel';
-import { getDeviceFingerprint } from '../../../utils/deviceFingerprint';
+import { getDeviceKey, getLegacyFingerprint } from '../../../utils/deviceIdentity';
 
 interface Device {
   id: string;
   name: string;
   fingerprint: string;
-  status: 'ACTIVE' | 'PENDING' | 'REVOKED';
+  hardwareFingerprint?: string;
+  status: 'ACTIVE' | 'PENDING';
   lastActive: string;
   osVersion?: string;
+  deviceType?: string;
   createdAt?: string;
 }
 
@@ -28,8 +30,7 @@ const authHeaders = (): Record<string, string> => {
 
 const statusBadge = (s: Device['status']) => {
   if (s === 'ACTIVE') return <Badge variant="ok">đang hoạt động</Badge>;
-  if (s === 'PENDING') return <Badge variant="warn">chờ HR duyệt</Badge>;
-  return <Badge variant="gray">đã thu hồi</Badge>;
+  return <Badge variant="warn">chờ HR duyệt</Badge>;
 };
 
 /** Một dòng thiết bị — cùng cấu trúc cho cả 3 trạng thái, khác nhau ở nhãn + nút. */
@@ -39,13 +40,15 @@ const DeviceRow: React.FC<{
   deleting: boolean;
   onRemove: (d: Device) => void;
 }> = ({ device: d, isCurrent, deleting, onRemove }) => {
-  const isLaptop = /pc|windows|mac|linux|browser/i.test(`${d.name} ${d.osVersion || ''}`);
-  const Icon = isLaptop ? Laptop : Smartphone;
-  const revoked = d.status === 'REVOKED';
+  const Icon =
+    d.deviceType === 'MOBILE' ? Smartphone
+      : d.deviceType === 'TABLET' ? Tablet
+        : d.deviceType === 'DESKTOP' ? Laptop
+          : /pc|windows|mac|linux|browser/i.test(`${d.name} ${d.osVersion || ''}`) ? Laptop : Smartphone;
   return (
     <section
       className={`flex flex-wrap items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors sm:flex-nowrap ${
-        revoked ? 'border-line bg-canvas' : d.status === 'PENDING' ? 'border-status-warn-line bg-status-warn-soft/40' : 'border-line bg-surface hover:border-line-hover'
+        d.status === 'PENDING' ? 'border-status-warn-line bg-status-warn-soft/40' : 'border-line bg-surface hover:border-line-hover'
       }`}
     >
       <div className="grid shrink-0 place-items-center rounded-[9px] border border-line bg-surface-secondary text-ink-secondary" style={{ width: 34, height: 34 }}>
@@ -60,18 +63,15 @@ const DeviceRow: React.FC<{
           {statusBadge(d.status)}
           {isCurrent && <Badge variant="accent">thiết bị hiện tại</Badge>}
         </div>
-        <div className="inline-flex items-center gap-1 font-mono text-[10.5px] text-ink-muted">
+        <div className="inline-flex flex-wrap items-center gap-1 font-mono text-[10.5px] text-ink-muted">
           <Fingerprint className="h-2.5 w-2.5" />
           {d.fingerprint}
+          {d.hardwareFingerprint && <span className="opacity-70">· {d.hardwareFingerprint}</span>}
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-          {revoked ? (
-            <span className="inline-flex items-center gap-1"><Ban className="h-2.5 w-2.5" />Không thể chấm công</span>
-          ) : (
-            <span className="inline-flex items-center gap-1"><Clock className="h-2.5 w-2.5" />
-              {d.status === 'PENDING' ? `Gửi yêu cầu ${d.createdAt || ''}`.trim() : `Hoạt động ${d.lastActive}`}
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1"><Clock className="h-2.5 w-2.5" />
+            {d.status === 'PENDING' ? `Gửi yêu cầu ${d.createdAt || ''}`.trim() : `Hoạt động ${d.lastActive}`}
+          </span>
         </div>
       </div>
       <div className="flex w-full shrink-0 gap-1.5 sm:w-auto">
@@ -105,7 +105,8 @@ export const MyDevicesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const currentFingerprint = getDeviceFingerprint();
+  const currentKey = getDeviceKey();
+  const currentLegacy = getLegacyFingerprint();
 
   const loadDevices = () => {
     fetch('/api/v1/devices', { headers: authHeaders() })
@@ -117,10 +118,11 @@ export const MyDevicesPage: React.FC = () => {
               id: d.id,
               name: d.deviceModel || 'Thiết bị Web',
               fingerprint: d.deviceFingerprint,
-              // revoked_at do backend trả về: đã thu hồi ≠ đang chờ duyệt.
-              status: d.isApproved ? 'ACTIVE' : d.revokedAt ? 'REVOKED' : 'PENDING',
+              hardwareFingerprint: d.hardwareFingerprint || undefined,
+              status: d.isApproved ? 'ACTIVE' : 'PENDING',
               lastActive: d.lastActiveAt ? new Date(d.lastActiveAt).toLocaleString('vi-VN') : 'Chưa có hoạt động',
               osVersion: d.osVersion || 'Trình duyệt Web',
+              deviceType: d.deviceType,
               createdAt: d.createdAt ? new Date(d.createdAt).toLocaleDateString('vi-VN') : '',
             }))
           );
@@ -136,9 +138,7 @@ export const MyDevicesPage: React.FC = () => {
   const removeDevice = async (d: Device) => {
     const message = d.status === 'PENDING'
       ? `Hủy yêu cầu đăng ký thiết bị "${d.name}"? Bạn sẽ cần gửi lại yêu cầu nếu muốn dùng máy này.`
-      : d.status === 'ACTIVE'
-        ? `Xóa thiết bị "${d.name}" khỏi tài khoản? Thiết bị này sẽ không chấm công được nữa cho tới khi đăng ký lại.`
-        : `Xóa thiết bị "${d.name}" khỏi danh sách?`;
+      : `Xóa thiết bị "${d.name}" khỏi tài khoản? Thiết bị này sẽ không chấm công được nữa cho tới khi đăng ký lại.`;
     if (!window.confirm(message)) return;
     setError(null);
     setDeletingId(d.id);
@@ -163,8 +163,9 @@ export const MyDevicesPage: React.FC = () => {
 
   const activeCount = devices.filter((d) => d.status === 'ACTIVE').length;
   const pendingCount = devices.filter((d) => d.status === 'PENDING').length;
-  const revokedCount = devices.filter((d) => d.status === 'REVOKED').length;
-  const isCurrentDevice = (d: Device): boolean => d.fingerprint === currentFingerprint;
+  // Máy đăng ký trước bản nâng cấp còn lưu fingerprint cũ → nhận cả hai.
+  const isCurrentDevice = (d: Device): boolean =>
+    d.fingerprint === currentKey || d.fingerprint === currentLegacy;
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-24">
@@ -182,7 +183,7 @@ export const MyDevicesPage: React.FC = () => {
         </div>
         <p className="mt-1 text-xs text-ink-muted">
           Hạn mức 2 thiết bị/tài khoản — máy trong hạn mức kích hoạt ngay, máy thứ 3 cần lý do và chờ HR duyệt.
-          Nhận diện bằng fingerprint trình duyệt + khuôn mặt khi chấm công.
+          Mỗi máy có một mã định danh ngẫu nhiên, ổn định — máy đã gắn với tài khoản này không dùng được cho tài khoản khác.
         </p>
       </div>
 
@@ -199,7 +200,7 @@ export const MyDevicesPage: React.FC = () => {
             <div className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-canvas/60">Thiết bị tin cậy</div>
             <div className="mt-1 font-display text-lg font-extrabold">Chỉ máy đã đăng ký mới chấm công được</div>
             <p className="mt-1 max-w-md text-xs leading-relaxed text-canvas/75">
-              Fingerprint trình duyệt định danh máy; máy lạ tự vào hàng chờ HR duyệt. Đổi máy thì đăng ký lại tại đây.
+              Định danh máy là device key lưu trên trình duyệt; máy trong hạn mức kích hoạt ngay, vượt hạn mức mới vào hàng chờ HR duyệt. Đổi máy thì đăng ký lại tại đây.
             </p>
           </div>
           <dl className="ml-auto flex gap-7">
@@ -210,10 +211,6 @@ export const MyDevicesPage: React.FC = () => {
             <div>
               <dd className="font-display text-2xl font-extrabold tabular-nums text-status-warn">{pendingCount}</dd>
               <dt className="text-[11px] text-canvas/60">chờ duyệt</dt>
-            </div>
-            <div>
-              <dd className="font-display text-2xl font-extrabold tabular-nums">{revokedCount}</dd>
-              <dt className="text-[11px] text-canvas/60">đã thu hồi</dt>
             </div>
           </dl>
         </div>
@@ -267,14 +264,22 @@ export const MyDevicesPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[13.5px] font-bold text-ink">Hồ sơ khuôn mặt</span>
               <Badge variant={user?.faceEnrolled ? 'ok' : 'warn'}>
-                {user?.faceEnrolled ? 'đã đăng ký' : 'chưa đăng ký'}
+                {user?.faceEnrolled
+                  ? 'đã đăng ký'
+                  : user?.facePending
+                    ? 'chờ HR duyệt'
+                    : 'chưa đăng ký'}
               </Badge>
             </div>
             <div className="text-[11.5px] text-ink-muted">
               {user?.employeeCode || '—'} · {user?.fullName || '—'}
             </div>
             {!user?.faceEnrolled && (
-              <div className="text-[11px] text-ink-secondary">Chưa có mẫu khuôn mặt — đăng ký để xác thực khi chấm công.</div>
+              <div className="text-[11px] text-ink-secondary">
+                {user?.facePending
+                  ? 'Hồ sơ đang chờ HR duyệt — sau khi duyệt mới dùng được để chấm công.'
+                  : 'Chưa có mẫu khuôn mặt — đăng ký để xác thực khi chấm công.'}
+              </div>
             )}
           </div>
           <Link
@@ -293,7 +298,7 @@ export const MyDevicesPage: React.FC = () => {
 
       <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-ink-muted">
         <ShieldCheck className="mt-px h-3 w-3 shrink-0" />
-        Thiết bị bị xóa hoặc thu hồi sẽ bị chặn chấm công ngay — đăng ký lại phải chờ HR duyệt.
+        Thiết bị đã xoá bị chặn chấm công ngay — máy trong hạn mức đăng ký lại là dùng được, quá hạn mức mới phải chờ HR duyệt.
       </p>
     </div>
   );

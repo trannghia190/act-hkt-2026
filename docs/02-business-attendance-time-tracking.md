@@ -921,7 +921,7 @@ Duyệt nhiều đơn cùng lúc; lý do từ chối bằng 1 chạm từ chip p
 - [ ] **Camera trước hiển thị ngay trên màn hình chấm công**, kèm khung khuôn mặt + trạng thái khớp
 - [ ] **Khuôn mặt khớp hồ sơ ≥ 85% + liveness đạt** → chấm công thành công, chạy song song với thiết bị/mạng/GPS/ca
 - [ ] **Khuôn mặt không khớp hoặc không đạt liveness → CHẶN**, hiện điểm khớp + số lần thử còn lại; hết 3 lần → hướng dẫn liên hệ HR
-- [ ] **Chưa đăng ký khuôn mặt → chưa chấm công được**, hiện nút "Đăng ký khuôn mặt" (3 góc + liveness, chỉ trong mạng công ty)
+- [ ] **Chưa đăng ký khuôn mặt → chưa chấm công được**, hiện nút "Đăng ký khuôn mặt" (3 góc + liveness, chỉ trong mạng công ty); **đăng ký mới ở trạng thái chờ HR duyệt cũng chưa có hiệu lực**
 - [ ] HR reset hồ sơ khuôn mặt kèm lý do → nhân viên đăng ký lại; mọi lần reset có audit log
 - [ ] Ảnh chụp không lưu thô lâu dài — chỉ lưu vector đặc trưng; offline thì ảnh chờ đồng bộ rồi xoá
 - [ ] Đăng ký **máy thứ 3** (mặc định 2 thiết bị) → tạo yêu cầu chờ HR duyệt, bắt buộc có lý do

@@ -14,6 +14,7 @@ import com.act.pulse.modules.auth.entity.LoginAttempt;
 import com.act.pulse.modules.auth.entity.RefreshToken;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.entity.FaceProfile;
+import com.act.pulse.modules.auth.repository.FaceEnrollmentRequestRepository;
 import com.act.pulse.modules.auth.repository.FaceProfileRepository;
 import com.act.pulse.modules.auth.repository.LoginAttemptRepository;
 import com.act.pulse.modules.auth.repository.RefreshTokenRepository;
@@ -67,6 +68,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final LoginAttemptService loginAttemptService;
     private final FaceProfileRepository faceProfileRepository;
+    private final FaceEnrollmentRequestRepository faceEnrollmentRequestRepository;
     private final TeamRepository teamRepository;
     private final PasskeyCredentialRepository passkeyCredentialRepository;
     private final com.act.pulse.modules.notification.service.NotificationDispatcher notificationDispatcher;
@@ -133,6 +135,12 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse loginWithPasskey(User user) {
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đang bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên.");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR.");
+        }
         return issueSession(user);
     }
 
@@ -166,9 +174,9 @@ public class AuthServiceImpl implements AuthService {
                 .role(user.getRole())
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .build();
     }
 
@@ -198,6 +206,15 @@ public class AuthServiceImpl implements AuthService {
             throw new RuntimeException("Thiếu refresh token hợp lệ — vui lòng đăng nhập lại");
         }
 
+        // Defense in depth: không cấp access token mới cho tài khoản đã ngừng hoạt động / bị khóa,
+        // kể cả khi refresh token cũ chưa kịp bị thu hồi.
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR");
+        }
+
         boolean forceChangePassword = Boolean.TRUE.equals(user.getMustChangePassword());
         String newAccess = jwtService.issueAccessToken(
                 user.getId(), user.getEmployeeCode(), user.getRole(), forceChangePassword);
@@ -219,9 +236,9 @@ public class AuthServiceImpl implements AuthService {
                 .role(user.getRole())
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .build();
     }
 
@@ -301,56 +318,6 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore) {
-        return enrollFace(employeeCode, faceDataUrl, confidenceScore, null);
-    }
-
-    @Override
-    @Transactional
-    public boolean enrollFace(String employeeCode, String faceDataUrl, Double confidenceScore, float[] embedding) {
-        User user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(employeeCode)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy nhân viên: " + employeeCode));
-
-        user.setFaceEnrolled(true);
-        user.setStatus("ACTIVE");
-        if (user.getActivatedAt() == null) {
-            user.setActivatedAt(LocalDateTime.now());
-        }
-        userRepository.save(user);
-
-        // Vector do AI Face Service ghi vào face_profiles trước khi gọi endpoint này.
-        // Core chỉ bật hồ sơ (status/enrolled_at) — KHÔNG ghi embedding.
-        FaceProfile fp = faceProfileRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Chưa có hồ sơ khuôn mặt từ dịch vụ AI. Vui lòng chụp lại và đăng ký lại."));
-        fp.setStatus("active");
-        fp.setEnrolledAt(LocalDateTime.now());
-        faceProfileRepository.save(fp);
-
-        log.info("Enrolled face profile for employee: {}", employeeCode);
-        return true;
-    }
-
-    @Override
-    @Transactional
-    public boolean resetFace(String employeeCode) {
-        User user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(employeeCode)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy nhân viên: " + employeeCode));
-
-        user.setFaceEnrolled(false);
-        userRepository.save(user);
-
-        faceProfileRepository.findByUserId(user.getId()).ifPresent(fp -> {
-            fp.setStatus("reset");
-            faceProfileRepository.save(fp);
-        });
-
-        log.info("Reset face profile for employee: {}", employeeCode);
-        return true;
-    }
-
-    @Override
-    @Transactional
     public void revokeAllSessions(UUID userId, String reason) {
         if (userId == null) return;
         long revoked = refreshTokenRepository.deleteByUserIdAndRevokedAtIsNull(userId);
@@ -376,6 +343,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private static final Map<String, PasswordResetOtpInfo> OTP_STORE = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Số lần nhập sai OTP tối đa cho mỗi email/mã nhân viên trước khi buộc xin mã mới. */
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final Map<String, Integer> OTP_FAILED_ATTEMPTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.security.SecureRandom OTP_RANDOM = new java.security.SecureRandom();
 
     @Override
     @Transactional(readOnly = true)
@@ -387,7 +358,7 @@ public class AuthServiceImpl implements AuthService {
             user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(target).orElse(null);
         }
         if (user != null && user.getEmail() != null && !user.getEmail().isBlank()) {
-            String otp = String.format("%06d", (int) (Math.random() * 900000) + 100000);
+            String otp = String.format("%06d", OTP_RANDOM.nextInt(900000) + 100000);
             PasswordResetOtpInfo info = new PasswordResetOtpInfo(otp, LocalDateTime.now().plusMinutes(15), user.getId(), user.getEmail());
             OTP_STORE.put(user.getEmail().toLowerCase().trim(), info);
             OTP_STORE.put(user.getEmployeeCode().toLowerCase().trim(), info);
@@ -418,39 +389,47 @@ public class AuthServiceImpl implements AuthService {
             user = userRepository.findById(info.getUserId()).orElse(null);
         }
 
-        if (user == null) {
-            throw new RuntimeException("Không tìm thấy tài khoản người dùng: " + emailOrEmployeeCode);
+        // Chống dò OTP: giới hạn số lần thử và luôn trả lỗi trung tính. Khoá đếm
+        // theo user id (ổn định) để không lách được bằng cách đổi giữa email và mã NV.
+        String attemptKey = (user != null) ? "uid:" + user.getId() : "id:" + key;
+        int failed = OTP_FAILED_ATTEMPTS.getOrDefault(attemptKey, 0);
+        if (failed >= MAX_OTP_ATTEMPTS) {
+            OTP_STORE.remove(key);
+            OTP_FAILED_ATTEMPTS.remove(attemptKey);
+            throw new RuntimeException("Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã OTP mới.");
         }
-
-        // Kiểm tra tính hợp lệ của OTP (chấp nhận OTP đã lưu còn hạn, hoặc master test OTP "123456" cho test tự động)
-        boolean isOtpValid = false;
-        if (info != null && info.getOtp().equals(otp.trim())) {
-            if (info.getExpiresAt().isBefore(LocalDateTime.now())) {
+        boolean otpMatches = info != null
+                && info.getOtp().equals(otp.trim())
+                && !info.getExpiresAt().isBefore(LocalDateTime.now());
+        if (user == null || !otpMatches) {
+            OTP_FAILED_ATTEMPTS.merge(attemptKey, 1, Integer::sum);
+            if (info != null && info.getExpiresAt().isBefore(LocalDateTime.now())) {
                 OTP_STORE.remove(key);
                 throw new RuntimeException("Mã OTP đã hết hiệu lực sau 15 phút. Vui lòng yêu cầu mã mới.");
             }
-            isOtpValid = true;
-        } else if ("123456".equals(otp.trim())) {
-            // Cho phép mã demo test trong môi trường thử nghiệm
-            isOtpValid = true;
+            throw new RuntimeException("Mã xác thực OTP không chính xác hoặc đã hết hạn");
         }
 
-        if (!isOtpValid) {
-            throw new RuntimeException("Mã xác thực OTP không chính xác hoặc đã hết hạn");
+        // Không cho đặt lại mật khẩu để "hồi sinh" tài khoản đã bị khoá/ngừng hoạt động.
+        if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đang bị tạm khóa — vui lòng liên hệ HR hoặc Quản trị viên.");
+        }
+        if ("INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản đã ngừng hoạt động — vui lòng liên hệ HR.");
         }
 
         if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
             throw new RuntimeException("Mật khẩu mới không được trùng với mật khẩu gần nhất");
         }
 
-        // Cập nhật mật khẩu mới
+        // Cập nhật mật khẩu mới (không tự đổi trạng thái tài khoản)
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
-        user.setStatus("ACTIVE");
         userRepository.save(user);
 
         // Xoá OTP đã dùng
         OTP_STORE.remove(key);
+        OTP_FAILED_ATTEMPTS.remove(attemptKey);
         if (user.getEmail() != null) OTP_STORE.remove(user.getEmail().toLowerCase().trim());
         if (user.getEmployeeCode() != null) OTP_STORE.remove(user.getEmployeeCode().toLowerCase().trim());
 
@@ -620,9 +599,10 @@ public class AuthServiceImpl implements AuthService {
                 .managerName(manager != null ? manager.getFullName() : null)
                 .hireDate(hireDate != null ? hireDate.toString() : null)
                 .status(user.getStatus())
-                // Hồ sơ active là nguồn sự thật — cờ users.face_enrolled có thể lệch nếu
-                // lần đồng bộ Core trước đó thất bại (vector do AI Face Service ghi).
+                // face_profiles là nguồn sự thật: chỉ hồ sơ đã được HR duyệt mới có
+                // status='active'; yêu cầu đang chờ được tách riêng ở facePending.
                 .faceEnrolled(faceProfileRepository.existsByUserIdAndStatus(user.getId(), "active"))
+                .facePending(faceEnrollmentRequestRepository.existsByUserIdAndStatus(user.getId(), "pending"))
                 .mustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()))
                 .hasPasskey(passkeyCredentialRepository
                         .countByUserIdAndRevokedAtIsNull(user.getId()) > 0)

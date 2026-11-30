@@ -13,6 +13,7 @@ export interface PasskeySession {
   role: string;
   avatarUrl?: string;
   faceEnrolled?: boolean;
+  facePending?: boolean;
   mustChangePassword?: boolean;
   status?: string;
 }
@@ -95,7 +96,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       avatarUrl: authData.avatarUrl,
       accessToken: authData.accessToken,
       refreshToken: authData.refreshToken,
-      faceEnrolled: authData.faceEnrolled ?? true,
+      faceEnrolled: authData.faceEnrolled ?? false,
+      facePending: authData.facePending ?? false,
       mustChangePassword: authData.mustChangePassword ?? false,
       status: authData.status || 'ACTIVE',
     };

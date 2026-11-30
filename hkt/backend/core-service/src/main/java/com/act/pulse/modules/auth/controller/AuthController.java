@@ -7,8 +7,11 @@ import com.act.pulse.modules.attendance.repository.AuditLogRepository;
 import com.act.pulse.modules.auth.dto.request.LoginRequest;
 import com.act.pulse.modules.auth.dto.request.UpdateProfileRequest;
 import com.act.pulse.modules.auth.dto.response.AuthResponse;
+import com.act.pulse.modules.auth.dto.response.EnrollFaceResponse;
+import com.act.pulse.modules.auth.dto.response.FaceEnrollmentRequestDto;
 import com.act.pulse.modules.auth.dto.response.ProfileResponse;
 import com.act.pulse.modules.auth.service.AuthService;
+import com.act.pulse.modules.auth.service.FaceEnrollmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +29,7 @@ import java.util.UUID;
 public class AuthController {
 
     private final AuthService authService;
+    private final FaceEnrollmentService faceEnrollmentService;
     private final AuditLogRepository auditLogRepository;
 
     @Data
@@ -50,8 +54,19 @@ public class AuthController {
     @Data
     public static class EnrollFaceRequest {
         private String employeeCode;
+        /** Ảnh chính diện (data URL). */
+        private String frontalImage;
+        /** Ảnh góc trái/phải — tùy chọn, dùng để tăng độ chính xác. */
+        private String leftImage;
+        private String rightImage;
+        /** Bắt buộc: đồng ý xử lý dữ liệu sinh trắc học. */
+        private Boolean consent;
+        /** @deprecated luồng cũ — chỉ còn để client cũ không vỡ; dùng frontalImage. */
+        @Deprecated
         private String faceDataUrl;
+        @Deprecated
         private Double confidenceScore;
+        @Deprecated
         private float[] embedding;
     }
 
@@ -183,28 +198,44 @@ public class AuthController {
     }
 
     @PostMapping("/enroll-face")
-    @Operation(summary = "Đăng ký mẫu khuôn mặt lần đầu (Face Enrollment Wizard - S01-B)")
-    public ApiResponse<Boolean> enrollFace(@RequestBody EnrollFaceRequest request) {
+    @Operation(summary = "Gửi yêu cầu đăng ký khuôn mặt — chờ HR duyệt trước khi có hiệu lực (S01-B)")
+    public ApiResponse<EnrollFaceResponse> enrollFace(@RequestBody EnrollFaceRequest request) {
         String loggedInCode = CurrentUser.employeeCode();
         String role = CurrentUser.role();
         boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
         if (!isAdmin && loggedInCode != null && !loggedInCode.equalsIgnoreCase(request.getEmployeeCode())) {
             throw new IllegalArgumentException("Không được đăng ký khuôn mặt cho nhân viên khác. Mã nhân viên phải khớp với tài khoản đăng nhập.");
         }
-        boolean enrolled = authService.enrollFace(
-                request.getEmployeeCode(),
-                request.getFaceDataUrl(),
-                request.getConfidenceScore() != null ? request.getConfidenceScore() : 0.95,
-                request.getEmbedding()
-        );
-        return ApiResponse.ok(enrolled, "Đăng ký mẫu khuôn mặt thành công!");
+        String frontal = request.getFrontalImage() != null && !request.getFrontalImage().isBlank()
+                ? request.getFrontalImage()
+                : request.getFaceDataUrl();
+        EnrollFaceResponse result = faceEnrollmentService.submit(
+                request.getEmployeeCode(), frontal, request.getLeftImage(),
+                request.getRightImage(), request.getConsent());
+        return ApiResponse.ok(result, result.getMessage());
+    }
+
+    @GetMapping("/face-enrollment/latest")
+    @Operation(summary = "Yêu cầu đăng ký khuôn mặt gần nhất của tôi — kèm lý do HR từ chối (S01-B)")
+    public ApiResponse<FaceEnrollmentRequestDto> latestFaceEnrollment() {
+        return ApiResponse.ok(faceEnrollmentService.latestForCurrentUser(), "Trạng thái đăng ký khuôn mặt");
     }
 
     @PostMapping("/change-password")
     @Operation(summary = "Đổi mật khẩu tài khoản lần đầu (S01-A) hoặc định kỳ")
     public ApiResponse<Boolean> changePassword(@RequestBody ChangePasswordPayload request) {
+        // Chống IDOR: chỉ Admin/HR mới được đổi hộ người khác; còn lại luôn đổi
+        // mật khẩu của CHÍNH tài khoản đang đăng nhập, bỏ qua employeeCode client gửi.
+        String role = CurrentUser.role();
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        String targetCode = (isAdmin && request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank())
+                ? request.getEmployeeCode()
+                : CurrentUser.employeeCode();
+        if (targetCode == null || targetCode.isBlank()) {
+            throw new IllegalStateException("Chưa đăng nhập");
+        }
         boolean changed = authService.changePasswordForUser(
-                request.getEmployeeCode(),
+                targetCode,
                 request.getOldPassword(),
                 request.getNewPassword()
         );
@@ -248,23 +279,35 @@ public class AuthController {
         if (otp == null && payload != null) otp = payload.get("token");
         String newPassword = payload != null ? payload.get("newPassword") : null;
         if (newPassword == null && payload != null) newPassword = payload.get("password");
-        if (newPassword == null) newPassword = "Password@2026";
-        if (otp == null) otp = "123456";
+
+        // Bắt buộc client phải cung cấp OTP & mật khẩu mới. Trước đây endpoint
+        // mặc định otp="123456"/password="Password@2026" khi thiếu trường — biến
+        // một request ẩn danh thành chiếm tài khoản bất kỳ (kể cả Admin).
+        if (email == null || email.isBlank() || otp == null || otp.isBlank()
+                || newPassword == null || newPassword.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng cung cấp đầy đủ email, mã OTP và mật khẩu mới.");
+        }
 
         boolean ok = authService.resetPasswordWithOtp(email, otp, newPassword);
         return ApiResponse.ok(ok, "Thiết lập lại mật khẩu mới thành công!");
     }
 
     @PostMapping("/face-enroll")
-    @Operation(summary = "Trích xuất 512D Vector Embedding & lưu trữ pgvector (CORE-FACE-03)")
-    public ApiResponse<Boolean> faceEnroll(@RequestBody EnrollFaceRequest request) {
+    @Operation(summary = "Alias của /enroll-face — trích xuất vector và tạo yêu cầu chờ HR duyệt")
+    public ApiResponse<EnrollFaceResponse> faceEnroll(@RequestBody EnrollFaceRequest request) {
         return enrollFace(request);
     }
 
     @DeleteMapping("/face-profile/{employeeCode}")
-    @Operation(summary = "Xoá / Đặt lại hồ sơ khuôn mặt nhân viên")
+    @Operation(summary = "Xoá / Đặt lại hồ sơ khuôn mặt (chính mình, hoặc HR/ADMIN)")
     public ApiResponse<Boolean> deleteFaceProfile(@PathVariable String employeeCode) {
-        boolean reset = authService.resetFace(employeeCode);
+        String role = CurrentUser.role();
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        String loggedInCode = CurrentUser.employeeCode();
+        if (!isAdmin && loggedInCode != null && !loggedInCode.equalsIgnoreCase(employeeCode)) {
+            throw new IllegalArgumentException("Không được xoá hồ sơ khuôn mặt của nhân viên khác.");
+        }
+        boolean reset = faceEnrollmentService.resetProfile(employeeCode);
         return ApiResponse.ok(reset, "Đã đặt lại hồ sơ khuôn mặt cho nhân viên: " + employeeCode);
     }
 }

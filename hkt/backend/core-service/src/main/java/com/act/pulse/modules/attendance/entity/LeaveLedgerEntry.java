@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -13,6 +14,9 @@ import java.util.UUID;
 public class LeaveLedgerEntry extends BaseEntity {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
+    /** Đơn nghỉ sinh ra bút toán USED/ADJUST — null với phép cấp, điều chỉnh thủ công. */
+    @Column(name = "request_id")
+    private UUID requestId;
     @Column(name = "leave_type", nullable = false, length = 20)
     private String leaveType;
     @Column(name = "action", nullable = false, length = 20)
@@ -23,6 +27,9 @@ public class LeaveLedgerEntry extends BaseEntity {
     private BigDecimal balanceAfter;
     @Column(name = "reason", columnDefinition = "text")
     private String reason;
+    /** Ngày nghỉ thực tế (USED) — quyết định dòng này thuộc quỹ phép năm nào. */
+    @Column(name = "effective_date")
+    private LocalDate effectiveDate;
     @Column(name = "performed_by")
     private UUID performedBy;
     @Column(name = "performed_by_system", nullable = false)

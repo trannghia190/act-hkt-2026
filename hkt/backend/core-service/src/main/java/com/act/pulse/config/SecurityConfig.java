@@ -84,7 +84,15 @@ public class SecurityConfig {
                         "/timesheets/auto-close", "/timesheets/auto-publish", "/timesheets/auto-lock")
                     .hasAnyRole("ADMIN", "HR_ADMIN")
 
-                // 5. Mọi API nghiệp vụ khác bắt buộc phải đăng nhập có JWT hợp lệ
+                // 5. Điều chỉnh tay / nhập CSV số dư phép chỉ dành cho ADMIN/HR_ADMIN.
+                .requestMatchers("/leaves/adjust", "/leaves/import-template", "/leaves/import-balances")
+                    .hasAnyRole("ADMIN", "HR_ADMIN")
+
+                // 6. Gửi email thông báo quyết định đơn: chỉ Admin/HR — tránh dùng hệ
+                //    thống làm nơi phát tán email phishing mang thương hiệu tổ chức.
+                .requestMatchers("/auth/send-notification").hasAnyRole("ADMIN", "HR_ADMIN")
+
+                // 7. Mọi API nghiệp vụ khác bắt buộc phải đăng nhập có JWT hợp lệ
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
@@ -100,19 +108,19 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Localhost mọi cổng + các domain tunnel dùng để demo công khai và pattern wildcard
+        // Localhost + domain tunnel cho demo. KHÔNG dùng "*" và KHÔNG gửi
+        // credentials: xác thực dùng Bearer/X-Auth-Token (không cookie), nên không
+        // origin lạ nào đọc được response với tư cách người dùng đang đăng nhập.
         configuration.setAllowedOriginPatterns(List.of(
                 "http://localhost:*", "http://127.0.0.1:*",
                 "https://*.ngrok-free.app", "https://*.ngrok-free.dev",
                 "https://*.ngrok.app", "https://*.ngrok.io",
-                "https://*.trycloudflare.com", "https://*.loca.lt", "https://*.ts.net",
-                "*"
+                "https://*.trycloudflare.com", "https://*.loca.lt", "https://*.ts.net"
         ));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "X-Auth-Token", "Content-Type", "X-Device-Fingerprint", "*"));
-        configuration.setExposedHeaders(List.of("*"));
-        configuration.setAllowCredentials(true);
-        configuration.setAllowCredentials(true);
+        configuration.setAllowedHeaders(Arrays.asList("Authorization", "X-Auth-Token", "Content-Type", "X-Device-Fingerprint"));
+        configuration.setExposedHeaders(List.of());
+        configuration.setAllowCredentials(false);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

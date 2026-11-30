@@ -42,6 +42,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     java.util.List<User> findByRoleIn(java.util.Collection<String> roles);
 
+    /**
+     * Nhân viên chưa nghỉ việc (status null coi như đang hoạt động, đồng bộ với cách
+     * xử lý ACTIVE ở tầng nghiệp vụ), sắp theo mã — dùng để dựng file mẫu nhập số dư phép.
+     */
+    @Query("select u from User u where u.status is null or upper(u.status) <> 'INACTIVE' "
+            + "order by u.employeeCode asc")
+    java.util.List<User> findActiveEmployeesOrderByCode();
+
     /** Đếm nhân viên báo cáo trực tiếp — dùng để xác định "có vai trò quản lý". */
     long countByManagerId(UUID managerId);
 }

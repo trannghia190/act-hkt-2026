@@ -159,9 +159,7 @@ export const FIELD_META: Record<string, Record<string, FieldMeta>> = {
     alert_on_new_device: { label: 'Cảnh báo khi có thiết bị lạ', type: 'bool' },
     max_additional_devices: { label: 'Số thiết bị thêm tối đa', unit: 'thiết bị', type: 'number', min: 0 },
     device_request_need_reason: { label: 'Yêu cầu thiết bị phải nêu lý do', type: 'bool' },
-    device_grant_days: { label: 'Thời gian xử lý cấp thiết bị', unit: 'ngày', type: 'number', min: 0 },
     device_request_from_office_only: { label: 'Chỉ gửi yêu cầu tại văn phòng', type: 'bool' },
-    device_expiry_days: { label: 'Thiết bị hết hiệu lực sau', unit: 'ngày', type: 'number', min: 0 },
   },
   shift: {
     default_shift_start: { label: 'Giờ vào ca mặc định', type: 'time' },

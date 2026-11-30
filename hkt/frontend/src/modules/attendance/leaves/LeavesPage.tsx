@@ -15,12 +15,15 @@ import { useNavigate } from 'react-router-dom';
 interface LeaveLedgerEntry {
   id: string;
   date: string;
-  type: 'GRANT' | 'USED' | 'EXPIRED' | 'ADJUST';
+  type: 'GRANT' | 'USED' | 'EXPIRED' | 'ADJUST' | 'OPENING';
   description: string;
   amount: number;
-  balanceAfter: number;
+  /** null khi bút toán nằm trước mốc nhập số dư đầu kỳ — không còn xác định được số dư sau. */
+  balanceAfter: number | null;
   leaveType?: string;
   createdAt?: string;
+  /** Ngày nghỉ thực tế (USED) — hiển thị thay cho ngày ghi sổ khi có. */
+  effectiveDate?: string;
 }
 
 interface BalanceState {
@@ -42,11 +45,18 @@ interface BalanceState {
   carryStatus: string;
   annualYear: number;
   carriedYear: number;
+  carriedExpiryDate: string;
+  carryMaxKeepDays: number;
+  carryCapFrom: string;
+  carryExpireFrom: string;
   annualEntitlement: number;
   annualUsed: number;
   pendingLeaveDays: number;
   availableForLeave: number;
   policyNotice: string;
+  /** Số dư mở sổ sau lần nhập đầu kỳ (null = sổ là nguồn duy nhất). */
+  openingRemaining?: number | null;
+  balanceOpenedAt?: string | null;
   byType: { code: string; name: string; used: number; defaultDays: number | null; unit?: string }[];
 }
 
@@ -71,6 +81,10 @@ export const LeavesPage: React.FC = () => {
     carryStatus: 'AVAILABLE',
     annualYear: new Date().getFullYear(),
     carriedYear: new Date().getFullYear() - 1,
+    carriedExpiryDate: '',
+    carryMaxKeepDays: 5,
+    carryCapFrom: '01/04',
+    carryExpireFrom: '01/07',
     annualEntitlement: 0,
     annualUsed: 0,
     pendingLeaveDays: 0,
@@ -108,11 +122,17 @@ export const LeavesPage: React.FC = () => {
           carryStatus: String(j.data.carryStatus || 'AVAILABLE'),
           annualYear: Number(j.data.annualYear ?? b.annualYear),
           carriedYear: Number(j.data.carriedYear ?? b.carriedYear),
+          carriedExpiryDate: String(j.data.carriedExpiryDate || ''),
+          carryMaxKeepDays: Number(j.data.carryMaxKeepDays ?? 5),
+          carryCapFrom: String(j.data.carryCapFrom || '01/04'),
+          carryExpireFrom: String(j.data.carryExpireFrom || '01/07'),
           annualEntitlement: Number(j.data.annualEntitlement ?? 0),
           annualUsed: Number(j.data.annualUsed ?? 0),
           pendingLeaveDays: Number(j.data.pendingLeaveDays ?? 0),
           availableForLeave: Number(j.data.availableForLeave ?? 0),
           policyNotice: String(j.data.policyNotice || ''),
+          openingRemaining: j.data.openingRemaining == null ? null : Number(j.data.openingRemaining),
+          balanceOpenedAt: j.data.balanceOpenedAt ? String(j.data.balanceOpenedAt) : null,
           byType: Array.isArray(j.data.byType) ? j.data.byType.map((x: any) => ({
             code: x.code, name: x.name, used: Number(x.used || 0),
             defaultDays: x.defaultDays == null ? null : Number(x.defaultDays), unit: x.unit,
@@ -124,8 +144,8 @@ export const LeavesPage: React.FC = () => {
     fetch('/api/v1/leaves/my-ledger', { headers }).then(r => r.json()).then(j => {
       if (Array.isArray(j?.data)) {
         setLedger(j.data.map((e: any) => ({
-          id: e.id, date: e.createdAt ? new Date(e.createdAt).toLocaleDateString('vi-VN') : '—',
-          type: e.action, description: e.reason || e.leaveType, amount: Number(e.amount || 0), leaveType: e.leaveType, createdAt: e.createdAt,
+          id: e.id, date: (e.effectiveDate || e.createdAt) ? new Date(e.effectiveDate || e.createdAt).toLocaleDateString('vi-VN') : '—',
+          type: e.action, description: e.reason || e.leaveType, amount: Number(e.amount || 0), leaveType: e.leaveType, createdAt: e.createdAt, effectiveDate: e.effectiveDate,
           balanceAfter: Number(e.balanceAfter || 0),
         })));
       }
@@ -138,15 +158,26 @@ export const LeavesPage: React.FC = () => {
   const hasGrantFor = (code?: string) => ledger.some(e => e.type === 'GRANT' && (e.leaveType || 'AL') === (code || 'AL'));
   const ledgerWithBalance = useMemo(() => {
     const asc = [...ledger].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-    const runningByType: Record<string, number> = {};
-    const byId: Record<string, number> = {};
+    // Sổ chỉ còn là nguồn số dư TỪ lần nhập đầu kỳ: cộng dồn từ số dư mở là ra đúng số dư
+    // hiện tại. Bút toán cũ hơn mốc đó không còn dựng lại được số dư nên để trống.
+    const opening = balance.openingRemaining;
+    const openedAt = balance.balanceOpenedAt ? String(balance.balanceOpenedAt).slice(0, 19) : '';
+    // Dòng OPENING đã mang số dư mở nên tự cộng ra đúng; chỉ tự neo khi sổ thiếu dòng đó.
+    const hasOpeningEntry = ledger.some(e => String(e.type).toUpperCase() === 'OPENING');
+    const runningByType: Record<string, number> = opening != null && !hasOpeningEntry ? { AL: opening } : {};
+    const byId: Record<string, number | null> = {};
     for (const e of asc) {
       const code = (e.leaveType || 'AL').toUpperCase();
+      const createdAt = e.createdAt ? String(e.createdAt).slice(0, 19) : '';
+      if (opening != null && openedAt && createdAt && createdAt < openedAt) {
+        byId[e.id] = null;
+        continue;
+      }
       runningByType[code] = (runningByType[code] || 0) + e.amount;
       byId[e.id] = Math.round(runningByType[code] * 100) / 100;
     }
-    return ledger.map(e => ({ ...e, balanceAfter: byId[e.id] ?? e.balanceAfter }));
-  }, [ledger]);
+    return ledger.map(e => ({ ...e, balanceAfter: e.id in byId ? byId[e.id] : e.balanceAfter }));
+  }, [ledger, balance.openingRemaining, balance.balanceOpenedAt]);
 
   const filteredLedger = ledgerWithBalance.filter(entry => {
     if (filterYear !== 'Tất cả' && !entry.date.endsWith(filterYear)) return false;
@@ -165,11 +196,12 @@ export const LeavesPage: React.FC = () => {
     const label: Record<string, string> = {
       GRANT: 'Cấp phép đầu kỳ', USED: 'Sử dụng phép',
       ADJUST: 'Điều chỉnh HR', EXPIRED: 'Hết hạn phép tồn',
+      OPENING: 'Chốt số dư đầu kỳ',
     };
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = filteredLedger.map(e => [
       e.date, esc(leaveTypeName(e.leaveType)), esc(e.leaveType || 'AL'),
-      esc(label[e.type] || e.type), esc(e.description), e.amount, e.balanceAfter,
+      esc(label[e.type] || e.type), esc(e.description), e.amount, e.balanceAfter ?? '',
     ].join(','));
     const csv = '﻿' + [headers.join(','), ...lines].join('\n');
     const a = document.createElement('a');
@@ -189,11 +221,18 @@ export const LeavesPage: React.FC = () => {
 
   const FILTER_CHIPS = ['Tất cả', 'Phép năm', 'Phép tồn', 'Phép ốm', 'Nghỉ bù', 'Chức vụ', 'Thâm niên'];
 
-  const carryNotice = balance.carryStatus === 'EXPIRED' || balance.expiringOnMarch31 <= 0
-    ? <>Phép tồn năm {balance.carriedYear} đã <strong>hết hiệu lực từ 01/07</strong> theo quy chế (01/04 giữ tối đa 5 ngày · 01/07 về 0). Số dư hiện tại không còn phép tồn.</>
+  // Mốc ngày/ số ngày lấy từ rule leave_carryover qua API — không hardcode để đổi quy chế là UI theo ngay.
+  const hasCarry = balance.carriedGrant > 0 || balance.carriedRemaining > 0;
+  const capDate = balance.carryCapFrom;
+  const carryExpiry = balance.carriedExpiryDate || balance.carryExpireFrom;
+  const maxKeep = balance.carryMaxKeepDays;
+  const carryNotice = !hasCarry
+    ? <>Bạn không có phép tồn năm {balance.carriedYear}.</>
+    : balance.carryStatus === 'EXPIRED' || balance.carriedRemaining <= 0
+    ? <>Phép tồn năm {balance.carriedYear} đã <strong>hết hiệu lực từ {carryExpiry}</strong> theo quy chế ({capDate} giữ tối đa {maxKeep} ngày · {carryExpiry} về 0). Số dư hiện tại không còn phép tồn.</>
     : balance.carryStatus === 'CAPPED'
-      ? <>Đã qua <strong>01/04</strong>: chỉ được giữ tối đa <strong>5 ngày phép tồn</strong>. Bạn còn <strong>{balance.expiringOnMarch31} ngày</strong>; phần vượt sẽ hết hiệu lực từ <strong>01/07</strong>.</>
-      : <>Bạn có <strong>{balance.expiringOnMarch31} ngày phép tồn</strong>; dùng trước <strong>01/04</strong>. Từ 01/04 chỉ giữ tối đa 5 ngày, từ <strong>01/07</strong> về 0.</>;
+      ? <>Đã qua <strong>{capDate}</strong>: chỉ được giữ tối đa <strong>{maxKeep} ngày phép tồn</strong>. Bạn còn <strong>{balance.carriedRemaining} ngày</strong>; số còn lại sẽ hết hiệu lực từ <strong>{carryExpiry}</strong>.</>
+      : <>Bạn có <strong>{balance.carriedRemaining} ngày phép tồn</strong>; dùng trước <strong>{capDate}</strong>. Từ {capDate} chỉ giữ tối đa {maxKeep} ngày, từ <strong>{carryExpiry}</strong> về 0.</>;
 
   const statCards = [
     {
@@ -223,9 +262,10 @@ export const LeavesPage: React.FC = () => {
       icon: Clock,
       accent: false,
       tone: 'warn',
-      delta: balance.carryStatus === 'EXPIRED' ? 'Đã hết hiệu lực từ 01/07/2026'
-        : balance.carryStatus === 'CAPPED' ? 'Từ 01/04 chỉ giữ tối đa 5 ngày'
-        : 'Dùng trước 01/04 · giữ tối đa 5 từ 01/04',
+      delta: !hasCarry ? 'Chưa có phép tồn được kết chuyển'
+        : balance.carryStatus === 'EXPIRED' ? `Đã hết hiệu lực từ ${carryExpiry}`
+        : balance.carryStatus === 'CAPPED' ? `Từ ${capDate} chỉ giữ tối đa ${maxKeep} ngày`
+        : `Dùng trước ${capDate} · giữ tối đa ${maxKeep} ngày từ ${capDate}`,
     },
     {
       key: 'sick',
@@ -247,8 +287,8 @@ export const LeavesPage: React.FC = () => {
   ];
 
   const ledgerBadge = (type: LeaveLedgerEntry['type']) => (
-    <Badge variant={type === 'GRANT' ? 'ok' : type === 'ADJUST' ? 'warn' : type === 'EXPIRED' ? 'danger' : 'gray'}>
-      {type === 'GRANT' ? 'Cấp phép đầu kỳ' : type === 'ADJUST' ? 'Điều chỉnh HR' : type === 'EXPIRED' ? 'Hết hạn phép tồn' : 'Sử dụng phép'}
+    <Badge variant={type === 'GRANT' ? 'ok' : type === 'OPENING' ? 'info' : type === 'ADJUST' ? 'warn' : type === 'EXPIRED' ? 'danger' : 'gray'}>
+      {type === 'GRANT' ? 'Cấp phép đầu kỳ' : type === 'OPENING' ? 'Chốt số dư đầu kỳ' : type === 'ADJUST' ? 'Điều chỉnh HR' : type === 'EXPIRED' ? 'Hết hạn phép tồn' : 'Sử dụng phép'}
     </Badge>
   );
 
@@ -286,7 +326,7 @@ export const LeavesPage: React.FC = () => {
       <div className="flex items-start gap-2.5 rounded-[13px] border border-status-warn-line bg-status-warn-soft p-3 text-xs leading-relaxed text-status-warn shadow-2xs">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
-          <div className="font-bold">Luật phép tồn: 01/04 giữ tối đa 5 ngày · 01/07 về 0</div>
+          <div className="font-bold">Luật phép tồn: {capDate} giữ tối đa {maxKeep} ngày · {carryExpiry} về 0</div>
           <p className="mt-0.5">{carryNotice}</p>
         </div>
       </div>
@@ -413,10 +453,12 @@ export const LeavesPage: React.FC = () => {
                   <td className={`px-3 py-2.5 text-center font-bold ${entry.amount > 0 ? 'text-status-ok' : 'text-status-danger'}`}>
                     {entry.amount > 0 ? `+${entry.amount}` : entry.amount}
                   </td>
-                  <td className={`px-3 py-2.5 text-right font-mono font-bold ${entry.balanceAfter < 0 ? 'text-status-danger' : 'text-ink'}`}>
-                    {hasGrantFor(entry.leaveType)
-                      ? `${entry.balanceAfter} ngày`
-                      : `Đã dùng ${Math.abs(entry.balanceAfter)} ngày`}
+                  <td className={`px-3 py-2.5 text-right font-mono font-bold ${entry.balanceAfter != null && entry.balanceAfter < 0 ? 'text-status-danger' : entry.balanceAfter == null ? 'text-ink-muted' : 'text-ink'}`}>
+                    {entry.balanceAfter == null
+                      ? '—'
+                      : hasGrantFor(entry.leaveType)
+                        ? `${entry.balanceAfter} ngày`
+                        : `Đã dùng ${Math.abs(entry.balanceAfter)} ngày`}
                   </td>
                 </tr>
               ))}
@@ -439,9 +481,11 @@ export const LeavesPage: React.FC = () => {
                   {entry.amount > 0 ? `+${entry.amount}` : entry.amount} ngày
                 </span>
                 <span className="ml-auto text-[10.5px] text-ink-muted">
-                  {hasGrantFor(entry.leaveType)
-                    ? `Còn ${entry.balanceAfter} ngày`
-                    : `Đã dùng ${Math.abs(entry.balanceAfter)} ngày`}
+                  {entry.balanceAfter == null
+                    ? 'Trước mốc nhập số dư'
+                    : hasGrantFor(entry.leaveType)
+                      ? `Còn ${entry.balanceAfter} ngày`
+                      : `Đã dùng ${Math.abs(entry.balanceAfter)} ngày`}
                 </span>
               </div>
             </div>

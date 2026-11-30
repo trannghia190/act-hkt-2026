@@ -4,13 +4,11 @@ import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.controller.RequestController;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
-import com.act.pulse.modules.attendance.entity.LeaveLedgerEntry;
 import com.act.pulse.modules.attendance.entity.RequestEntity;
 import com.act.pulse.modules.attendance.entity.Shift;
 import com.act.pulse.modules.attendance.entity.TodoCompletion;
 import com.act.pulse.modules.attendance.repository.AttendanceLogRepository;
 import com.act.pulse.modules.attendance.repository.HolidayRepository;
-import com.act.pulse.modules.attendance.repository.LeaveLedgerRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.repository.TodoCompletionRepository;
 import com.act.pulse.modules.attendance.service.AttendancePendingService;
@@ -45,7 +43,6 @@ public class TodoController {
 
     private final UserRepository userRepository;
     private final RequestRepository requestRepository;
-    private final LeaveLedgerRepository leaveLedgerRepository;
     private final TodoCompletionRepository todoCompletionRepository;
     private final AttendanceLogRepository attendanceLogRepository;
     private final HolidayRepository holidayRepository;
@@ -152,7 +149,7 @@ public class TodoController {
             User user = userRepository.findById(userId).orElse(null);
             if (user != null) {
                 boolean workday = today.getDayOfWeek().getValue() <= 5
-                        && !holidayRepository.existsByHolidayDate(today);
+                        && holidayRepository.findAll().stream().noneMatch(h -> h.covers(today));
                 boolean absent = requestRepository.findApprovedAbsencesOn(today).stream()
                         .anyMatch(r -> userId.equals(r.getUserId()));
                 AttendanceLog log = attendanceLogRepository.findByUserIdAndWorkDate(userId, today).orElse(null);
@@ -363,7 +360,12 @@ public class TodoController {
         }
 
         // 6. Lưu ý thông tin: Số dư phép năm từ DB.
-        BigDecimal leaveBalance = leaveBalanceOf(userId);
+        // Dùng chung LeaveBalanceService với S09/S46 — helper cũ cộng dồn mọi năm nên
+        // "Số dư phép" trên Todo Inbox lệch với Sổ phép.
+        Object leaveBalance = leaveBalanceService.balanceOf(userId).getOrDefault("remaining", BigDecimal.ZERO);
+        // BigDecimal giữ scale của sổ (vd -12.50) — bỏ số 0 thừa để khớp số hiển thị trên UI.
+        String leaveBalanceText = leaveBalance instanceof BigDecimal bd
+                ? bd.stripTrailingZeros().toPlainString() : String.valueOf(leaveBalance);
         String leaveId = "todo-leave-balance-info";
         items.add(TodoItem.builder()
                 .id(leaveId)
@@ -372,8 +374,8 @@ public class TodoController {
                 .category("SYSTEM")
                 .module("leave")
                 .kind("LEAVE_NOTICE")
-                .title("Số dư phép năm hiện tại của bạn còn " + leaveBalance + " ngày")
-                .description("Bảo lưu phép năm cũ được sử dụng tối đa đến ngày 31/03 hàng năm.")
+                .title("Số dư phép năm hiện tại của bạn còn " + leaveBalanceText + " ngày")
+                .description("Phép tồn được bảo lưu theo mốc cắt và hạn dùng trong quy chế hiện hành.")
                 .actionLabel("Xem Sổ Phép")
                 .actionUrl("/attendance/leaves")
                 .dueDate("Thông tin")
@@ -408,19 +410,6 @@ public class TodoController {
                 .toList();
         if (managed.isEmpty()) return List.of();
         return requestRepository.findByUserIdInAndStatusOrderByCreatedAtDesc(managed, "PENDING_APPROVAL");
-    }
-
-    private BigDecimal leaveBalanceOf(UUID userId) {
-        if (userId == null) return BigDecimal.valueOf(10.5);
-        List<LeaveLedgerEntry> entries = leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId);
-        if (entries.isEmpty()) return BigDecimal.valueOf(10.5);
-        BigDecimal grant = BigDecimal.ZERO;
-        BigDecimal used = BigDecimal.ZERO;
-        for (LeaveLedgerEntry e : entries) {
-            if ("GRANT".equals(e.getAction())) grant = grant.add(e.getAmount());
-            else if ("USED".equals(e.getAction())) used = used.add(e.getAmount());
-        }
-        return grant.subtract(used).max(BigDecimal.ZERO);
     }
 
     @GetMapping("/my-tasks")

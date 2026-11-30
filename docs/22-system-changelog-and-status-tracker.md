@@ -1,8 +1,8 @@
 # ACT-HKT 2026 — TÀI LIỆU QUẢN TRỊ TRẠNG THÁI & NHẬT KÝ THAY ĐỔI DỰ ÁN
 *(PROJECT STATUS TRACKER & LIVING CHANGELOG)*
 
-> **Phiên bản tài liệu**: `v2.2.0`  
-> **Cập nhật lần cuối**: `18/11/2026`  
+> **Phiên bản tài liệu**: `v2.6.0`  
+> **Cập nhật lần cuối**: `29/11/2026`  
 > **Hệ thống**: **ACT-HKT 2026 (Worklife & Performance Management System)**  
 > **Áp dụng cho**: Toàn bộ dự án gồm Frontend UI, Core Service Backend (Java Spring Boot), AI Face Biometric Service (Python OpenCV), Cơ sở dữ liệu và Cơ sở hạ tầng Docker/Kubernetes.
 
@@ -47,6 +47,18 @@ Tài liệu này là **bản ghi sống (Living Document)** duy nhất của d�
 ---
 
 ## 3. NHẬT KÝ THAY ĐỔI VỀ MẶT NGHIỆP VỤ (BUSINESS CHANGELOG)
+
+### [2026-11-29] — Bản Cập Nhật v2.6.0 (Gia cố bảo mật: OTP thật, phân quyền khuôn mặt)
+
+**Nghiệp vụ & UI**
+* **Quên/đặt lại mật khẩu** giờ **bắt buộc OTP thật** gửi qua email: 6 chữ số, hiệu lực 15 phút, nhập sai tối đa 5 lần. Bỏ hoàn toàn OTP mặc định `123456` và mật khẩu mặc định `Password@2026` trước đây.
+* Tài khoản **LOCKED/INACTIVE** không thể dùng chức năng quên mật khẩu để tự mở khoá — phải liên hệ HR/Quản trị viên.
+* **Đổi mật khẩu lần đầu** được **server chặn thực sự**: trước khi đổi xong, các API nghiệp vụ trả 403 (trước đây chỉ chặn ở giao diện).
+* **Đổi mật khẩu**: nhân viên chỉ đổi được mật khẩu của chính mình; Admin/HR mới được đổi hộ.
+* **Chấm công bằng khuôn mặt**: người dùng thường chỉ đối chiếu được **khuôn mặt của chính mình** (tránh dò danh tính đồng nghiệp). Admin/HR và luồng chấm công nội bộ vẫn đối chiếu 1:N để phát hiện chấm công hộ.
+* **Gửi thông báo** (`/auth/send-notification`) chỉ Admin/HR dùng được.
+
+> Chi tiết kỹ thuật: [27-tech-security-hardening.md](27-tech-security-hardening.md).
 
 ### [2026-11-22] — Bản Cập Nhật v2.5.1 (Chuyển khiếu nại sang quản lý duyệt đúng nội dung)
 
@@ -164,6 +176,17 @@ Tài liệu này là **bản ghi sống (Living Document)** duy nhất của d�
 ---
 
 ## 4. NHẬT KÝ THAY ĐỔI VỀ MẶT KỸ THUẬT & KIẾN TRÚC (TECHNICAL CHANGELOG)
+
+### [2026-11-29] — Technical Updates v2.6.0 (Security Hardening)
+
+1. **`AuthController` + `AuthServiceImpl`** — reset mật khẩu bắt buộc `email`/`otp`/`newPassword`; OTP `SecureRandom` (15 phút, tối đa 5 lần thử, khoá theo `userId`); bỏ OTP master & mật khẩu mặc định; không tự bật lại tài khoản LOCKED/INACTIVE; lỗi trung tính chống dò tài khoản. Chặn IDOR đổi mật khẩu (user thường luôn đổi của chính mình).
+2. **`JwtService` + `JwtAuthenticationFilter`** — thêm claim `typ` (`access`/`refresh`); filter chỉ nhận access token; bỏ `JWT_SECRET` hardcode, sinh khoá tạm nếu thiếu; token `mustChangePassword` chỉ gọi được `/auth/**` (server-side).
+3. **`SecurityConfig`** — CORS bỏ `*` + `allowCredentials(false)` + whitelist header; `/auth/send-notification` giới hạn `ADMIN`/`HR_ADMIN`.
+4. **AI Face (`app/main.py`)** — verify chữ ký **HS512** thật (`verify_access_token`), kiểm `exp` + `typ`; `authorize_face_caller` (internal token hoặc JWT); `verify-json`/`enroll-json` bắt buộc auth; user thường chỉ đối chiếu chính mình; CORS theo `AI_ALLOWED_ORIGINS`.
+5. **`FaceAiClient` + `AttendanceServiceImpl`** — gửi `X-Internal-Token` cho các lời gọi nội bộ Core → AI.
+6. **Frontend/Nginx** — thêm security headers + **CSP** (`script-src 'self'`); tách theme bootstrap ra `public/theme-init.js`; strip `X-Internal-Token` ở location `/ai-face/`.
+7. **Hạ tầng** — `docker-compose.yml`: `PUBLISH_HOST` mặc định `127.0.0.1`, truyền `JWT_SECRET` + `INTERNAL_API_TOKEN` cho Core & AI; `deploy-server.sh` sinh `INTERNAL_API_TOKEN`; `run-local.sh`/`start-dev.sh` export secret dev; Swagger tắt mặc định (`OPENAPI_ENABLED`).
+8. **Kiểm thử** — backend 69 tests PASS, frontend build PASS, AI auth 9 case PASS, `nginx -t` PASS, `docker compose config` PASS. Chi tiết & checklist: [27-tech-security-hardening.md](27-tech-security-hardening.md).
 
 ### [2026-11-22] — Technical Updates v2.5.1 (MAKEUP chuyển đúng loại đơn + xoá ô tay khi duyệt)
 

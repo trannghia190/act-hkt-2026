@@ -348,3 +348,25 @@ erDiagram
 * `POST /cron/monthly-leave-accrual` — cộng phép tháng (đọc `leave_accrual.accrual_on`/`base_days_per_year`, ACTIVE, idempotent, backfill `backfilledMonths`).
 * `POST /cron/leave-carry-expiry` — cắt phép tồn theo `leave_carryover`, ghi `EXPIRED` + audit, idempotent.
 * `POST /cron/yearly-seniority-accrual` — cộng thâm niên đúng ngày tròn, đọc `days_per_interval`.
+
+## Cập nhật Face Enrollment & duyệt khuôn mặt — 29/11/2026
+
+### Schema
+
+* `face_enrollment_requests` (Flyway `V72`): `user_id`, `embedding_json`, `model_version`, `frontal_photo` / `left_photo` / `right_photo` (NULL sau quyết định), `status` (`pending|approved|rejected|superseded`), `consent_at`, `submitted_at`, `reviewed_by`, `reviewed_at`, `reject_reason`.
+* `face_profiles`: chỉ ghi `active` **sau khi HR duyệt**; reset HR chuyển `reset`.
+* `users.face_enrolled` = có profile `active`; `users.face_pending` suy ra từ yêu cầu `pending`.
+
+### Endpoints
+
+* `POST /api/v1/auth/enroll-face` — nhân viên gửi ảnh 3 góc + consent; Core gọi AI trích vector và tạo yêu cầu `pending` (không ghi `face_profiles`). Nhân viên chỉ được gửi cho chính mình.
+* `GET /api/v1/auth/face-enrollment/latest` — yêu cầu gần nhất của tôi (kèm `status`, `rejectReason`) để hiển thị chờ duyệt / lý do bị từ chối.
+* `GET /api/v1/admin/face-enrollments?status=pending|approved|rejected|superseded` — HR xem hàng đợi (kèm ảnh để đối chiếu, chỉ khi `pending`).
+* `GET /api/v1/admin/face-enrollments/pending-count` — số hồ sơ `pending` cho badge menu HR (nhẹ, không kèm ảnh).
+* `POST /api/v1/admin/face-enrollments/{id}/approve` — HR/ADMIN khác người đăng ký; Core gọi AI kích hoạt vector → AI ghi `face_profiles='active'`; xoá ảnh thô + audit.
+* `POST /api/v1/admin/face-enrollments/{id}/reject` `{reason}` — bắt buộc lý do; xoá ảnh thô + audit; nhân viên thấy lý do ở endpoint `latest`.
+* `DELETE /api/v1/auth/face-profile/{employeeCode}` — nhân viên chỉ xoá hồ sơ **của chính mình**; HR/ADMIN xoá được của người khác. Reset DB `reset`, `face_enrolled=false`, huỷ yêu cầu `pending`, AI xoá vector → đăng ký lại phải chờ duyệt.
+* `GET /api/v1/admin/face-enrollments/profiles` — HR/ADMIN xem hồ sơ đang active (mã, tên, phòng ban, thời điểm nạp; **không** trả vector/ảnh). Chỉ endpoint này lộ danh sách — nhân viên không có API list.
+* `DELETE /api/v1/admin/face-enrollments/profiles/{employeeCode}` — HR/ADMIN reset hồ sơ của bất kỳ nhân viên (uỷ quyền cho `FaceEnrollmentService.resetProfile`).
+* Danh sách hồ sơ phía AI (`/internal/face/identities`) chỉ mở trong mạng nội bộ, yêu cầu header `X-Internal-Token`; route public cũ `/api/v1/face/employees` đã bỏ.
+* Thông báo: `FACE_ENROLLMENT_SUBMITTED` (gửi HR/ADMIN còn hoạt động, trừ người đăng ký), `FACE_ENROLLMENT_APPROVED` / `FACE_ENROLLMENT_REJECTED` (gửi nhân viên sở hữu, kèm lý do nếu bị từ chối) — có thể bật/tắt trong Cài đặt thông báo, mặc định web + email + push.

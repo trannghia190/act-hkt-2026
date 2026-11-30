@@ -18,4 +18,6 @@ public class AuthResponse {
     private String avatarUrl;
     private Boolean mustChangePassword;
     private Boolean faceEnrolled;
+    /** Có yêu cầu đăng ký khuôn mặt đang chờ HR duyệt (khác với faceEnrolled = đã active). */
+    private Boolean facePending;
 }

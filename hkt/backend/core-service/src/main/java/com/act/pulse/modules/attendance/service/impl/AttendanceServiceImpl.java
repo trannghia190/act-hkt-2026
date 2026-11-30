@@ -4,14 +4,18 @@ import com.act.pulse.modules.attendance.dto.request.CheckInRequest;
 import com.act.pulse.modules.attendance.dto.response.CheckInResponse;
 import com.act.pulse.modules.attendance.dto.response.CheckInResponse.LayerResult;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
+import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.entity.DeviceRegistration;
 import com.act.pulse.modules.attendance.repository.AttendanceLogRepository;
+import com.act.pulse.modules.attendance.repository.AuditLogRepository;
 import com.act.pulse.modules.attendance.repository.DeviceRegistrationRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.service.AttendanceService;
+import com.act.pulse.modules.attendance.service.DeviceOwnerLabels;
 import com.act.pulse.modules.attendance.service.RuleService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.auth.entity.User;
+import com.act.pulse.modules.auth.repository.FaceEnrollmentRequestRepository;
 import com.act.pulse.modules.auth.repository.FaceProfileRepository;
 import com.act.pulse.modules.auth.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -54,14 +58,19 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final RuleService ruleService;
     private final FaceProfileRepository faceProfileRepository;
+    private final FaceEnrollmentRequestRepository faceEnrollmentRequestRepository;
     private final UserRepository userRepository;
     private final ShiftResolver shiftResolver;
     private final RequestRepository requestRepository;
+    private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final RestTemplate restTemplate = new RestTemplate();
 
     @Value("${app.services.ai-face-service-url:http://localhost:8000}")
     private String aiFaceServiceUrl;
+
+    @Value("${app.services.internal-token:act-pulse-internal-dev}")
+    private String internalToken;
 
     /** Danh sách IP mạng nội bộ công ty (rule `attendance_security.require_internal_network`). */
     private static final List<String> OFFICE_NETWORK_PREFIXES = List.of("10.0.", "192.168.", "172.16.");
@@ -116,13 +125,29 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         // ── Lớp 1 · THIẾT BỊ: phải là thiết bị đã được HR duyệt ─────────────
         // Máy chưa đăng ký bị chặn — không tự thêm thiết bị khi chấm công.
-        String deviceFingerprint = request.getDeviceFingerprint();
+        // Device key ngẫu nhiên là định danh chính; client cũ chỉ gửi deviceFingerprint → fallback.
+        String deviceKey = firstNonBlank(request.getDeviceKey(), request.getDeviceFingerprint());
         boolean deviceApproved = false;
         String deviceDetail = "Thiết bị này chưa được HR duyệt — không chấm công được";
 
-        if (deviceFingerprint != null && !deviceFingerprint.isBlank()) {
+        if (deviceKey != null && !deviceKey.isBlank()) {
             Optional<DeviceRegistration> existingOpt = deviceRegistrationRepository
-                    .findByDeviceFingerprint(deviceFingerprint);
+                    .findByDeviceFingerprint(deviceKey);
+            // Tự nhận lại thiết bị đăng ký trước bản nâng cấp: client mới sinh key khác nhưng
+            // vẫn gửi kèm fingerprint cũ → gắn key vào đúng hàng của chính tài khoản này.
+            if (existingOpt.isEmpty()) {
+                String legacyFp = request.getLegacyFingerprint();
+                if (isLegacyFingerprint(legacyFp) && !legacyFp.equals(deviceKey)) {
+                    Optional<DeviceRegistration> legacyOpt = deviceRegistrationRepository
+                            .findByUserIdAndDeviceFingerprint(userId, legacyFp);
+                    if (legacyOpt.isPresent()) {
+                        DeviceRegistration adopted = legacyOpt.get();
+                        adopted.setDeviceFingerprint(deviceKey);
+                        deviceRegistrationRepository.save(adopted);
+                        existingOpt = Optional.of(adopted);
+                    }
+                }
+            }
             if (existingOpt.isPresent()) {
                 DeviceRegistration existing = existingOpt.get();
                 if (existing.getUserId().equals(userId)) {
@@ -130,12 +155,19 @@ public class AttendanceServiceImpl implements AttendanceService {
                         deviceApproved = true;
                         deviceDetail = null;
                         existing.setLastActiveAt(LocalDateTime.now());
+                        // Chỉ ghi cờ + audit khi cấu hình phần cứng lệch lần đầu — KHÔNG chặn,
+                        // để không khoá người dùng vì update trình duyệt / đổi màn hình phụ.
+                        flagHardwareMismatch(existing, request.getHardwareFingerprint());
                         deviceRegistrationRepository.save(existing);
                     } else {
                         deviceDetail = "Thiết bị mới đã được gửi yêu cầu — cần HR duyệt trước khi chấm công";
                     }
                 } else {
-                    deviceDetail = "Thiết bị này đã được đăng ký cho nhân viên khác — cần HR duyệt chuyển đổi";
+                    String owner = userRepository.findById(existing.getUserId())
+                            .map(DeviceOwnerLabels::of)
+                            .orElse("một tài khoản khác");
+                    deviceDetail = "Máy này đã được đăng ký bởi " + owner
+                            + " — không thể dùng để chấm công cho tài khoản của bạn";
                 }
             } else {
                 // Máy chưa đăng ký → CHẶN chấm công, KHÔNG tự thêm thiết bị.
@@ -417,11 +449,16 @@ public class AttendanceServiceImpl implements AttendanceService {
         double threshold = ruleService.getInt("attendance_security", "face_match_threshold", 85) / 100.0;
         int maxAttempts = ruleService.getInt("attendance_security", "face_max_attempts", 3);
 
-        // Chưa đăng ký khuôn mặt → chặn, có nút đăng ký (S27 / S01-B)
+        // Chưa có hồ sơ active → chặn. Phân biệt "đang chờ HR duyệt" (V72) với
+        // "chưa đăng ký" để nhân viên không tưởng mất dữ liệu và đăng ký lại.
         boolean enrolled = faceProfileRepository.existsByUserIdAndStatus(userId, "active");
         if (!enrolled) {
-            layers.add(layer("FACE", "Khuôn mặt khớp hồ sơ", false,
-                    "Bạn chưa đăng ký khuôn mặt — hãy đăng ký trước khi chấm công"));
+            boolean pending =
+                    faceEnrollmentRequestRepository.existsByUserIdAndStatus(userId, "pending");
+            String message = pending
+                    ? "Hồ sơ khuôn mặt đang chờ HR duyệt — chưa thể chấm công"
+                    : "Bạn chưa đăng ký khuôn mặt — hãy đăng ký trước khi chấm công";
+            layers.add(layer("FACE", "Khuôn mặt khớp hồ sơ", false, message));
             return new FaceOutcome("not_required", null, false, null, null, false, 1, maxAttempts, null);
         }
 
@@ -514,6 +551,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        // AI service yêu cầu chứng minh danh tính: Core gọi nội bộ bằng token nội bộ.
+        headers.set("X-Internal-Token", internalToken);
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
 
         try {
@@ -625,6 +664,50 @@ public class AttendanceServiceImpl implements AttendanceService {
         return LayerResult.builder().layer(code).label(label).passed(passed).detail(detail).build();
     }
 
+    /** Giá trị đầu tiên không rỗng — device key mới ưu tiên, field cũ làm fallback. */
+    /** Fingerprint kiểu cũ luôn có dạng `web-<hash>` — chỉ nhận đúng định dạng này khi adopt. */
+    private static boolean isLegacyFingerprint(String fp) {
+        return fp != null && !fp.isBlank() && fp.startsWith("web-");
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return null;
+    }
+
+    /**
+     * Ghi nhận lần đầu cấu hình phần cứng lúc chấm công khác lúc đăng ký.
+     * <p>Chỉ cảnh báo (audit + timestamp) đúng một lần, KHÔNG chặn chấm công — tránh khoá
+     * người dùng khi trình duyệt cập nhật hoặc cắm thêm màn hình. Server không tin cờ này
+     * làm bằng chứng; HR dùng để xem lại khi cần.</p>
+     */
+    private void flagHardwareMismatch(DeviceRegistration device, String hardwareFingerprint) {
+        String hw = hardwareFingerprint == null ? null : hardwareFingerprint.trim();
+        if (hw == null || hw.isEmpty() || hw.length() > 255) return;
+        String registered = device.getHardwareFingerprint();
+        if (registered == null || registered.isBlank() || registered.equals(hw)) return;
+        if (device.getHardwareMismatchAt() != null) return; // đã cảnh báo một lần
+        device.setHardwareMismatchAt(LocalDateTime.now());
+        try {
+            AuditLog audit = AuditLog.builder()
+                    .action("DEVICE_HARDWARE_MISMATCH")
+                    .entityName("DEVICE")
+                    .entityId(String.valueOf(device.getId()))
+                    .userId(device.getUserId())
+                    .oldValue(registered)
+                    .newValue(hw)
+                    .reason("Cấu hình phần cứng lúc chấm công khác lúc đăng ký thiết bị")
+                    .build();
+            audit.setCreatedAt(LocalDateTime.now());
+            auditLogRepository.save(audit);
+        } catch (RuntimeException ex) {
+            // Không để lỗi audit làm hỏng việc chấm công.
+            log.warn("Không ghi được audit lệch cấu hình thiết bị {}: {}", device.getId(), ex.getMessage());
+        }
+    }
+
     @Override
     public Map<String, Object> getTodayStatus(UUID userId) {
         Map<String, Object> out = new HashMap<>();
@@ -660,10 +743,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         yesterdayMap.put("missingCheckout", yCheckIn && !yCheckOut);
 
         boolean faceEnrolled = faceProfileRepository.existsByUserIdAndStatus(userId, "active");
+        boolean facePending =
+                faceEnrollmentRequestRepository.existsByUserIdAndStatus(userId, "pending");
 
         out.put("today", todayMap);
         out.put("yesterday", yesterdayMap);
         out.put("faceEnrolled", faceEnrolled);
+        out.put("facePending", facePending);
         return out;
     }
 }

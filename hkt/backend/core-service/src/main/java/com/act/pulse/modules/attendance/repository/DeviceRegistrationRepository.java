@@ -17,9 +17,8 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
 
     Optional<DeviceRegistration> findByUserIdAndDeviceFingerprint(UUID userId, String deviceFingerprint);
 
-    List<DeviceRegistration> findByUserIdAndIsApprovedTrue(UUID userId);
-
     List<DeviceRegistration> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
+    /** Số máy đang hoạt động — dùng tính hạn mức. */
     long countByUserIdAndIsApprovedTrue(UUID userId);
 }

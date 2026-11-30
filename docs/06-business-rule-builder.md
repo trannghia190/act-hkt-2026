@@ -247,13 +247,14 @@ Catalog gồm **19 quy định**, chia theo 4 nhóm nghiệp vụ: **Đơn từ*
 | `alert_on_new_device` | Cảnh báo khi đăng nhập từ thiết bị mới | Công tắc | Bật | — | Gửi cảnh báo cho cả người dùng lẫn quản lý khi có đăng nhập lạ. |
 | `max_additional_devices` | Số máy thêm được duyệt | Số nguyên | 1 máy | 0 – 5 | Mặc định mỗi tài khoản được đăng ký **2 máy** (theo `max_devices`). HR có thể duyệt thêm N máy cho trường hợp cần thiết — mỗi lần duyệt là 1 yêu cầu thêm thiết bị, có lý do. |
 | `device_request_need_reason` | Bắt buộc có lý do khi yêu cầu thêm thiết bị | Công tắc | Bật | — | Yêu cầu thêm thiết bị phải nêu lý do. |
-| `device_grant_days` | Số ngày tối đa được dùng máy thêm | Số nguyên | 0 ngày | 0 – 365 | 0 = không đặt hạn. Nếu đặt, HR chọn ngày hết hạn khi duyệt và hệ thống tự thu hồi. |
 | `device_request_from_office_only` | Chỉ nhận yêu cầu đăng ký thiết bị từ mạng nội bộ công ty | Công tắc | Bật | — | Thiết bị lạ ở ngoài văn phòng mà vẫn được duyệt là lỗ hổng gian lận. |
-| `device_expiry_days` | Số ngày không dùng thì tự thu hồi thiết bị | Số nguyên | 90 ngày | 0 – 365 | 0 = không tự thu hồi. Giúp tránh tích tụ thiết bị bị bỏ quên. |
+
+> **Thiết bị không có thời hạn.** Hệ thống không có cấu hình `device_grant_days` /
+> `device_expiry_days`: thiết bị đã duyệt dùng được đến khi bị xoá, không có job tự thu hồi.
 
 | Thuộc tính | Nội dung |
 |---|---|
-| Giá trị mặc định (`default_value`) | `max_checkin_per_day` = 1 · `require_password_change` = Bật · `require_2fa` = Tắt · `device_confirm_required` = Bật · `alert_on_new_device` = Bật · `device_request_from_office_only` = Bật · `device_expiry_days` = 90 |
+| Giá trị mặc định (`default_value`) | `max_checkin_per_day` = 1 · `require_password_change` = Bật · `require_2fa` = Tắt · `device_confirm_required` = Bật · `alert_on_new_device` = Bật · `device_request_from_office_only` = Bật |
 | Câu thông báo (`policy_template`) | "Mỗi tài khoản chỉ được chấm công **1 lần vào và 1 lần ra mỗi ngày** trên **thiết bị đã đăng ký**. Bạn đăng ký **2 thiết bị**; muốn dùng máy thứ 3 thì gửi yêu cầu kèm lý do để HR duyệt." |
 
 ##### 3.1.8 · Giờ làm việc — `shift_times`

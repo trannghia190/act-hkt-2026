@@ -9,6 +9,7 @@
 #   4. Sinh .env với mật khẩu DB & JWT secret ngẫu nhiên
 #   5. Build và khởi chạy 5 container: postgres, redis, core, ai-face, frontend
 #      (+ caddy với TLS Let's Encrypt nếu truyền --domain)
+#      (+ cloudflared quick tunnel nếu truyền --tunnel)
 #   6. Chờ healthy rồi in thông tin truy cập + tài khoản demo
 #
 # CÁCH DÙNG
@@ -28,14 +29,22 @@
 #   status            Trạng thái container
 #   down              Dừng & xoá container/network (giữ volume dữ liệu)
 #   destroy           Xoá TẤT CẢ kể cả dữ liệu DB (có xác nhận)
+#   tunnel-url        In URL public hiện tại của Cloudflare tunnel
+#   tunnel-off        Tắt Cloudflare tunnel (các container khác vẫn chạy)
 #
 # TÙY CHỌN
 #   --domain <host>   Bật HTTPS tự động qua Caddy (DNS phải trỏ về server)
 #   --email <mail>    Email đăng ký Let's Encrypt (khi dùng --domain)
 #   --port <n>        Cổng HTTP khi KHÔNG dùng domain (mặc định 80)
+#   --service <name>  (update) Chỉ build lại dịch vụ này, vd core-service.
+#                     Lặp lại được cho nhiều dịch vụ; mặc định build toàn bộ.
 #   --dir <path>      Thư mục đặt mã nguồn (mặc định ~/act-hkt, hoặc /opt/act-hkt nếu root)
 #   --branch <name>   Nhánh git (mặc định main)
 #   --repo <url>      Repo git để clone
+#   --tunnel          Bật Cloudflare Quick Tunnel: URL public dạng
+#                     https://<random>.trycloudflare.com (miễn phí, không cần tài khoản).
+#                     URL đổi mỗi lần container cloudflared restart.
+#   --no-tunnel       Tắt Cloudflare tunnel đã bật trước đó
 #   --yes             Không hỏi xác nhận (dùng cho destroy)
 #   -h, --help
 #
@@ -47,12 +56,18 @@ set -euo pipefail
 REPO_URL="${REPO_URL:-https://github.com/trannghia190/act-hkt-2026.git}"
 BRANCH="${BRANCH:-main}"
 HTTP_PORT="${HTTP_PORT:-}"
+HTTP_PORT_EXPLICIT="${HTTP_PORT:+1}"
 DOMAIN="${DOMAIN:-}"
 ACME_EMAIL="${ACME_EMAIL:-}"
 APP_DIR="${APP_DIR:-}"
 INTERNAL_FRONTEND_PORT="${INTERNAL_FRONTEND_PORT:-}"
+ENABLE_TUNNEL="${ENABLE_TUNNEL:-}"
+TUNNEL_FROM_CLI=0
+TUNNEL_URL=""
+READY_FAILED=0
 ASSUME_YES=0
 COMMAND="up"
+UPDATE_SERVICES=()
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" >/dev/null 2>&1 && pwd || pwd)"
@@ -86,9 +101,14 @@ while [ $# -gt 0 ]; do
     status)                    COMMAND="status" ;;
     down)                      COMMAND="down" ;;
     destroy)                   COMMAND="destroy" ;;
+    tunnel-url)                COMMAND="tunnel-url" ;;
+    tunnel-off)                COMMAND="tunnel-off" ;;
+    --tunnel)                  ENABLE_TUNNEL=1; TUNNEL_FROM_CLI=1 ;;
+    --no-tunnel)               ENABLE_TUNNEL=0; TUNNEL_FROM_CLI=1 ;;
     --domain)                  DOMAIN="${2:?Thiếu giá trị cho --domain}"; shift ;;
     --email)                   ACME_EMAIL="${2:?Thiếu giá trị cho --email}"; shift ;;
-    --port)                    HTTP_PORT="${2:?Thiếu giá trị cho --port}"; shift ;;
+    --port)                    HTTP_PORT="${2:?Thiếu giá trị cho --port}"; HTTP_PORT_EXPLICIT=1; shift ;;
+    --service)                 UPDATE_SERVICES+=("${2:?Thiếu giá trị cho --service}"); shift ;;
     --dir)                     APP_DIR="${2:?Thiếu giá trị cho --dir}"; shift ;;
     --branch)                  BRANCH="${2:?Thiếu giá trị cho --branch}"; shift ;;
     --repo)                    REPO_URL="${2:?Thiếu giá trị cho --repo}"; shift ;;
@@ -132,7 +152,9 @@ detect_os() {
 install_pkg() {
   # install_pkg <tên gói...>  (tự dùng sudo bên trong)
   case "$PM" in
-    apt) $SUDO apt-get update -y >/dev/null; $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" ;;
+    # DPkg::Lock::Timeout: cho unattended-upgrades nhả lock thay vì fail ngay.
+    apt) $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y >/dev/null \
+           && $SUDO DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y "$@" ;;
     dnf) $SUDO dnf install -y "$@" ;;
     yum) $SUDO yum install -y "$@" ;;
     apk) $SUDO apk add --no-cache "$@" ;;
@@ -274,24 +296,73 @@ env_get() {
   awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$ENV_FILE"
 }
 
+env_set() {
+  # env_set <key> <value> — cập nhật hoặc thêm dòng KEY=VALUE trong .env.
+  local k="$1" v="$2" tmp
+  [ -f "$ENV_FILE" ] || return 0
+  tmp="$(mktemp)"
+  awk -v k="$k" -v v="$v" '
+    $0 ~ "^"k"=" { print k"="v; found=1; next }
+    { print }
+    END { if (!found) print k"="v }
+  ' "$ENV_FILE" > "$tmp"
+  cat "$tmp" > "$ENV_FILE"
+  rm -f "$tmp"
+}
+
 load_env_defaults() {
   [ -f "$ENV_FILE" ] || return 0
   [ -z "$DOMAIN" ]     && DOMAIN="$(env_get SITE_DOMAIN)"
   [ -z "$HTTP_PORT" ]  && HTTP_PORT="$(env_get HTTP_PORT)"
   [ -z "$ACME_EMAIL" ] && ACME_EMAIL="$(env_get ACME_EMAIL)"
   [ -z "$INTERNAL_FRONTEND_PORT" ] && INTERNAL_FRONTEND_PORT="$(env_get INTERNAL_FRONTEND_PORT)"
+  if [ "$TUNNEL_FROM_CLI" != "1" ]; then
+    local t
+    t="$(env_get ENABLE_TUNNEL)"
+    [ -n "$t" ] && ENABLE_TUNNEL="$t"
+  fi
+  ENABLE_TUNNEL="${ENABLE_TUNNEL:-0}"
   return 0
 }
 
 apply_defaults() {
   HTTP_PORT="${HTTP_PORT:-80}"
   INTERNAL_FRONTEND_PORT="${INTERNAL_FRONTEND_PORT:-13000}"
+  ENABLE_TUNNEL="${ENABLE_TUNNEL:-0}"
   if [ -z "$DOMAIN" ]; then
     case "$HTTP_PORT" in
       5432|16379|8080|8000)
         die "Cổng HTTP ${HTTP_PORT} trùng với cổng dịch vụ nội bộ. Dùng --port <cổng khác>, vd 80." ;;
     esac
   fi
+}
+
+sync_http_port_env() {
+  # Đổi --port trên .env đã tồn tại phải cập nhật cả biến dẫn xuất, nếu không
+  # compose vẫn map FRONTEND_PUBLISH cũ và WebAuthn vẫn nhận origin cũ.
+  [ "${HTTP_PORT_EXPLICIT:-0}" = "1" ] || return 0
+  [ -z "$DOMAIN" ] || return 0
+  local hostport origin old
+  hostport="${PUBLIC_IP:-}"
+  if [ -z "$hostport" ]; then
+    old="$(env_get WEBAUTHN_ALLOWED_ORIGINS)"
+    old="${old#*://}"
+    case "$old" in
+      \[*\]:*) hostport="${old%%]:*}]" ;;
+      *:*)     hostport="${old%%:*}" ;;
+      *)       hostport="$old" ;;
+    esac
+  fi
+  hostport="${hostport:-localhost}"
+  if [ "$HTTP_PORT" = "80" ]; then
+    origin="http://${hostport}"
+  else
+    origin="http://${hostport}:${HTTP_PORT}"
+  fi
+  env_set HTTP_PORT "$HTTP_PORT"
+  env_set FRONTEND_PUBLISH "0.0.0.0:${HTTP_PORT}:80"
+  env_set WEBAUTHN_ALLOWED_ORIGINS "$origin"
+  ok "Đã cập nhật .env theo cổng ${HTTP_PORT}"
 }
 
 gen_secret_hex() {
@@ -335,9 +406,10 @@ generate_env() {
     fi
   fi
 
-  local pg_pass jwt_secret
+  local pg_pass jwt_secret internal_token
   pg_pass="$(gen_secret_hex 16)"
   jwt_secret="$(gen_secret_hex 32)"
+  internal_token="$(gen_secret_hex 32)"
 
   umask 077
   {
@@ -346,6 +418,7 @@ generate_env() {
     echo "# CHỨA BÍ MẬT — KHÔNG commit, hãy sao lưu an toàn."
     echo "# ============================================================================"
     echo "COMPOSE_PROJECT_NAME=act-hkt"
+    echo "ENABLE_TUNNEL=${ENABLE_TUNNEL:-0}"
     echo
     echo "# --- Cổng & phơi bày (chỉ frontend mở ra internet) ---"
     echo "PUBLISH_HOST=127.0.0.1"
@@ -364,6 +437,8 @@ generate_env() {
     echo
     echo "# --- JWT (HS512, không đổi sau khi đã có người dùng) ---"
     echo "JWT_SECRET=${jwt_secret}"
+    echo "# --- Token nội bộ Core <-> AI (phải trùng ở cả hai service) ---"
+    echo "INTERNAL_API_TOKEN=${internal_token}"
     echo
     echo "# --- Email: để trống -> bỏ qua gửi mail. Điền SMTP để bật. ---"
     echo "MAIL_DEV_LOG=false"
@@ -414,6 +489,21 @@ gen_caddyfile() {
 build_compose_args() {
   COMPOSE_ARGS=(compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
   if [ -n "$DOMAIN" ]; then COMPOSE_ARGS+=(--profile tls); fi
+  if [ "${ENABLE_TUNNEL:-0}" = "1" ]; then COMPOSE_ARGS+=(--profile tunnel); fi
+}
+
+stop_tunnel_container() {
+  # Dừng/xoá cloudflared kể cả khi profile tunnel đang tắt (compose bỏ qua
+  # service của profile không bật, nên phải nêu rõ --profile tunnel).
+  [ -f "$ENV_FILE" ] || return 0
+  local args=(compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile tunnel)
+  if [ "$USE_SUDO_DOCKER" = "1" ]; then
+    $SUDO docker "${args[@]}" stop cloudflared >/dev/null 2>&1 || true
+    $SUDO docker "${args[@]}" rm -f cloudflared >/dev/null 2>&1 || true
+  else
+    docker "${args[@]}" stop cloudflared >/dev/null 2>&1 || true
+    docker "${args[@]}" rm -f cloudflared >/dev/null 2>&1 || true
+  fi
 }
 
 open_firewall_ports() {
@@ -431,23 +521,59 @@ open_firewall_ports() {
 }
 
 # ------------------------------ Chờ & tổng kết --------------------------------
+container_state() {
+  # In "<state> <status>" của service, vd "running Up 2 minutes (healthy)".
+  local svc="$1" line
+  line="$(dc ps -a --format '{{.Service}}|{{.State}}|{{.Status}}' 2>/dev/null \
+    | awk -F'|' -v s="$svc" '$1 == s { print $2" "$3; exit }')"
+  printf '%s' "${line:-không thấy container}"
+}
+
+container_phase() {
+  dc ps -a --format '{{.Service}}|{{.State}}' 2>/dev/null \
+    | awk -F'|' -v s="$1" '$1 == s { print $2; exit }'
+}
+
 wait_http() {
-  local name="$1" url="$2" tries="${3:-180}" i
+  local name="$1" url="$2" tries="${3:-180}" svc="${4:-}" i st
+  local logged_failure=0
   info "Chờ ${name}..."
   for ((i = 1; i <= tries; i++)); do
     if curl -s -o /dev/null --max-time 2 "$url"; then
       ok "${name} sẵn sàng"
       return 0
     fi
-    [ $((i % 15)) -eq 0 ] && echo "  … đang chờ ${name} (${i}/${tries}s)"
+    if [ $((i % 15)) -eq 0 ]; then
+      if [ -n "$svc" ]; then
+        echo "  … đang chờ ${name} (${i}/${tries}s) — ${svc}: $(container_state "$svc")"
+        # Container đã chết/restart liên tục thì in log ngay, không bắt chờ hết giờ.
+        if [ "$logged_failure" = "0" ]; then
+          st="$(container_phase "$svc")"
+          case "$st" in
+            exited|dead|restarting)
+              warn "${svc} đang ở trạng thái '${st}' — 20 dòng log cuối:"
+              dc logs --tail=20 "$svc" 2>&1 | sed 's/^/     /' || true
+              logged_failure=1
+              ;;
+          esac
+        fi
+      else
+        echo "  … đang chờ ${name} (${i}/${tries}s)"
+      fi
+    fi
     sleep 1
   done
-  warn "${name} chưa phản hồi sau ${tries}s — xem: ./deploy-server.sh logs"
+  warn "${name} chưa phản hồi sau ${tries}s."
+  if [ -n "$svc" ]; then
+    warn "40 dòng log cuối của ${svc}:"
+    dc logs --tail=40 "$svc" 2>&1 | sed 's/^/     /' || true
+  fi
+  warn "Xem toàn bộ: ./deploy-server.sh logs"
   return 1
 }
 
 wait_ready() {
-  local core_port ai_port frontend_probe
+  local core_port ai_port frontend_probe failed=0
   core_port="$(env_get CORE_PORT)"; core_port="${core_port:-8080}"
   ai_port="$(env_get AI_PORT)";     ai_port="${ai_port:-8000}"
   if [ -n "$DOMAIN" ]; then
@@ -456,13 +582,41 @@ wait_ready() {
     frontend_probe="http://127.0.0.1:${HTTP_PORT}/"
   fi
   # AI tải model lần đầu có thể lâu; core đợi AI healthy rồi mới chạy migration.
-  wait_http "AI Face Service" "http://127.0.0.1:${ai_port}/health" 180 || true
-  wait_http "Core Service"    "http://127.0.0.1:${core_port}/api/v1/actuator/health" 300 || true
-  wait_http "Frontend"        "$frontend_probe" 120 || true
+  wait_http "AI Face Service" "http://127.0.0.1:${ai_port}/health" 180 ai-face-service || failed=1
+  wait_http "Core Service"    "http://127.0.0.1:${core_port}/api/v1/actuator/health" 300 core-service || failed=1
+  wait_http "Frontend"        "$frontend_probe" 120 frontend || failed=1
   if [ -n "$DOMAIN" ]; then
-    wait_http "Caddy (HTTPS)" "https://${DOMAIN}/" 90 || \
+    wait_http "Caddy (HTTPS)" "https://${DOMAIN}/" 90 caddy || \
       warn "HTTPS chưa sẵn sàng — kiểm tra DNS A record của ${DOMAIN} đã trỏ về server chưa."
   fi
+  READY_FAILED="$failed"
+  if [ "$failed" = "1" ]; then
+    warn "Một số dịch vụ chưa sẵn sàng. Trạng thái hiện tại:"
+    dc ps -a 2>/dev/null | sed 's/^/     /' || true
+  fi
+}
+
+tunnel_url() {
+  dc logs cloudflared 2>/dev/null \
+    | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' \
+    | tail -n 1
+}
+
+wait_tunnel_url() {
+  local i url
+  info "Chờ Cloudflare tunnel..."
+  for ((i = 1; i <= 60; i++)); do
+    url="$(tunnel_url || true)"
+    if [ -n "$url" ]; then
+      TUNNEL_URL="$url"
+      ok "Public: ${TUNNEL_URL}"
+      return 0
+    fi
+    [ $((i % 10)) -eq 0 ] && echo "  … đang chờ tunnel (${i}s)"
+    sleep 1
+  done
+  warn "Chưa lấy được URL tunnel. Xem log: ./deploy-server.sh logs"
+  return 1
 }
 
 print_summary() {
@@ -477,9 +631,17 @@ print_summary() {
 
   echo
   echo "========================================================================================"
+  if [ "${READY_FAILED:-0}" = "1" ]; then
+    echo "${C_YELLOW}${C_BOLD}⚠ Một số dịch vụ CHƯA healthy — xem log trước khi demo${C_NC}"
+  fi
   echo "${C_GREEN}${C_BOLD}🎉 ACT-HKT 2026 ĐÃ CHẠY TRÊN SERVER${C_NC}"
   echo "========================================================================================"
   echo "  🌐 ${C_BOLD}Giao diện Web/Mobile PWA:${C_NC}  ${C_CYAN}${url}${C_NC}"
+  if [ -n "${TUNNEL_URL:-}" ]; then
+    echo "  ☁️  ${C_BOLD}Public (Cloudflare):${C_NC}      ${C_CYAN}${TUNNEL_URL}${C_NC}"
+    echo "     ${C_YELLOW}URL đổi mỗi lần cloudflared restart. Tắt: ./deploy-server.sh tunnel-off${C_NC}"
+    echo "     ${C_YELLOW}Ai có link đều vào được trang đăng nhập — tắt tunnel sau khi demo.${C_NC}"
+  fi
   echo "  📁 ${C_BOLD}Mã nguồn:${C_NC}                  ${APP_DIR}"
   echo "  🔐 ${C_BOLD}Cấu hình & bí mật:${C_NC}          ${ENV_FILE}"
   echo "     Core API / Swagger / AI / DB đều chỉ bind 127.0.0.1 (không lộ ra internet)."
@@ -502,9 +664,12 @@ print_summary() {
   echo "========================================================================================"
   if [ -n "$DOMAIN" ]; then
     echo "  HTTPS dùng Let's Encrypt tự động (Caddy). Lần đầu cấp chứng chỉ cần 1-2 phút."
+  elif [ -n "${TUNNEL_URL:-}" ]; then
+    echo "  Public URL là HTTPS của Cloudflare — passkey/VAPID hoạt động trên URL này."
   else
     echo "  Passkey/VAPID nhận diện trình duyệt yêu cầu HTTPS — chạy lại với:"
     echo "     --domain hr.example.com --email you@example.com"
+    echo "     hoặc --tunnel để lấy URL HTTPS public qua Cloudflare (không cần domain)."
   fi
   [ "$USE_SUDO_DOCKER" = "1" ] && echo "  Lưu ý: đăng xuất/đăng nhập lại để dùng 'docker' không cần sudo."
   echo
@@ -525,6 +690,11 @@ cmd_up() {
 
   PUBLIC_IP="${PUBLIC_IP:-$(detect_public_ip)}"
 
+  # Lưu lựa chọn tunnel vào .env để các lệnh update/restart/stop giữ nguyên.
+  if [ "$TUNNEL_FROM_CLI" = "1" ] && [ -f "$ENV_FILE" ]; then
+    env_set ENABLE_TUNNEL "$ENABLE_TUNNEL"
+  fi
+
   if [ -f "$ENV_FILE" ]; then
     ok "Dùng .env hiện có: $ENV_FILE"
     local existing_domain
@@ -538,6 +708,11 @@ cmd_up() {
     generate_env
   fi
 
+  sync_http_port_env
+
+  # Nếu người dùng tắt tunnel (--no-tunnel), dừng container cũ trước khi up.
+  [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
+
   gen_caddyfile
   build_compose_args
   open_firewall_ports
@@ -547,6 +722,7 @@ cmd_up() {
   ok "Containers đã khởi chạy."
 
   wait_ready
+  if [ "$ENABLE_TUNNEL" = "1" ]; then wait_tunnel_url || true; fi
   print_summary
 }
 
@@ -572,13 +748,26 @@ cmd_update() {
   load_env_defaults
   apply_defaults
   PUBLIC_IP="${PUBLIC_IP:-$(detect_public_ip)}"
+  if [ "$TUNNEL_FROM_CLI" = "1" ] && [ -f "$ENV_FILE" ]; then
+    env_set ENABLE_TUNNEL "$ENABLE_TUNNEL"
+  fi
   [ -f "$ENV_FILE" ] || generate_env
+  sync_http_port_env
+  [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
   gen_caddyfile
   build_compose_args
 
-  info "Build lại & khởi chạy..."
-  dc up -d --build --remove-orphans
+  if [ ${#UPDATE_SERVICES[@]} -gt 0 ]; then
+    # Chỉ build/khởi động lại các dịch vụ được chỉ định; --no-deps giữ nguyên
+    # postgres/redis/frontend/cloudflared (URL tunnel không đổi).
+    info "Build lại & khởi chạy: ${UPDATE_SERVICES[*]}..."
+    dc up -d --build --no-deps "${UPDATE_SERVICES[@]}"
+  else
+    info "Build lại & khởi chạy..."
+    dc up -d --build --remove-orphans
+  fi
   wait_ready
+  if [ "$ENABLE_TUNNEL" = "1" ]; then wait_tunnel_url || true; fi
   print_summary
 }
 
@@ -594,11 +783,24 @@ cmd_manage() {
   build_compose_args
 
   case "$COMMAND" in
-    restart) dc restart ;;
-    stop)    dc stop ;;
-    down)    dc down --remove-orphans ;;
-    logs)    dc logs -f --tail=200 ;;
-    status)  dc ps ;;
+    # Nêu rõ --profile tunnel để quản lý cả container cloudflared (nếu có).
+    restart) COMPOSE_ARGS+=(--profile tunnel); dc restart ;;
+    stop)    COMPOSE_ARGS+=(--profile tunnel); dc stop ;;
+    down)    COMPOSE_ARGS+=(--profile tunnel); dc down --remove-orphans ;;
+    logs)    COMPOSE_ARGS+=(--profile tunnel); dc logs -f --tail=200 ;;
+    status)  COMPOSE_ARGS+=(--profile tunnel); dc ps ;;
+    tunnel-url)
+      [ "$ENABLE_TUNNEL" = "1" ] || die "Cloudflare tunnel chưa bật. Chạy: ./deploy-server.sh --tunnel"
+      local u
+      u="$(tunnel_url || true)"
+      [ -n "$u" ] || die "Chưa có URL tunnel (cloudflared chưa kết nối?). Xem: ./deploy-server.sh logs"
+      echo "$u"
+      ;;
+    tunnel-off)
+      stop_tunnel_container
+      env_set ENABLE_TUNNEL 0
+      ok "Đã tắt Cloudflare tunnel. Các container khác vẫn chạy."
+      ;;
     destroy)
       if [ "$ASSUME_YES" != "1" ]; then
         printf "%s" "${C_YELLOW}Xoá TOÀN BỘ container và DỮ LIỆU database (volume)? [y/N] ${C_NC}"

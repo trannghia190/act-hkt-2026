@@ -16,7 +16,7 @@
        (IP cua WSL2 thay doi moi lan khoi dong)
 
 .PARAMETER Action
-  up (mac dinh) | update | restart | stop | logs | status | down | destroy
+  up (mac dinh) | update | restart | stop | logs | status | down | destroy | tunnel-url | tunnel-off
 
 .PARAMETER Domain
   Bat HTTPS tu dong (Caddy + Let's Encrypt). DNS phai tro ve server truoc.
@@ -26,6 +26,13 @@
 
 .PARAMETER Port
   Cong HTTP khi KHONG dung domain (mac dinh 80).
+
+.PARAMETER Tunnel
+  Bat Cloudflare Quick Tunnel: URL public https://<random>.trycloudflare.com,
+  khong can domain/tai khoan. URL doi moi lan cloudflared restart.
+
+.PARAMETER NoTunnel
+  Tat Cloudflare tunnel da bat truoc do.
 
 .PARAMETER WslDistro
   Ten distro WSL danh rieng cho ung dung (mac dinh ACT-HKT-Ubuntu).
@@ -44,16 +51,23 @@
   .\deploy-server.ps1 update
 
 .EXAMPLE
+  .\deploy-server.ps1 update -Service core-service
+  # Chi cap nhat ma nguon + build lai core-service, giu nguyen frontend/DB/tunnel.
+
+.EXAMPLE
   .\deploy-server.ps1 status
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('up','install','update','restart','stop','logs','status','down','destroy')]
+  [ValidateSet('up','install','update','restart','stop','logs','status','down','destroy','tunnel-url','tunnel-off')]
   [string]$Action = 'up',
 
   [string]$Domain = '',
   [string]$Email = '',
   [int]$Port = 80,
+
+  # (update) Compose service can build lai, vd 'core-service'. Bo trong = toan bo.
+  [string[]]$Service = @(),
 
   [string]$WslDistro = 'ACT-HKT-Ubuntu',
   [string]$WslRoot = "$env:SystemDrive\WSL",
@@ -62,15 +76,23 @@ param(
   [string]$Branch = 'main',
   [string]$WslMsiUrl = '',
 
+  [switch]$Tunnel,
+  [switch]$NoTunnel,
+
   [switch]$SkipPortProxy,
   [switch]$SkipFirewall,
   [switch]$ForceReboot,
   [switch]$Yes
 )
 
-$ErrorActionPreference = 'Stop'
+# PS 5.1 coi stderr cua lenh native la loi terminating. Script kiem tra
+# $LASTEXITCODE tuong minh, nen de Continue va tu Fail khi that su loi.
+$ErrorActionPreference = 'Continue'
 $script:WslExe = $null
 $script:NeedReboot = $false
+# Chỉ truyền --port khi người dùng chỉ định rõ; nếu không .env là nguồn sự thật
+# (tránh mỗi lần chạy lại tự đổi cổng đã chọn trước đó về 80).
+$script:PortExplicit = $PSBoundParameters.ContainsKey('Port')
 $script:RootfsUrl = 'https://cloud-images.ubuntu.com/wsl/jammy/current/ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz'
 $script:TaskName = 'ACT-HKT WSL Port Proxy'
 $script:RefreshDir = Join-Path $env:ProgramData 'ACT-HKT'
@@ -107,10 +129,14 @@ function Refresh-Path {
 function Download-File([string]$Url, [string]$OutFile) {
   $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
   if ($curl) {
-    & curl.exe -fL --retry 3 --connect-timeout 20 -o $OutFile $Url
+    & curl.exe -sS -fL --retry 3 --connect-timeout 20 -o $OutFile $Url
     if ($LASTEXITCODE -ne 0) { Fail "Tai that bai: $Url" }
   } else {
-    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
+    try {
+      Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
+    } catch {
+      Fail "Tai that bai: $Url ($($_.Exception.Message))"
+    }
   }
 }
 
@@ -160,8 +186,12 @@ function Install-WslPackage {
   $url = $WslMsiUrl
   if (-not $url) {
     Write-Step "Tim ban WSL moi nhat tu GitHub..."
-    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/WSL/releases/latest' `
-      -Headers @{ 'User-Agent' = 'act-hkt-deploy' }
+    try {
+      $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/WSL/releases/latest' `
+        -Headers @{ 'User-Agent' = 'act-hkt-deploy' } -ErrorAction Stop
+    } catch {
+      Fail "Khong goi duoc GitHub API de tim WSL MSI: $($_.Exception.Message). Truyen -WslMsiUrl thu cong."
+    }
     $asset = $rel.assets | Where-Object { $_.name -like 'wsl.*.x64.msi' } | Select-Object -First 1
     if (-not $asset) { Fail "Khong tim thay WSL MSI x64. Truyen -WslMsiUrl thu cong." }
     $url = $asset.browser_download_url
@@ -169,10 +199,38 @@ function Install-WslPackage {
   $msi = Join-Path $env:TEMP 'act-hkt-wsl.msi'
   Write-Step "Tai WSL: $url"
   Download-File $url $msi
-  $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
+  try {
+    $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru -ErrorAction Stop
+  } catch {
+    Fail "Khong chay duoc msiexec: $($_.Exception.Message)"
+  }
   if ($p.ExitCode -eq 3010) { $script:NeedReboot = $true }
   elseif ($p.ExitCode -ne 0) { Fail "Cai WSL MSI loi (msiexec=$($p.ExitCode))." }
   Refresh-Path
+}
+
+function Invoke-WslRaw([string[]]$WslArgs) {
+  # Chay wsl.exe va gom ca stderr, khong de NativeCommandError lam dung script.
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $lines = & $script:WslExe @WslArgs 2>&1 | ForEach-Object { "$_" }
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = (($lines | Out-String).Trim()) }
+  } finally {
+    $ErrorActionPreference = $prev
+  }
+}
+
+function Wait-WslReady([int]$TimeoutSec = 90) {
+  # Sau khi cai/nang WSL, no co the in "WSL is finishing an upgrade..." va
+  # chua nhan lenh. Cho den khi --status chay duoc va het thong bao do.
+  $deadline = (Get-Date).AddSeconds($TimeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    $r = Invoke-WslRaw @('--status')
+    if ($r.Code -eq 0 -and $r.Output -notmatch 'finishing an upgrade') { return $true }
+    Start-Sleep -Seconds 2
+  }
+  return $false
 }
 
 function Ensure-Wsl {
@@ -186,18 +244,27 @@ function Ensure-Wsl {
   Write-Ok "wsl.exe: $exe"
 
   Write-Step "Cap nhat WSL kernel"
-  & $script:WslExe --update 2>&1 | Out-Null
-  & $script:WslExe --set-default-version 2 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) {
+  $r = Invoke-WslRaw @('--update')
+  if ($r.Code -ne 0) {
+    Write-Warn2 "wsl --update tra ve ma $($r.Code). Tiep tuc voi ban WSL hien co."
+  }
+
+  if (-not (Wait-WslReady 90)) {
+    Write-Warn2 "WSL chua san sang sau 90s (co the dang hoan tat nang cap hoac can reboot)."
+  }
+
+  $r = Invoke-WslRaw @('--set-default-version', '2')
+  if ($r.Code -ne 0) {
     Write-Warn2 "Khong dat WSL2 lam mac dinh. Kiem tra ao hoa (VT-x/AMD-V) da bat trong BIOS/VM chua."
+    if ($r.Output) { Write-Warn2 $r.Output }
   } else {
     Write-Ok "WSL2 la phien ban mac dinh"
   }
 }
 
 function Get-WslDistros {
-  $out = & $script:WslExe -l -q 2>$null
-  $text = ($out | Out-String) -replace "`0", ''
+  $r = Invoke-WslRaw @('-l', '-q')
+  $text = $r.Output -replace "`0", ''
   return @($text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
@@ -237,14 +304,26 @@ function Ensure-Distro {
     Write-Step "Tai Ubuntu 22.04 rootfs (~300MB)..."
     Download-File $script:RootfsUrl $tar
   }
-  & $script:WslExe --import $WslDistro $root $tar --version 2 | Out-Host
-  if ($LASTEXITCODE -ne 0) {
-    Fail "Import distro that bai. Kiem tra ao hoa VT-x/AMD-V da bat (va nested virtualization neu la VM) roi chay lai."
+  $r = Invoke-WslRaw @('--import', $WslDistro, $root, $tar, '--version', '2')
+  if ($r.Code -ne 0 -and $r.Output -match 'finishing an upgrade') {
+    Wait-WslReady 90 | Out-Null
+    $r = Invoke-WslRaw @('--import', $WslDistro, $root, $tar, '--version', '2')
+  }
+  if ($r.Code -ne 0) {
+    Fail "Import distro that bai (exit $($r.Code)).`n$($r.Output)`nKiem tra ao hoa VT-x/AMD-V da bat (va nested virtualization neu la VM) roi chay lai."
   }
   Write-Ok "Da import $WslDistro"
 }
 
 function Initialize-Distro {
+  # WSL chay tren may ca nhan: tat apt tu dong (unattended-upgrades) de khong
+  # giu dpkg lock dung luc deploy -> apt-get install that bai, dong thoi bot tai.
+  # Noi dung file apt config duoi dang base64 de khoi phai thoat dau nhay
+  # long nhau giua PowerShell va bash.
+  #   APT::Periodic::Enable "0";
+  #   APT::Periodic::Unattended-Upgrade "0";
+  $aptCfg = 'QVBUOjpQZXJpb2RpYzo6RW5hYmxlICIwIjsKQVBUOjpQZXJpb2RpYzo6VW5hdHRlbmRlZC1VcGdyYWRlICIwIjsK'
+  Invoke-Wsl "systemctl mask --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true; echo $aptCfg | base64 -d > /etc/apt/apt.conf.d/20auto-upgrades; true"
   # Idempotent: chi cau hinh + khoi dong lai khi chua bat systemd, de lenh
   # update khong kill toan bo container dang chay.
   $confOk = Invoke-WslCapture "grep -q '^systemd=true' /etc/wsl.conf 2>/dev/null && echo ok"
@@ -254,7 +333,7 @@ function Initialize-Distro {
   }
   Write-Step "Bat systemd trong $WslDistro (de Docker chay nhu service)"
   Invoke-Wsl "printf '[boot]\nsystemd=true\n[user]\ndefault=root\n' > /etc/wsl.conf"
-  & $script:WslExe --terminate $WslDistro 2>&1 | Out-Null
+  $null = Invoke-WslRaw @('--terminate', $WslDistro)
   Start-Sleep -Seconds 2
   # Cho systemd boot xong (running/degraded) truoc khi cai Docker; timeout 90s.
   Invoke-Wsl "timeout 90 systemctl is-system-running --wait >/dev/null 2>&1 || true; true"
@@ -265,7 +344,14 @@ function Initialize-Distro {
 # ------------------------------ Buoc 3: app -----------------------------------
 function Ensure-App {
   Write-Step "Cai cong cu Linux trong WSL (curl, git, openssl)"
-  Invoke-Wsl "export DEBIAN_FRONTEND=noninteractive; apt-get update -y >/dev/null && apt-get install -y curl git ca-certificates openssl >/dev/null"
+  # Cho dpkg lock: unattended-upgr co the dang chay ngay sau khi boot WSL.
+  # DPkg::Lock::Timeout (apt >= 1.9) cho apt tu doi; van retry neu qua han.
+  $aptCmd = "export DEBIAN_FRONTEND=noninteractive; " +
+    "for i in 1 2 3; do " +
+    "apt-get -o DPkg::Lock::Timeout=600 update -y >/dev/null && " +
+    "apt-get -o DPkg::Lock::Timeout=600 install -y curl git ca-certificates openssl >/dev/null && exit 0; " +
+    "sleep 15; done; exit 1"
+  Invoke-Wsl $aptCmd
   Write-Ok "Da cai cong cu"
 
   $dir = $AppDir.Replace("'", "'\''")
@@ -291,7 +377,8 @@ function Read-DeployEnv {
   $domain = Invoke-WslCapture "grep '^SITE_DOMAIN=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $http = Invoke-WslCapture "grep '^HTTP_PORT=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $tls = Invoke-WslCapture "grep '^TLS_ENABLED=' '$envFile' 2>/dev/null | cut -d= -f2-"
-  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls" }
+  $tunnel = Invoke-WslCapture "grep '^ENABLE_TUNNEL=' '$envFile' 2>/dev/null | cut -d= -f2-"
+  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls"; Tunnel = "$tunnel" }
 }
 
 # ------------------------------ Buoc 4: mang Windows --------------------------
@@ -367,8 +454,12 @@ foreach ($p in $ports) {
 '@
   $content = $template.Replace('__DISTRO__', $WslDistro).Replace('__PORTS__', $portsLiteral)
 
-  if (-not (Test-Path $script:RefreshDir)) { New-Item -ItemType Directory -Force -Path $script:RefreshDir | Out-Null }
-  Set-Content -Path $script:RefreshScript -Value $content -Encoding UTF8
+  if (-not (Test-Path $script:RefreshDir)) { New-Item -ItemType Directory -Force -Path $script:RefreshDir -ErrorAction Stop | Out-Null }
+  try {
+    Set-Content -Path $script:RefreshScript -Value $content -Encoding UTF8 -ErrorAction Stop
+  } catch {
+    Write-Warn2 "Khong ghi duoc refresh script: $($_.Exception.Message)"
+  }
 
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
     -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script:RefreshScript`""
@@ -379,9 +470,14 @@ foreach ($p in $ports) {
   $triggerLogon = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
   $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType S4U -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-  Register-ScheduledTask -TaskName $script:TaskName -Action $action -Trigger @($triggerBoot, $triggerLogon) `
-    -Principal $principal -Settings $settings -Force | Out-Null
-  Write-Ok "Scheduled Task '$($script:TaskName)' se tu lam moi portproxy sau reboot (user $currentUser)."
+  try {
+    Register-ScheduledTask -TaskName $script:TaskName -Action $action -Trigger @($triggerBoot, $triggerLogon) `
+      -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+    Write-Ok "Scheduled Task '$($script:TaskName)' se tu lam moi portproxy sau reboot (user $currentUser)."
+  } catch {
+    Write-Warn2 "Khong tao duoc Scheduled Task: $($_.Exception.Message)"
+    Write-Warn2 "Sau reboot hay chay lai: .\deploy-server.ps1 restart"
+  }
 }
 
 function Remove-ProxyArtifacts {
@@ -440,12 +536,22 @@ function Show-Summary {
     }
     Write-Host "  May khac trong LAN dung dia chi tren; may nay dung http://localhost." -ForegroundColor DarkGray
   }
+  if ($envInfo.Tunnel -eq '1') {
+    $tun = Invoke-WslCapture "cd '$AppDir' && ./deploy-server.sh tunnel-url 2>/dev/null || true"
+    if ($tun) {
+      Write-Host "  Public (Cloudflare): $tun" -ForegroundColor Cyan
+      Write-Host "     URL doi moi lan cloudflared restart. Tat: .\deploy-server.ps1 tunnel-off" -ForegroundColor Yellow
+    } else {
+      Write-Host "  Public (Cloudflare): dang bat nhung chua co URL - xem .\deploy-server.ps1 logs" -ForegroundColor Yellow
+    }
+  }
   Write-Host "  Ma nguon:       $AppDir (trong WSL: $WslDistro)"
   Write-Host "  Cau hinh:       $AppDir/hkt/deploy/docker/.env  (SAO LUU file nay!)"
   Write-Host "---------------------------------------------------------------------------------------"
   Write-Host "  TAI KHOAN DEMO: Admin/Admin - 01HR/123456 - 05ACT/123456 - 136ACT/123456 - 2026NEW/123456" -ForegroundColor Yellow
   Write-Host "---------------------------------------------------------------------------------------"
   Write-Host "  Quan tri:  .\deploy-server.ps1 status | logs | update | restart | stop | destroy"
+  Write-Host "             .\deploy-server.ps1 tunnel-url | tunnel-off"
   Write-Host "========================================================================================"
   $envInfo = Read-DeployEnv
   if ($envInfo.Domain) {
@@ -466,16 +572,26 @@ function Invoke-FullDeploy([bool]$IsUpdate) {
   Initialize-Distro
   Ensure-App
 
+  $common = @()
+  if ($Domain) { $common += @('--domain', $Domain) }
+  if ($Email)  { $common += @('--email', $Email) }
+  if ($Tunnel) { $common += '--tunnel' }
+  elseif ($NoTunnel) { $common += '--no-tunnel' }
+  if (-not $Domain -and $script:PortExplicit) { $common += @('--port', [string]$Port) }
+
   if ($IsUpdate) {
-    Write-Step "Cap nhat & build lai"
-    Invoke-Deploy @('update')
+    $services = @()
+    foreach ($s in $Service) { foreach ($n in ($s -split ',')) { if ($n.Trim()) { $services += $n.Trim() } } }
+    foreach ($n in $services) { $common += @('--service', $n) }
+    if ($services.Count -gt 0) {
+      Write-Step "Cap nhat ma nguon & build lai: $($services -join ', ')"
+    } else {
+      Write-Step "Cap nhat & build lai"
+    }
+    Invoke-Deploy (@('update') + $common)
   } else {
-    $deployParams = @()
-    if ($Domain) { $deployParams += @('--domain', $Domain) }
-    if ($Email)  { $deployParams += @('--email', $Email) }
-    if (-not $Domain) { $deployParams += @('--port', [string]$Port) }
     Write-Step "Cai dat & khoi chay (lan dau co the mat vai phut)..."
-    Invoke-Deploy $deployParams
+    Invoke-Deploy $common
   }
 
   # Sau khi deploy xong, .env la nguon su that cho domain/cong.
@@ -509,6 +625,12 @@ function Assert-Installed {
 
 function Invoke-Manage([string]$Cmd) {
   Assert-Installed
+
+  if ($Cmd -eq 'tunnel-url' -or $Cmd -eq 'tunnel-off') {
+    Invoke-Deploy @($Cmd)
+    return
+  }
+
   $deployArgs = @($Cmd)
 
   if ($Cmd -eq 'destroy') {

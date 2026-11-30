@@ -137,22 +137,26 @@ psql("delete from notifications where content like '%Test E7 3 tầng%'")
 c,j=call('GET','/rules',H)
 sec=[r for r in rules if r['ruleKey']=='attendance_security'][0]
 chk('E8.1 Mặc định 2 thiết bị (cấu hình)', json.loads(sec['currentValue']).get('max_devices')==2, sec['currentValue'][:120])
-c,j=call('GET','/devices',E)
-mine=j['data']
+c,j=call('GET','/devices/quota',E)
+within_before=bool((j.get('data') or {}).get('withinQuota'))
 c,j=call('POST','/devices/request',E,{'fingerprint':'FP-TEST-E8','deviceName':'iPhone test','reason':'Máy thứ 3 cần duyệt','wifiBssid':'ACT_OFFICE'})
-chk('E8.2 Nhân viên yêu cầu thêm thiết bị (kèm lý do)', c==200 and j['data']['isApproved'] is False)
+pending=not j['data']['isApproved']
+chk('E8.2 Máy trong hạn mức tự duyệt, vượt hạn mức chờ duyệt',
+    c==200 and j['data']['isApproved']==within_before, (c,j))
 did=j['data']['id']
+c,j=call('GET','/devices/quota',E)
+within_after=bool((j.get('data') or {}).get('withinQuota'))
 c,j=call('POST','/devices/request',E,{'fingerprint':'FP-TEST-E8b','deviceName':'x'})
-chk('E8.3 Thiết bị yêu cầu thiếu lý do bị chặn', c==400)
+chk('E8.3 Vượt hạn mức mà thiếu lý do bị chặn', c==(400 if not within_after else 200), (c,j))
 c,j=call('GET','/admin/devices',H)
-chk('E8.4 HR thấy thiết bị chờ duyệt', any(str(d['id'])==str(did) for d in j['data']))
+chk('E8.4 HR thấy thiết bị chờ duyệt', not pending or any(str(d['id'])==str(did) for d in j['data']))
 c,j=call('POST',f'/admin/devices/{did}/approve',H)
 chk('E8.5 Duyệt thiết bị', c==200 and j['data']['isApproved'] is True)
-c,j=call('POST',f'/admin/devices/{did}/revoke',H,{'reason':'Mất máy test'})
-chk('E8.6 Thu hồi thiết bị', c==200 and j['data']['isApproved'] is False)
+c,j=call('DELETE',f'/admin/devices/{did}',H,{'reason':'Xoá máy test'})
+chk('E8.6 Xoá thiết bị', c==200 and j['data']['deleted'] is True, (c,j))
 c,j=call('GET','/admin/audit-logs',H)
 logs=j['data'] if isinstance(j['data'],list) else j['data'].get('content',[])
-chk('E8.7 Duyệt/thu hồi vào nhật ký', any(l.get('action') in ('APPROVE_DEVICE','REVOKE_DEVICE') for l in logs))
+chk('E8.7 Duyệt/xoá vào nhật ký', any(l.get('action') in ('APPROVE_DEVICE','DELETE_DEVICE') for l in logs))
 psql(f"delete from devices where id='{did}'")
 
 # ---------- E10 Bảng phép ----------
