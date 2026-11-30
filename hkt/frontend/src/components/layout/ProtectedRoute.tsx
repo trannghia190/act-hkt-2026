@@ -11,7 +11,20 @@ interface ProtectedRouteProps {
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
   const { user } = useAuth();
 
-  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
+  /**
+   * Route yêu cầu quyền Quản lý được mở cho bất kỳ ai CÓ phạm vi quản lý thật
+   * (suy ra từ cây quản lý: có cấp dưới trực tiếp hoặc dẫn nhóm) — không chỉ
+   * `role === 'MANAGER'`. Một HR vừa là trưởng phòng (`role=HR_ADMIN`) vẫn phải
+   * vào được màn Duyệt đơn / Duyệt OKR của nhóm mình.
+   */
+  const hasManagerScope = !!user?.managerScope;
+  const allowed =
+    !allowedRoles ||
+    !user ||
+    allowedRoles.includes(user.role) ||
+    (hasManagerScope && allowedRoles.includes('MANAGER'));
+
+  if (allowedRoles && user && !allowed) {
     return (
       <div className="p-8 max-w-lg mx-auto my-12 bg-surface rounded-xl border border-line text-center space-y-4 shadow-sm">
         <div className="text-3xl">🛡️</div>

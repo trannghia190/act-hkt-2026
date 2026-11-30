@@ -43,6 +43,12 @@ export interface ApprovalRequest {
   dept: string;
   submittedAt: string;
   badgeText: string;
+  /**
+   * Đơn thuộc nhóm tôi (cấp dưới trực tiếp) hay thuộc phần toàn công ty?
+   * `team` = đơn tôi phải duyệt với tư cách sếp · `company` = đơn toàn công ty
+   * (chỉ HR/Admin xem — bộ phận nhân sự làm fallback khi không có sếp hợp lệ).
+   */
+  scope?: 'team' | 'company';
   details?: Record<string, string>;
 }
 
@@ -110,10 +116,23 @@ const formatCompletedAt = (raw: string | null): string => {
 export const TodoInboxPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  /** Chỉ người có quyền duyệt mới thấy tab phê duyệt (khớp ProtectedRoute của /attendance/approvals). */
-  const canApprove = !!user && ['ADMIN', 'HR_ADMIN', 'MANAGER'].includes(user.role);
+  /**
+   * Chỉ người có quyền duyệt mới thấy tab phê duyệt (khớp ProtectedRoute của
+   * /attendance/approvals). Người có phạm vi quản lý thật (suy ra từ cây quản lý)
+   * cũng được — kể cả khi `role` là HR_ADMIN (HR vừa là trưởng phòng).
+   */
+  const canApprove =
+    !!user && (['ADMIN', 'HR_ADMIN', 'MANAGER'].includes(user.role) || !!user.managerScope);
+  /** HR/Admin mới xem được nguồn đơn "toàn công ty" (bộ phận NH làm fallback/escalation). */
+  const isHr = !!user && ['ADMIN', 'HR_ADMIN'].includes(user.role);
 
   const [activeTab, setActiveTab] = useState<'PERSONAL' | 'APPROVALS' | 'DONE'>('PERSONAL');
+  /**
+   * Sub-tab của "Duyệt đơn" — TÁCH 2 NGUỒN đơn:
+   * `team` = đơn của cấp dưới trực tiếp (nhóm tôi) · `company` = đơn toàn công ty.
+   * Sub-tab "Toàn công ty" chỉ hiện với HR/Admin.
+   */
+  const [approvalScope, setApprovalScope] = useState<'team' | 'company'>('team');
   const [filterPriority, setFilterPriority] = useState<'all' | 'red' | 'yellow' | 'green'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedApproval, setSelectedApproval] = useState<ApprovalRequest | null>(null);
@@ -174,13 +193,14 @@ export const TodoInboxPage: React.FC = () => {
             dept: item.dept || 'Trung tâm Công nghệ',
             submittedAt: item.submittedAt || 'Hôm nay',
             badgeText: item.badgeText || (item.slaHoursRemaining ? `Còn ${item.slaHoursRemaining}h` : 'Chờ duyệt'),
+            scope: item.scope === 'company' ? 'company' : 'team',
             details: {
               'Loại đơn': item.type || 'Phê duyệt',
               'Lý do': item.reason || 'N/A',
               'Thời hạn': item.badgeText || '48h',
             },
           }));
-          setApprovals(mapped);
+          setAllApprovals(mapped);
         }
       })
       .catch(() => {});
@@ -216,7 +236,19 @@ export const TodoInboxPage: React.FC = () => {
   }, [personalTasks.length]);
 
   // 2. Manager / HR Approval Items
+  // `allApprovals` = toàn bộ đơn chờ (cả "nhóm tôi" lẫn "toàn công ty") — giữ nguyên để
+  // chuyển sub-tab không phải gọi lại API. `approvals` = danh sách đang hiển thị theo sub-tab.
+  const [allApprovals, setAllApprovals] = useState<ApprovalRequest[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
+
+  /** Lọc danh sách hiển thị theo sub-tab đang chọn. */
+  useEffect(() => {
+    if (approvalScope === 'company') {
+      setApprovals(allApprovals.filter((a) => a.scope === 'company'));
+    } else {
+      setApprovals(allApprovals.filter((a) => a.scope !== 'company'));
+    }
+  }, [allApprovals, approvalScope]);
 
   // 3. Completed Tasks History
   const [completedList, setCompletedList] = useState<CompletedLogItem[]>([]);
@@ -269,7 +301,8 @@ export const TodoInboxPage: React.FC = () => {
       return;
     }
 
-    setApprovals((prev) => prev.filter((a) => a.id !== selectedApproval.id));
+    // Xoá khỏi danh sách GỐC — danh sách hiển thị được lọc lại qua effect theo sub-tab.
+    setAllApprovals((prev) => prev.filter((a) => a.id !== selectedApproval.id));
     setCompletedList((prev) => [
       {
         id: `local-${selectedApproval.id}`,
@@ -285,6 +318,7 @@ export const TodoInboxPage: React.FC = () => {
   };
 
   const handleBulkApproveGreen = () => {
+    // Chỉ duyệt các mục xanh của sub-tab ĐANG XEM — không đụng tới nguồn đơn khác.
     const greenItems = approvals.filter((a) => a.priority === 'green');
     if (greenItems.length === 0) {
       showToast('Không có mục kế hoạch xanh nào cần duyệt!');
@@ -296,7 +330,8 @@ export const TodoInboxPage: React.FC = () => {
       body: JSON.stringify({ requestIds: greenItems.map((g) => g.id) }),
     }).catch(() => {});
 
-    setApprovals((prev) => prev.filter((a) => a.priority !== 'green'));
+    const greenIds = new Set(greenItems.map((g) => g.id));
+    setAllApprovals((prev) => prev.filter((a) => !greenIds.has(a.id)));
     setCompletedList((prev) => [
       {
         id: `local-batch-${greenItems.length}-${prev.length}`,
@@ -670,7 +705,7 @@ export const TodoInboxPage: React.FC = () => {
             label: 'việc đang chờ',
             cls: personalTasks.length > 0 ? 'text-status-danger' : 'text-ink',
           },
-          { value: canApprove ? approvals.length : 0, label: 'đơn chờ duyệt', cls: 'text-ink' },
+          { value: canApprove ? allApprovals.length : 0, label: 'đơn chờ duyệt', cls: 'text-ink' },
           { value: completedTodayCount, label: 'đã xong hôm nay', cls: 'text-status-ok' },
           { value: overdueTasks.length, label: 'việc quá hạn', cls: 'text-status-danger' },
         ].map((s) => (
@@ -778,7 +813,7 @@ export const TodoInboxPage: React.FC = () => {
             >
               <Inbox className="hidden sm:block w-3.5 h-3.5" />
               Duyệt đơn
-              <span className={tabCountClass(activeTab === 'APPROVALS')}>{approvals.length}</span>
+              <span className={tabCountClass(activeTab === 'APPROVALS')}>{allApprovals.length}</span>
             </button>
           )}
           <button
@@ -812,6 +847,39 @@ export const TodoInboxPage: React.FC = () => {
 
           {activeTab === 'APPROVALS' && (
             <div className="space-y-4">
+              {/* Sub-tab tách 2 nguồn đơn: "Nhóm tôi" (cấp dưới trực tiếp) vs
+                  "Toàn công ty" (chỉ HR/Admin — bộ phận NH làm fallback khi không có sếp hợp lệ). */}
+              <div className="flex items-center gap-1.5 overflow-x-auto -mx-1 px-1 pb-0.5">
+                {([
+                  { key: 'team' as const, label: 'Nhóm tôi', count: allApprovals.filter((a) => a.scope !== 'company').length },
+                  ...(isHr ? [{ key: 'company' as const, label: 'Toàn công ty', count: allApprovals.filter((a) => a.scope === 'company').length }] : []),
+                ]).map((s) => {
+                  const active = approvalScope === s.key;
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => setApprovalScope(s.key)}
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] text-[12px] font-semibold border transition whitespace-nowrap ${
+                        active
+                          ? 'bg-accent-soft border-accent-line text-accent-dark'
+                          : 'bg-surface border-line text-ink-secondary hover:bg-canvas'
+                      }`}
+                      title={
+                        s.key === 'team'
+                          ? 'Đơn của cấp dưới trực tiếp — phần bạn phải duyệt với tư cách quản lý'
+                          : 'Đơn toàn công ty — bộ phận Nhân sự xử lý khi đơn không có quản lý hợp lệ'
+                      }
+                    >
+                      {s.label}
+                      <span className={`text-[11px] font-bold ${active ? 'text-accent-dark' : 'text-ink-muted'}`}>
+                        {s.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Bộ lọc ưu tiên */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[

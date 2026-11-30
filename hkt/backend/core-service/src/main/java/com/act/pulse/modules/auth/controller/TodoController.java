@@ -392,7 +392,19 @@ public class TodoController {
         return items;
     }
 
-    /** Đơn đang chờ chính {@code approverId} duyệt — dùng chung cho Todo Inbox và /todos/approvals. */
+    /**
+     * Đơn đang chờ chính {@code approverId} duyệt — dùng chung cho Todo Inbox và /todos/approvals.
+     * <p><b>Hai nguồn độc lập:</b></p>
+     * <ul>
+     *   <li><b>Nhóm tôi</b> — đơn của cấp dưới trực tiếp (suy ra từ {@code manager_id}).
+     *       Đây là nguồn duy nhất áp dụng cho MỌI người có phạm vi quản lý, kể cả HR
+     *       vừa là trưởng phòng — vì đó là đơn họ phải duyệt với tư cách sếp.</li>
+     *   <li><b>Toàn công ty</b> — chỉ dành cho HR/Admin: đơn mà bộ phận nhân sự làm
+     *       fallback/escalation khi không có sếp hợp lệ.</li>
+     * </ul>
+     * Trước đây HR thấy TẤT CẢ đơn công ty gộp chung, nên không phân biệt được đơn nào
+     * của nhóm mình với đơn cần xử lý toàn công ty.
+     */
     private List<RequestEntity> pendingApprovalsFor(UUID approverId) {
         User me = userRepository.findById(approverId).orElse(null);
         if (me == null) return List.of();
@@ -410,6 +422,45 @@ public class TodoController {
                 .toList();
         if (managed.isEmpty()) return List.of();
         return requestRepository.findByUserIdInAndStatusOrderByCreatedAtDesc(managed, "PENDING_APPROVAL");
+    }
+
+    /**
+     * Đơn chờ duyệt của RIÊNG nhóm tôi — cấp dưới trực tiếp, suy ra từ cây quản lý.
+     * <p>Không phụ thuộc {@code role}: HR vừa là trưởng phòng thì đây vẫn là các đơn
+     * họ phải duyệt với tư cách sếp, tách bạch khỏi phần "toàn công ty" của bộ phận NH.</p>
+     */
+    private List<RequestEntity> pendingApprovalsForMyTeam(UUID approverId) {
+        if (approverId == null) return List.of();
+        List<UUID> managed = userRepository.findAll().stream()
+                .filter(u -> approverId.equals(u.getManagerId()))
+                .map(User::getId)
+                .toList();
+        if (managed.isEmpty()) return List.of();
+        return requestRepository.findByUserIdInAndStatusOrderByCreatedAtDesc(managed, "PENDING_APPROVAL");
+    }
+
+    /**
+     * Đơn chờ duyệt toàn công ty — chỉ HR/Admin mới xem (bộ phận nhân sự làm fallback
+     * khi đơn không có sếp hợp lệ, và chốt kỳ công).
+     * <p><b>LOẠI TRỪ</b> đơn của cấp dưới trực tiếp — những đơn đó đã nằm ở tab
+     * "Nhóm tôi". Nếu không loại trừ, HR vừa là trưởng phòng sẽ thấy cùng một đơn ở
+     * cả 2 tab, và 2 tab trở nên không phân biệt được.
+     */
+    private List<RequestEntity> pendingApprovalsCompanyWide(UUID approverId) {
+        User me = userRepository.findById(approverId).orElse(null);
+        if (me == null) return List.of();
+        boolean hr = "HR_ADMIN".equals(me.getRole()) || "ADMIN".equals(me.getRole());
+        if (!hr) return List.of();
+        java.util.Set<UUID> myTeam = new java.util.HashSet<>(userRepository.findAll().stream()
+                .filter(u -> approverId.equals(u.getManagerId()))
+                .map(User::getId)
+                .toList());
+        return requestRepository.findAll().stream()
+                .filter(r -> "PENDING_APPROVAL".equalsIgnoreCase(r.getStatus()))
+                .filter(r -> !myTeam.contains(r.getUserId()))
+                .sorted(Comparator.comparing(RequestEntity::getCreatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
     }
 
     @GetMapping("/my-tasks")
@@ -518,11 +569,27 @@ public class TodoController {
         return "Việc đã hoàn tất";
     }
 
+    /**
+     * Tab Chờ Duyệt — TÁCH 2 NGUỒN đơn:
+     * <ul>
+     *   <li>{@code scope=team} (mặc định) — đơn của cấp dưới trực tiếp ("Nhóm tôi").</li>
+     *   <li>{@code scope=company} — đơn toàn công ty, chỉ HR/Admin xem được.</li>
+     * </ul>
+     * Không truyền {@code scope} thì trả về gộp cả 2 (mỗi dòng có {@code scope} để FE tách tab).
+     */
     @GetMapping("/approvals")
-    @Operation(summary = "Tab Chờ Duyệt của Quản lý (CORE-TODO-02)")
-    public ApiResponse<List<Map<String, Object>>> getApprovals() {
+    @Operation(summary = "Tab Chờ Duyệt — tách 'Nhóm tôi' và 'Toàn công ty' (CORE-TODO-02)")
+    public ApiResponse<List<Map<String, Object>>> getApprovals(
+            @RequestParam(required = false) String scope) {
         UUID me = CurrentUser.userId();
-        List<RequestEntity> pendingList = me == null ? Collections.emptyList() : pendingApprovalsFor(me);
+        List<RequestEntity> pendingList;
+        if ("team".equalsIgnoreCase(scope)) {
+            pendingList = me == null ? Collections.emptyList() : pendingApprovalsForMyTeam(me);
+        } else if ("company".equalsIgnoreCase(scope)) {
+            pendingList = me == null ? Collections.emptyList() : pendingApprovalsCompanyWide(me);
+        } else {
+            pendingList = me == null ? Collections.emptyList() : pendingApprovalsFor(me);
+        }
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (RequestEntity r : pendingList) {
@@ -549,10 +616,20 @@ public class TodoController {
             m.put("priority", slaHoursRemaining < 12 ? "red" : slaHoursRemaining < 36 ? "yellow" : "green");
             m.put("badgeText", slaHoursRemaining <= 0 ? "Quá hạn SLA" : "Còn " + slaHoursRemaining + "h");
             m.put("submittedAt", r.getCreatedAt() != null ? r.getCreatedAt().toString() : "Hôm nay");
+            // Đơn này nằm trong nhóm tôi (cấp dưới trực tiếp) hay phần toàn công ty?
+            m.put("scope", isDirectReportOf(me, r.getUserId()) ? "team" : "company");
             rows.add(m);
         }
 
         return ApiResponse.ok(rows, "Lấy danh sách đơn chờ duyệt thành công");
+    }
+
+    /** Đơn này có thuộc cấp dưới trực tiếp của {@code approverId} không. */
+    private boolean isDirectReportOf(UUID approverId, UUID requestUserId) {
+        if (approverId == null || requestUserId == null) return false;
+        return userRepository.findById(requestUserId)
+                .map(u -> approverId.equals(u.getManagerId()))
+                .orElse(false);
     }
 
     @PostMapping("/approvals/{id}/action")

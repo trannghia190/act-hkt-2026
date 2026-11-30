@@ -169,12 +169,32 @@ export const DEFAULT_BADGES: Record<string, number> = {
 };
 
 /**
- * Trả về cấu hình NavGroup[] theo vai trò của người dùng
+ * Trả về cấu hình NavGroup[] theo vai trò + phạm vi quản lý của người dùng.
+ *
+ * `role` = quyền hệ thống (thấy phạm vi nào trong hệ thống).
+ * `managerScope` = có phạm vi quản lý thật hay không (suy ra từ cây quản lý:
+ * có cấp dưới trực tiếp hoặc dẫn nhóm).
+ *
+ * Hai chiều độc lập nên phải GỘP: một HR vừa là trưởng phòng (`role=HR_ADMIN` +
+ * `managerScope=true`) cần CẢ nhóm menu Quản lý lẫn nhóm menu HR — trước đây chỉ chọn
+ * 1 variant theo role nên nhóm Quản lý bị mất.
  */
-export function getNavForRole(role?: string): NavGroup[] {
+export function getNavForRole(role?: string, managerScope?: boolean): NavGroup[] {
   const norm = (role || '').toUpperCase();
-  if (norm === 'ADMIN') return VARIANTS.admin;
-  if (norm === 'HR_ADMIN' || norm === 'HR') return VARIANTS.hr;
-  if (norm === 'MANAGER') return VARIANTS.manager;
+  const isAdmin = norm === 'ADMIN';
+  const isHr = isAdmin || norm === 'HR_ADMIN' || norm === 'HR';
+
+  // Admin vốn đã gộp sẵn cả 2 nhóm — không cần gộp thêm.
+  if (isAdmin) return VARIANTS.admin;
+
+  // Cờ "có phạm vi quản lý" suy ra từ cây quản lý. NHƯNG role=MANAGER vẫn giữ
+  // nhóm menu Quản lý như trước: đây là quyền hệ thống HR đã gán, không nên mất
+  // đi chỉ vì cây quản lý chưa có cấp dưới (mới được gán). Nội dung bên trong
+  // (danh sách đơn cần duyệt) vẫn lọc theo cây ở backend.
+  const hasManagerScope = !!managerScope || norm === 'MANAGER';
+
+  if (isHr && hasManagerScope) return mergeGroups(COMMON_GROUPS, MANAGER_GROUPS, HR_GROUPS);
+  if (isHr) return VARIANTS.hr;
+  if (hasManagerScope) return VARIANTS.manager;
   return VARIANTS.employee;
 }

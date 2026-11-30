@@ -19,7 +19,10 @@ import { useActiveCycle } from '../../../hooks/useActiveCycle';
 export const OKRAssessmentPage: React.FC = () => {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const isManager = ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || ''));
+  // Có phạm vi quản lý thật (suy ra từ cây quản lý) cũng được chấm điểm cho cấp dưới —
+  // không chỉ `role === 'MANAGER'`.
+  const isManager =
+    ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || '')) || !!user?.managerScope;
   const [teamRows, setTeamRows] = useState<TeamRow[]>([]);
   const [selectedCode, setSelectedCode] = useState(searchParams.get('employeeCode') || user?.employeeCode || '');
   const [toast, setToast] = useState<string | null>(null);
@@ -188,7 +191,9 @@ export const OKRAssessmentPage: React.FC = () => {
 export const AssessmentPageRoute: React.FC = () => {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const isManager = ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || ''));
+  // Có phạm vi quản lý thật (suy ra từ cây quản lý) cũng được chấm điểm cho cấp dưới.
+  const isManager =
+    ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || '')) || !!user?.managerScope;
   const code = searchParams.get('employeeCode') || '';
 
   if (!isManager || !code || code === user?.employeeCode) {

@@ -201,9 +201,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const wasOpenRef = useRef(false);
 
   const role = useMemo(() => (user?.role || 'EMPLOYEE').toUpperCase(), [user?.role]);
+  /**
+   * Role HIỆU DỤNG cho việc lọc mục: nếu người dùng có phạmvi quản lý thật
+   * (suy ra từ cây quản lý) thì coi như MANAGER — để HR vừa là trưởng phòng
+   * vẫn thấy các mục Duyệt đơn / Duyệt OKR của nhóm mình trong Command Palette.
+   */
+  const effectiveRole = useMemo(() => {
+    if (user?.managerScope) return 'MANAGER';
+    return role;
+  }, [role, user?.managerScope]);
   const visibleCatalog = useMemo(
-    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.includes(role) : true)),
-    [role]
+    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.includes(effectiveRole) : true)),
+    [effectiveRole]
   );
 
   const defaultResults = useMemo(() => {
@@ -290,7 +299,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                 kind: item.kind || 'page',
                 url: item.url,
               }))
-              .filter((item: SearchResultItem) => canAccessUrl(item.url, role))
+              .filter((item: SearchResultItem) => canAccessUrl(item.url, effectiveRole))
             : [];
 
           setSearchResults(dedupeResults([...actionMatches, ...apiItems, ...localMatches]).slice(0, 15));

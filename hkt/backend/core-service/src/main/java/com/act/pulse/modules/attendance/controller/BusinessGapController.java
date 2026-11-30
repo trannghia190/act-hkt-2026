@@ -40,6 +40,7 @@ import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.attendance.service.TimesheetSymbols;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
+import com.act.pulse.modules.auth.service.ManagerScopeService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -82,6 +83,7 @@ public class BusinessGapController {
     private final RequestAttachmentRepository requestAttachmentRepository;
     private final RuleService ruleService;
     private final ObjectMapper objectMapper;
+    private final ManagerScopeService managerScopeService;
 
     @GetMapping("/attendance/status")
     @Operation(summary = "Trạng thái chấm công hiện tại của nhân viên")
@@ -553,12 +555,12 @@ public class BusinessGapController {
             scopeLabel = "HR — toàn công ty";
         } else {
             User self = userRepository.findById(me).orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
-            java.util.Set<UUID> ledTeamIds = new java.util.HashSet<>();
-            for (var team : teamRepository.findAll()) {
-                if (me.equals(team.getLeaderId())) ledTeamIds.add(team.getId());
-            }
-            boolean isTeamLead = !ledTeamIds.isEmpty();
-            if ("MANAGER".equals(role) || isTeamLead) {
+            java.util.Set<UUID> ledTeamIds = new java.util.HashSet<>(managerScopeService.ledTeamIds(me));
+            // Phạm vi quản lý suy ra từ CÂY QUẢN LÝ (có cấp dưới trực tiếp hoặc dẫn nhóm),
+            // không đọc `role` — nếu đọc `role` thì một người có cấp dưới nhưng role=EMPLOYEE
+            // sẽ không thấy cấp dưới của mình.
+            boolean hasManagerScope = managerScopeService.isManagerScope(me);
+            if (hasManagerScope) {
                 java.util.Set<UUID> teamIds = new java.util.HashSet<>(ledTeamIds);
                 if (self.getTeamId() != null) teamIds.add(self.getTeamId());
                 java.util.Set<UUID> direct = new java.util.HashSet<>();
@@ -572,7 +574,9 @@ public class BusinessGapController {
                     if (direct.contains(u.getId()) || inTeam) result.add(u);
                 }
                 visible = result;
-                scopeLabel = "MANAGER".equals(role) ? "Quản lý — cấp dưới trực tiếp & nhóm" : "Trưởng nhóm — nhóm mình";
+                scopeLabel = managerScopeService.hasDirectReports(me)
+                        ? "Quản lý — cấp dưới trực tiếp & nhóm"
+                        : "Trưởng nhóm — nhóm mình";
             } else {
                 visible = self.getTeamId() == null ? List.of(self) : userRepository.findByTeamId(self.getTeamId());
                 scopeLabel = "Thành viên — nhóm của mình";

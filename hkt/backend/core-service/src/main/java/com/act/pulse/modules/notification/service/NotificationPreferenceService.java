@@ -1,6 +1,7 @@
 package com.act.pulse.modules.notification.service;
 
 import com.act.pulse.modules.attendance.service.RuleService;
+import com.act.pulse.modules.auth.service.ManagerScopeService;
 import com.act.pulse.modules.notification.entity.NotificationPreference;
 import com.act.pulse.modules.notification.repository.NotificationPreferenceRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -30,6 +31,7 @@ public class NotificationPreferenceService {
     private final NotificationPreferenceRepository preferenceRepository;
     private final RuleService ruleService;
     private final ObjectMapper objectMapper;
+    private final ManagerScopeService managerScopeService;
 
     /** Cấu hình đã resolve (mặc định + tuỳ biến) cho một user — dùng nội bộ dispatcher. */
     public record ResolvedPrefs(UUID userId,
@@ -80,8 +82,7 @@ public class NotificationPreferenceService {
             fresh.setQuietHoursEnabled(ruleService.getBoolean("notification", "quiet_hours_enabled", true));
             fresh.setQuietHoursStart(parseTime(ruleService.getString("notification", "quiet_hours_start", "21:00")));
             fresh.setQuietHoursEnd(parseTime(ruleService.getString("notification", "quiet_hours_end", "07:00")));
-            fresh.setMaxPushPerDay(ruleService.getInt("notification", "max_push_per_day",
-                    "MANAGER".equalsIgnoreCase(role) ? 5 : 3));
+            fresh.setMaxPushPerDay(defaultMaxPushPerDay(userId, role));
             fresh.setDedupeHours(ruleService.getInt("notification", "dedupe_window_hours", 12));
             fresh.setPushEnabled(true);
             fresh.setEvents(writeJson(NotificationEventCatalog.defaultChannelMap()));
@@ -188,13 +189,35 @@ public class NotificationPreferenceService {
                 ruleService.getBoolean("notification", "quiet_hours_enabled", true),
                 parseTime(ruleService.getString("notification", "quiet_hours_start", "21:00")),
                 parseTime(ruleService.getString("notification", "quiet_hours_end", "07:00")),
-                ruleService.getInt("notification", "max_push_per_day", "MANAGER".equalsIgnoreCase(role) ? 5 : 3),
+                defaultMaxPushPerDay(userId, role),
                 ruleService.getInt("notification", "dedupe_window_hours", 12),
                 true,
                 NotificationEventCatalog.defaultChannelMap());
     }
 
     // ── helper ──────────────────────────────────────────────────────────────
+    /**
+     * Hạn mức push mặc định/ngày.
+     * <p>Hai field trong rule {@code notification} (HR cấu hình được trên UI Bộ quy tắc):
+     * <ul>
+     *   <li>{@code max_push_per_day} — áp dụng cho nhân viên (mặc định 3).</li>
+     *   <li>{@code manager_max_push_per_day} — áp dụng cho người có phạm vi quản lý
+     *       (mặc định 5).</li>
+     * </ul>
+     * Phạm vi quản lý suy ra từ cây quản lý (có cấp dưới trực tiếp / dẫn nhóm) — không đọc
+     * {@code role}, vì một HR vừa là trưởng phòng (role=HR_ADMIN) vẫn cần hạn mức cao
+     * hơn vì nhóm của họ gom nhiều việc hơn. Khi không có {@code userId} (request chưa đăng
+     * nhập) thì lùi về {@code role} cho đúng như cũ.</p>
+     */
+    private int defaultMaxPushPerDay(UUID userId, String role) {
+        boolean managerScope = userId != null
+                ? managerScopeService.isManagerScope(userId)
+                : "MANAGER".equalsIgnoreCase(role);
+        return ruleService.getInt("notification",
+                managerScope ? "manager_max_push_per_day" : "max_push_per_day",
+                managerScope ? 5 : 3);
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Map<String, Boolean>> readChannels(String json) {
         if (json == null || json.isBlank()) return new LinkedHashMap<>(NotificationEventCatalog.defaultChannelMap());

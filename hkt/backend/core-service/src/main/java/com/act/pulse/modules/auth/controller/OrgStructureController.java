@@ -22,6 +22,7 @@ import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.attendance.repository.TeamRepository;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
+import com.act.pulse.modules.auth.service.ManagerScopeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.*;
@@ -63,6 +64,9 @@ public class OrgStructureController {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private ManagerScopeService managerScopeService;
 
     @Autowired
     private LeaveAccrualService leaveAccrualService;
@@ -2296,17 +2300,18 @@ public class OrgStructureController {
         String currentRole = CurrentUser.role();
         UUID currentUserId = CurrentUser.userId();
         boolean isHr = CurrentUser.isHr();
-        boolean isManager = "MANAGER".equalsIgnoreCase(currentRole);
+        // Phạm vi quản lý suy ra từ CÂY QUẢN LÝ (có cấp dưới trực tiếp hoặc dẫn nhóm),
+        // không đọc `role` — để một HR vừa là trưởng phòng vẫn tìm được người trong nhóm mình.
+        boolean isManager = currentUserId != null && managerScopeService.isManagerScope(currentUserId);
 
         // Find allowed team members if Manager
         Set<UUID> managerAllowedUserIds = new HashSet<>();
         if (isManager && currentUserId != null) {
             managerAllowedUserIds.add(currentUserId);
-            // Find teams where user is leader or member
-            List<Team> teams = teamRepository.findAll().stream()
-                    .filter(t -> currentUserId.equals(t.getLeaderId()))
-                    .collect(Collectors.toList());
-            Set<UUID> teamIds = teams.stream().map(Team::getId).collect(Collectors.toSet());
+            // Cấp dưới trực tiếp (có thể khác nhóm với nhóm mình dẫn)
+            managerAllowedUserIds.addAll(managerScopeService.directReportIds(currentUserId));
+            // Thành viên các nhóm mình dẫn
+            Set<UUID> teamIds = new HashSet<>(managerScopeService.ledTeamIds(currentUserId));
             userRepository.findAll().stream()
                     .filter(u -> u.getTeamId() != null && teamIds.contains(u.getTeamId()))
                     .forEach(u -> managerAllowedUserIds.add(u.getId()));
@@ -2467,7 +2472,10 @@ public class OrgStructureController {
     public ApiResponse<List<Map<String, String>>> quickActions() {
         String role = CurrentUser.role();
         boolean isHr = CurrentUser.isHr();
-        boolean isManager = "MANAGER".equalsIgnoreCase(role);
+        // Phạm vi quản lý suy ra từ cây quản lý, không đọc `role` — HR vừa là trưởng phòng
+        // vẫn phải có hành động duyệt đơn / xem lịch nhóm của nhóm mình.
+        UUID currentUserId = CurrentUser.userId();
+        boolean isManager = currentUserId != null && managerScopeService.isManagerScope(currentUserId);
 
         List<Map<String, String>> actions = new ArrayList<>();
         actions.add(Map.of("action", "CHECK_IN", "label", "Chấm công vào/ra ngay", "url", "/attendance/checkin"));

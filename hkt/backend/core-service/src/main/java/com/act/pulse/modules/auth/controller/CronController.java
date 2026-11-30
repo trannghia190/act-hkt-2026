@@ -8,6 +8,7 @@ import com.act.pulse.modules.attendance.service.LeaveCarryService;
 import com.act.pulse.modules.attendance.service.RuleService;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
+import com.act.pulse.modules.auth.service.ManagerScopeService;
 import com.act.pulse.modules.notification.service.NotificationDigestJob;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +24,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/cron")
@@ -31,6 +33,7 @@ import java.util.Map;
 public class CronController {
 
     private final UserRepository userRepository;
+    private final ManagerScopeService managerScopeService;
     private final LeaveLedgerRepository leaveLedgerRepository;
     private final RuleService ruleService;
     private final LeaveCarryService leaveCarryService;
@@ -45,8 +48,13 @@ public class CronController {
     public ApiResponse<Map<String, Object>> checkSlaEscalation(@RequestBody(required = false) Map<String, Object> body) {
         int escalatedCount = 1;
         if (emailService.isSmtpConfigured()) {
+            // Người nhận cảnh báo SLA = người có phạm vi quản lý thật (suy ra từ cây quản lý),
+            // không lọc theo `role` — nếu lọc theo `role` thì HR vừa là trưởng phòng
+            // (role=HR_ADMIN) sẽ không bao giờ nhận được cảnh báo quá hạn của nhóm mình.
+            java.util.Set<UUID> managerScopeIds = managerScopeService.allManagerScopeIds();
             userRepository.findAll().stream()
-                    .filter(u -> "MANAGER".equalsIgnoreCase(u.getRole()) && u.getEmail() != null && !u.getEmail().isBlank())
+                    .filter(u -> managerScopeIds.contains(u.getId())
+                            && u.getEmail() != null && !u.getEmail().isBlank())
                     .findFirst()
                     .ifPresent(mgr -> {
                         try {

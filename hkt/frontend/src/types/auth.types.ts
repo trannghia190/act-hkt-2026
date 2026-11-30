@@ -5,6 +5,12 @@ export interface AuthUser {
   fullName: string;
   email: string;
   role: UserRole;
+  /**
+   * Có phạm vi quản lý hay không — suy ra từ cây quản lý (có cấp dưới trực tiếp hoặc
+   * dẫn nhóm), KHÔNG phải từ `role`. Một HR vừa là trưởng phòng (`role=HR_ADMIN`)
+   * vẫn có `managerScope=true` và vẫn thấy nhóm menu Quản lý.
+   */
+  managerScope?: boolean;
   department?: string;
   team?: string;
   avatarUrl?: string;

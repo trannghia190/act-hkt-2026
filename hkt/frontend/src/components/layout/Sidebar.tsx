@@ -142,8 +142,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   };
 
-  // Lấy danh sách menu theo đúng vai trò (Employee ⊂ Manager ⊂ HR) từ một nguồn cấu hình duy nhất
-  const navGroups = getNavForRole(user?.role);
+  // Lấy danh sách menu theo vai trò + phạm vi quản lý (Employee ⊂ Manager ⊂ HR).
+  // `managerScope` suy ra từ cây quản lý — để 1 tài khoản vừa là HR vừa là sếp thấy cả 2 nhóm.
+  const navGroups = getNavForRole(user?.role, user?.managerScope);
 
   // Render Sidebar inner content
   const renderSidebarContent = (collapsed: boolean, isMobile: boolean = false) => {

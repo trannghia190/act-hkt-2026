@@ -24,7 +24,7 @@ API = "http://localhost:8080/api/v1"
 EMP = "ZZTODO01"
 EMP_UID = "f0000000-0000-0000-0000-000000000901"
 MGR_UID = "d0000000-0000-0000-0000-000000000002"
-TEAM_UID = "b0000000-0000-0000-0000-000000000011"
+TEAM_UID = "b0000000-0000-0000-0000-000000000001"
 SHIFT_UID = "c0000000-0000-0000-0000-000000000001"
 # Cửa sổ quét của service = deadline_working_days(3) + 3 → 6 ngày làm việc gần nhất.
 LOOKBACK_DAYS = 6
@@ -56,6 +56,21 @@ def login(code):
     return js["data"]["accessToken"]
 
 
+def rule_value(hr_token, key):
+    st, js = call("GET", "/rules", hr_token)
+    assert st == 200, (st, js)
+    rule = next((r for r in js["data"] if r["ruleKey"] == key), None)
+    assert rule is not None, f"không tìm thấy rule {key}"
+    return json.loads(rule["currentValue"])
+
+
+def save_rule(hr_token, key, value, reason):
+    st, js = call("PUT", f"/rules/{key}", hr_token, body={
+        "currentValue": json.dumps(value), "changeReason": reason,
+        "effectiveFrom": date.today().isoformat()})
+    assert st == 200, (key, st, js)
+
+
 def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name + ("" if cond else " — " + str(extra)[:600]))
     if not cond:
@@ -72,15 +87,27 @@ def by_kind(items, kind):
     return [i for i in items if i.get("kind") == kind]
 
 
+def holiday_dates():
+    """Ngày lễ trong bảng holidays — service loại các ngày này khỏi cửa sổ quét."""
+    out = subprocess.run(
+        ["psql", "-h", "127.0.0.1", "-d", "pulse_db", "-tAc",
+         "select holiday_date from holidays"],
+        capture_output=True, text=True).stdout
+    return {date.fromisoformat(x.strip()) for x in out.splitlines() if x.strip()}
+
+
+HOLIDAYS = holiday_dates()
+
+
 def prev_working_day(d):
     d -= timedelta(days=1)
-    while d.weekday() >= 5:
+    while d.weekday() >= 5 or d in HOLIDAYS:
         d -= timedelta(days=1)
     return d
 
 
 def working_days_back(n):
-    """n ngày làm việc gần nhất, mới nhất trước."""
+    """n ngày làm việc gần nhất, mới nhất trước (bỏ cuối tuần VÀ ngày lễ)."""
     out = []
     d = date.today()
     for _ in range(n):
@@ -90,13 +117,27 @@ def working_days_back(n):
 
 
 today = date.today()
-# Cửa sổ quét của service = hôm nay + 5 ngày làm việc trước (deadline_working_days + 3).
-scan_days = [today] + working_days_back(LOOKBACK_DAYS - 1)   # [hôm nay ... xa nhất]
-open_day = scan_days[1]        # ngày làm việc gần nhất → còn nộp được
-expired_day = scan_days[-1]    # ngày xa nhất trong cửa sổ → đã quá hạn
 dispute_deadline = (today + timedelta(days=1)).isoformat() + " 23:59"
 
 try:
+    # ── Nới hạn bổ sung công để có ngày "còn nộp được" XÁC ĐỊNH ─────────────
+    # Hạn nộp đơn tính theo NGÀY LỊCH (workDate + deadline_working_days ngày,
+    # khớp bộ chặn ở RequestController). Với hạn mặc định 3 ngày, sẽ có lúc KHÔNG
+    # còn ngày làm việc nào "còn nộp được" (vd hôm nay là thứ 2 mà thứ 6 vừa là
+    # ngày lễ) → test không deterministic. Nới hạn lên 10 ngày để luôn có:
+    #   • open_day   = ngày làm việc gần nhất trong cửa sổ (còn nộp được)
+    #   • expired_day = ngày xa nhất trong cửa sổ (đã quá hạn)
+    # Cửa sổ quét của service = deadline_working_days + 3 ngày làm việc.
+    hr_token = login("01HR")
+    makeup_original = rule_value(hr_token, "makeup")
+    TEST_DEADLINE_DAYS = 10
+    save_rule(hr_token, "makeup",
+              dict(makeup_original, deadline_working_days=TEST_DEADLINE_DAYS),
+              "Test: nới hạn bổ sung công để có ngày còn nộp được xác định")
+    scan_days = [today] + working_days_back(TEST_DEADLINE_DAYS + 3 - 1)
+    open_day = scan_days[1]        # ngày làm việc gần nhất → còn nộp được
+    expired_day = scan_days[-1]    # ngày xa nhất trong cửa sổ → đã quá hạn
+
     # ── Nhân viên test sạch: đủ log chấm công, chưa có hồ sơ OKR ─────────────
     psql(f"delete from refresh_tokens where user_id='{EMP_UID}'", check=False)
     psql(f"delete from users where employee_code='{EMP}'")
@@ -246,6 +287,12 @@ try:
 
     print("\nALL TODO INBOX SOURCE TESTS PASSED")
 finally:
+    # Trả lại cấu hình hạn bổ sung công gốc — test khác có thể chạy sau.
+    try:
+        save_rule(login("01HR"), "makeup", makeup_original,
+                  "Test: khôi phục cấu hình hạn bổ sung công")
+    except Exception:
+        pass
     psql(f"delete from attendance_logs where user_id='{EMP_UID}'", check=False)
     psql(f"delete from requests where user_id='{EMP_UID}'", check=False)
     psql(f"delete from timesheets where user_id='{EMP_UID}'", check=False)

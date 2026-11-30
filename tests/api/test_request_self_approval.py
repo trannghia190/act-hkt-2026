@@ -76,6 +76,10 @@ def create_adjust(token, reason):
 
 
 MGR_TOKEN = login(MGR)
+# 2026NEW được seed với must_change_password=TRUE (PENDING_ACTIVATION) → mọi API bị
+# chặn 403 "Vui lòng đổi mật khẩu". Chuẩn bị lại cho test (đổi mật khẩu ở lần đăng
+# nhập đầu chỉ là trạng thái onboarding, không liên quan nghiệp vụ tự duyệt).
+psql(f"update users set must_change_password = false where employee_code = '{EMP}'")
 EMP_TOKEN = login(EMP)
 HR_TOKEN = login('01HR')
 
@@ -133,6 +137,8 @@ try:
           status == 400 and 'quản lý' in json.dumps(j, ensure_ascii=False), str(j)[:200])
 finally:
     save_rule(HR_TOKEN, original, 'Test: khôi phục cấu hình luồng duyệt')
+    # Trả lại trạng thái onboarding gốc của nhân viên test.
+    psql(f"update users set must_change_password = true where employee_code = '{EMP}'")
     for rid in created:
         psql(f"delete from request_attachments where request_id='{rid}'")
         psql(f"delete from requests where id='{rid}'")

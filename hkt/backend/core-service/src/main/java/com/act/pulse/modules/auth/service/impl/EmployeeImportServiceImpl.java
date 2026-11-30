@@ -816,18 +816,57 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 + "\" (định dạng hợp lệ: dd/MM/yyyy hoặc yyyy-MM-dd)");
     }
 
-    private String normalizeRole(String input) {
+    /**
+     * Chuẩn hóa cột "Vai trò" trong file Excel thành role hệ thống.
+     * <p>Chỉ nhận diện các giá trị role hợp lệ ({@code EMPLOYEE} / {@code MANAGER} /
+     * {@code HR_ADMIN} / {@code ADMIN}) và các tên tiếng Việt tương ứng.
+     * <p><b>Không suy đoán từ chức danh "Trưởng ..."</b>: trưởng nhóm / trưởng phòng là
+     * vị trí trong cây quản lý, KHÔNG phải quyền hệ thống — vai trò quản lý suy ra từ
+     * {@code manager_id} / {@code teams.leader_id} (xem {@code ManagerScopeService}).
+     * Trước đây "Trưởng phòng Nhân sự" bị map thành {@code MANAGER}, làm mất quyền
+     * {@code HR_ADMIN} của người đó; nay "Trưởng phòng Nhân sự" vẫn ra {@code HR_ADMIN}.
+     * <p>Cột trống -> {@code EMPLOYEE} (mức quyền thấp nhất, an toàn).
+     */
+    static String normalizeRole(String input) {
         if (input == null || input.isBlank()) return "EMPLOYEE";
         String upper = input.toUpperCase().trim();
-        if (upper.contains("ADMIN") || upper.contains("QUẢN TRỊ") || upper.contains("QUAN TRI")) {
-            return "ADMIN";
+        // Nhận diện chính xác mã role trước — tránh "HR_ADMIN" bị bắt bởi "ADMIN".
+        switch (upper) {
+            case "ADMIN":
+            case "QUẢN TRỊ VIÊN":
+            case "QUAN TRI VIEN":
+                return "ADMIN";
+            case "HR_ADMIN":
+            case "HR":
+            case "NHÂN SỰ":
+            case "NHAN SU":
+            case "QUẢN TRỊ NHÂN SỰ":
+            case "QUAN TRI NHAN SU":
+                return "HR_ADMIN";
+            case "MANAGER":
+            case "QUẢN LÝ":
+            case "QUAN LY":
+            case "CẤP QUẢN LÝ":
+            case "CAP QUAN LY":
+                return "MANAGER";
+            case "EMPLOYEE":
+            case "NHÂN VIÊN":
+            case "NHAN VIEN":
+                return "EMPLOYEE";
+            default:
+                break;
         }
-        if (upper.contains("HR") || upper.contains("NHÂN SỰ") || upper.contains("NHAN SU")) {
-            return "HR_ADMIN";
-        }
-        if (upper.contains("MANAGER") || upper.contains("QUẢN LÝ") || upper.contains("QUAN LY") || upper.contains("TRƯỞNG") || upper.contains("TRUONG")) {
-            return "MANAGER";
-        }
+        // Chuỗi tự do — nhận diện theo từ khóa.
+        // THỨ TỰ QUAN TRỌNG: kiểm tra "NHÂN SỰ" TRƯỚC "QUẢN TRỊ", vì "Quản trị nhân sự"
+        // chứa cả hai — trước đây bị map thành ADMIN (toàn quyền hệ thống) thay vì
+        // HR_ADMIN (quản trị nhân sự), làm lộ quyền vượt cấp.
+        if (upper.contains("HR") || upper.contains("NHÂN SỰ") || upper.contains("NHAN SU")) return "HR_ADMIN";
+        if (upper.contains("QUẢN TRỊ") || upper.contains("QUAN TRI")) return "ADMIN";
+        if (upper.contains("QUẢN LÝ") || upper.contains("QUAN LY")) return "MANAGER";
+        // Chức danh "Trưởng ..." — vị trí trong cây quản lý, KHÔNG phải quyền hệ thống.
+        // Vai trò quản lý suy ra từ manager_id / teams.leader_id (ManagerScopeService),
+        // nên cột Vai trò để trống vẫn an toàn: quyền sếp đến từ cây, không từ role.
+        if (upper.contains("TRƯỞNG") || upper.contains("TRUONG")) return "MANAGER";
         return "EMPLOYEE";
     }
 

@@ -6,6 +6,7 @@ import com.act.pulse.modules.attendance.entity.LeaveType;
 import com.act.pulse.modules.attendance.repository.LeaveBalanceSnapshotRepository;
 import com.act.pulse.modules.attendance.repository.LeaveLedgerRepository;
 import com.act.pulse.modules.attendance.repository.LeaveTypeRepository;
+import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /** Bút toán đối soát ngày lễ phải được trừ khỏi "đã dùng", bút toán tay thì không. */
@@ -32,10 +34,10 @@ class LeaveBalanceServiceTest {
 
     @Mock private LeaveTypeRepository leaveTypeRepository;
     @Mock private LeaveLedgerRepository leaveLedgerRepository;
-    @Mock private UserRepository userRepository;
     @Mock private RuleService ruleService;
     @Mock private LeaveCarryService leaveCarryService;
     @Mock private LeaveBalanceSnapshotRepository snapshotRepository;
+    @Mock private UserRepository userRepository;
 
     private LeaveBalanceService service;
     private final UUID userId = UUID.randomUUID();
@@ -44,14 +46,16 @@ class LeaveBalanceServiceTest {
     @BeforeEach
     void setUp() {
         service = new LeaveBalanceService(leaveTypeRepository, leaveLedgerRepository,
-                userRepository, ruleService, leaveCarryService, snapshotRepository);
+                ruleService, leaveCarryService, snapshotRepository, userRepository);
         when(leaveTypeRepository.findAll()).thenReturn(List.of(
                 LeaveType.builder().code("AL").name("Phép năm").deductsAnnualLeave(true).build(),
                 LeaveType.builder().code("S").name("Nghỉ ốm").deductsAnnualLeave(false).build()));
-        when(userRepository.findById(userId)).thenReturn(Optional.empty());
         when(ruleService.get("leave_position_bonus")).thenReturn(Map.of());
         when(leaveCarryService.stateOf(anyList(), any())).thenReturn(emptyCarry());
         when(leaveCarryService.rule()).thenReturn(new LeaveCarryCalculator.Rule("01-01", "04-01", 0, true));
+        // Mặc định chưa có hồ sơ nhân viên -> không suy ra được chức danh -> không có phép chức vụ.
+        // lenient: không phải test nào cũng chạm tới nhánh phép chức vụ.
+        lenient().when(userRepository.findById(userId)).thenReturn(Optional.empty());
     }
 
     @Test
@@ -169,6 +173,38 @@ class LeaveBalanceServiceTest {
         assertBig("8.00", balance.get("annualRemaining"));
         assertBig(capped.remaining().add(new BigDecimal("8.00")).toPlainString(),
                 balance.get("remaining"));
+    }
+
+    /** Chức danh quản lý được cộng phép chức vụ — tính theo position_name, không theo role/cây. */
+    @Test
+    void managerTitleGetsPositionBonus() {
+        when(ruleService.get("leave_position_bonus")).thenReturn(Map.of(
+                "manager_bonus_days", 3, "position_bonus_days", 0));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(
+                User.builder().positionName("Trưởng phòng Nhân sự").build()));
+        when(leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(List.of(
+                entry("GRANT", new BigDecimal("12.00"), "AL", null)));
+
+        Map<String, Object> balance = service.balanceOf(userId);
+
+        assertBig("3.00", balance.get("positionBonus"));
+        assertBig("9.00", balance.get("baseAnnual"));
+    }
+
+    /** "Team Lead" chỉ là nhãn tổ chức, không phải chức danh quản lý -> không cộng phép. */
+    @Test
+    void teamLeadLabelDoesNotGetPositionBonus() {
+        when(ruleService.get("leave_position_bonus")).thenReturn(Map.of(
+                "manager_bonus_days", 3, "position_bonus_days", 0));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(
+                User.builder().positionName("Team Lead").build()));
+        when(leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(List.of(
+                entry("GRANT", new BigDecimal("12.00"), "AL", null)));
+
+        Map<String, Object> balance = service.balanceOf(userId);
+
+        assertBig("0.00", balance.get("positionBonus"));
+        assertBig("12.00", balance.get("baseAnnual"));
     }
 
     private void assertBig(String expected, Object actual) {

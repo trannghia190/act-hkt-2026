@@ -104,6 +104,11 @@ export const FIELD_META: Record<string, Record<string, FieldMeta>> = {
   leave_position_bonus: {
     manager_bonus_days: { label: 'Phép thêm cho quản lý', unit: 'ngày', type: 'number', min: 0 },
     position_bonus_days: { label: 'Phép thêm theo chức vụ', unit: 'ngày', type: 'number', min: 0 },
+    manager_title_keywords: {
+      label: 'Từ khoá chức danh quản lý',
+      type: 'tags',
+      hint: 'Chức danh chứa một trong các từ khoá này (không phân biệt hoa/thường) sẽ được cộng phép quản lý',
+    },
   },
   leave_request: {
     submit_within_days: { label: 'Hạn nộp đơn sau khi nghỉ', unit: 'ngày', type: 'number', min: 0 },
@@ -127,6 +132,7 @@ export const FIELD_META: Record<string, Record<string, FieldMeta>> = {
   },
   notification: {
     max_push_per_day: { label: 'Số push tối đa mỗi ngày', unit: 'push/ngày', type: 'number', min: 0 },
+    manager_max_push_per_day: { label: 'Số push tối đa mỗi ngày (quản lý)', unit: 'push/ngày', type: 'number', min: 0 },
     quiet_hours_start: { label: 'Bắt đầu giờ yên tĩnh', type: 'time' },
     quiet_hours_end: { label: 'Kết thúc giờ yên tĩnh', type: 'time' },
     dedupe_window_hours: { label: 'Gộp thông báo trùng trong', unit: 'giờ', type: 'number', min: 0 },

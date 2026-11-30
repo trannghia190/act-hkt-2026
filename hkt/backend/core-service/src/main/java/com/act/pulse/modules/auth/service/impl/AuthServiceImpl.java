@@ -72,6 +72,7 @@ public class AuthServiceImpl implements AuthService {
     private final TeamRepository teamRepository;
     private final PasskeyCredentialRepository passkeyCredentialRepository;
     private final com.act.pulse.modules.notification.service.NotificationDispatcher notificationDispatcher;
+    private final com.act.pulse.modules.auth.service.ManagerScopeService managerScopeService;
 
     @Override
     @Transactional
@@ -172,6 +173,7 @@ public class AuthServiceImpl implements AuthService {
                 .employeeCode(user.getEmployeeCode())
                 .fullName(user.getFullName())
                 .role(user.getRole())
+                .managerScope(managerScopeService.isManagerScope(user.getId()))
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
                 // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.
@@ -234,6 +236,7 @@ public class AuthServiceImpl implements AuthService {
                 .employeeCode(user.getEmployeeCode())
                 .fullName(user.getFullName())
                 .role(user.getRole())
+                .managerScope(managerScopeService.isManagerScope(user.getId()))
                 .avatarUrl(user.getAvatarUrl())
                 .mustChangePassword(forceChangePassword)
                 // Hồ sơ active là nguồn sự thật; yêu cầu chờ duyệt được tách riêng.

@@ -3,6 +3,7 @@ package com.act.pulse.modules.notification.controller;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.auth.repository.UserRepository;
+import com.act.pulse.modules.auth.service.ManagerScopeService;
 import com.act.pulse.modules.notification.entity.PushSubscription;
 import com.act.pulse.modules.notification.repository.PushSubscriptionRepository;
 import com.act.pulse.modules.notification.service.NotificationDigestJob;
@@ -39,6 +40,7 @@ public class NotificationPreferenceController {
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final NotificationDigestJob digestJob;
     private final UserRepository userRepository;
+    private final ManagerScopeService managerScopeService;
 
     @GetMapping("/preferences")
     @Operation(summary = "Lấy cấu hình tuỳ chỉnh thông báo của tôi (S36)")
@@ -202,11 +204,18 @@ public class NotificationPreferenceController {
 
     // ── helper ──────────────────────────────────────────────────────────────
 
-    /** Sự kiện áp dụng cho người dùng: nhân viên, thêm quản lý nếu có cấp dưới, thêm HR nếu là HR/Admin. */
+    /**
+     * Sự kiện áp dụng cho người dùng: nhân viên, thêm quản lý nếu có phạm vi quản lý,
+     * thêm HR nếu là HR/Admin.
+     * <p>Phạm vi quản lý suy ra từ cây quản lý (có cấp dưới trực tiếp hoặc dẫn nhóm) —
+     * không đọc {@code role}, để một HR vừa là trưởng phòng vẫn nhận đủ sự kiện quản lý.
+     * Khi không xác định được user (chưa đăng nhập) thì lùi về {@code role}.
+     */
     private List<NotificationEventCatalog.EventDef> visibleEvents(UUID userId) {
         boolean hr = CurrentUser.isHr();
-        boolean manager = "MANAGER".equalsIgnoreCase(CurrentUser.role())
-                || (userId != null && userRepository.countByManagerId(userId) > 0);
+        boolean manager = userId != null
+                ? managerScopeService.isManagerScope(userId)
+                : "MANAGER".equalsIgnoreCase(CurrentUser.role());
         return NotificationEventCatalog.allFor(manager, hr);
     }
 

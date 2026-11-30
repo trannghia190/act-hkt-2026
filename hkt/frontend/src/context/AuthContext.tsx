@@ -11,6 +11,8 @@ export interface PasskeySession {
   fullName?: string;
   email?: string;
   role: string;
+  /** Có phạm vi quản lý hay không (suy ra từ cây quản lý, không phải từ role). */
+  managerScope?: boolean;
   avatarUrl?: string;
   faceEnrolled?: boolean;
   facePending?: boolean;
@@ -93,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? fallbackEmail
         : `${authData.employeeCode.toLowerCase()}@act-corp.internal`),
       role: authData.role as UserRole,
+      managerScope: authData.managerScope ?? false,
       avatarUrl: authData.avatarUrl,
       accessToken: authData.accessToken,
       refreshToken: authData.refreshToken,
@@ -114,6 +117,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     localStorage.removeItem(STORAGE_KEY);
   };
+
+  /**
+   * Đồng bộ cờ `managerScope` từ server cho phiên đã lưu trong localStorage.
+   * Phiên cũ (đăng nhập trước khi có cờ này) không có `managerScope` → gọi /auth/me
+   * để lấy đúng phạm vi quản lý, tránh hiển thị sai menu.
+   */
+  useEffect(() => {
+    if (!user || user.managerScope !== undefined) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/v1/auth/me');
+        if (!res.ok) return;
+        const json = await res.json();
+        const scope = json?.data?.managerScope;
+        if (cancelled || typeof scope !== 'boolean') return;
+        setUser(prev => {
+          if (!prev) return null;
+          const updated = { ...prev, managerScope: scope };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          return updated;
+        });
+      } catch {
+        // Không sửa được thì giữ nguyên — fallback theo role vẫn cho menu hợp lý.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
 
   return (
     <AuthContext.Provider

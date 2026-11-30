@@ -31,6 +31,7 @@ public class AuthController {
     private final AuthService authService;
     private final FaceEnrollmentService faceEnrollmentService;
     private final AuditLogRepository auditLogRepository;
+    private final com.act.pulse.modules.auth.service.ManagerScopeService managerScopeService;
 
     @Data
     public static class ResetPasswordRequest {
@@ -127,6 +128,9 @@ public class AuthController {
         data.put("userId", uid != null ? uid.toString() : "d0000000-0000-0000-0000-000000000000");
         data.put("employeeCode", code != null ? code : "Admin");
         data.put("role", role != null ? role : "ADMIN");
+        // Phạm vi quản lý suy ra từ cây quản lý (không đọc `role`) — để 1 tài khoản
+        // vừa là HR vừa là sếp thì frontend biết mà bật đúng nhóm menu.
+        data.put("managerScope", uid != null && managerScopeService.isManagerScope(uid));
         return ApiResponse.ok(data, "Thông tin tài khoản");
     }
 
