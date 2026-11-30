@@ -442,11 +442,35 @@ kịch bản này, vẫn chứng minh được đúng painpoint:
 
 ---
 
-## 5. Slide deck — đã dựng sẵn
+## 5. Slide deck — 2 bản, chọn theo không gian trình bày
 
-**Deck chính thức:** `mockups/deck/index.html` — 16 slide 1440×810.
+### 5a. Bản động — **khuyến nghị khi trình chiếu trực tiếp**
 
-* Toàn bộ ảnh trong deck là **ảnh chụp trực tiếp từ hệ thống đang chạy**
+**`mockups/deck/live.html`** — 16 cảnh toàn màn, motion design thật:
+
+| Hiệu ứng | Cảnh nào |
+|---|---|
+| **Số đếm tăng** (easing cubic) | Cảnh 2 — 160 thao tác, 2 ngày, 40+ tin nhắn, 4 ngày |
+| **Dòng "trước → sau" hiện lần lượt** | Cảnh 3 (nhân viên), 5 (quản lý), 6 (HR) |
+| **Demo 5 lớp xác thực chạy tuần tự** | Cảnh 4 — từng lớp chuyển xanh, lớp cuối hiện "✓ Khớp — ghi nhận công" |
+| **19 quy định highlight lan toả** | Cảnh 7 — rule grid sáng dần theo thứ tự |
+| **Timeline 20 ngày có chấm mốc** | Cảnh 15 — 11/11 → 30/11, điểm cuối xanh |
+| **Ken Burns** (ảnh bìa chậm rội ra) | Cảnh 1 |
+| **Nền gradient + lưới chạy chậm** | Cảnh 1, 7, 10, 16 |
+
+Điều khiển: `←/→` chuyển cảnh · `G` ghi chú thuyết trình (panel trôi ở góc phải) ·
+`F` toàn màn · chấm vào thanh dot để nhảy cảnh · đổi theme runtime trên thanh công cụ.
+
+```bash
+cd mockups && python3 -m http.server 8899
+# http://localhost:8899/deck/live.html
+```
+
+### 5b. Bản tĩnh — dùng để xuất PDF hoặc gửi file
+
+**`mockups/deck/index.html`** — 16 slide 1440×810.
+
+* Toàn bộ ảnh trong cả 2 bản là **ảnh chụp trực tiếp từ hệ thống đang chạy**
   (`localhost:3000`) — 3 vai trò demo · 3 theme · 4 khổ mobile — không phải ảnh vẽ tay.
 * Dùng đúng token design system của dự án (`docs/26`): đỏ Ascend, Inter +
   Plus Jakarta Sans + JetBrains Mono, bo góc 13–14px, chip 31px.
@@ -458,9 +482,10 @@ cd mockups && python3 -m http.server 8899
 # http://localhost:8899/deck/index.html
 ```
 
-**Phương án B (nếu đối tác bắt buộc file .pptx):** xuất PDF từ deck bằng nút
+**Phương án B (nếu đối tác bắt buộc file .pptx):** xuất PDF từ **bản tĩnh** bằng nút
 **In / Xuất PDF** (khung in đã đặt sẵn 1440×810 = khổ 16:9), rồi import vào
-PowerPoint / Keynote. Mỗi slide giữ nguyên bố cục.
+PowerPoint / Keynote. Mỗi slide giữ nguyên bố cục. Bản động không xuất PDF được —
+nó dùng để trình chiếu trực tiếp.
 
 **Phương án C (nếu cần thêm ảnh mới):** chụp lại bằng Playwright rồi nén webp:
 
@@ -481,7 +506,8 @@ cwebp -q 82 ảnh.png -o mockups/deck/img/w-<tên>.webp
       (bảng `okr_items` phải có 6 dòng — nếu 0 thì demo OKR sẽ trố)
 - [ ] Camera test trước: mở trang chấm công, xác nhận camera bật và khung khuôn mặt hiện
 - [ ] Export Excel: bấm thử 1 lần, mở file bằng Excel/Sheets xem đúng 53 cột
-- [ ] Mở trước deck: `http://localhost:8899/deck/index.html` — bấm `G` để bật ghi chú thuyết trình
+- [ ] Mở trước deck động: `http://localhost:8899/deck/live.html` — bấm `G` để bật ghi chú thuyết trình
+- [ ] Mở sẵn 2 tab: `live.html` (trình chiếu) + `index.html` (dự phòng tĩnh)
 - [ ] Mở trước 3 file: `mockups/redesign/index.html` (slide) · `doc/Pine team_T10.2026...xlsx`
       (đối chiếu khi bị hỏi) · `doc/2026 OKR _ Guidance.pdf` (đối chiếu form OKR)
 - [ ] Bật `Cmd+K` trước khi lên sân khấu (biết phím tắt hoạt động)
