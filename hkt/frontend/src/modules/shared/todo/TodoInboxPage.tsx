@@ -102,7 +102,16 @@ const SHORT_ACTION_LABELS: Record<string, string> = {
 const formatCompletedAt = (raw: string | null): string => {
   if (!raw) return '';
   const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return '';
+  if (Number.isNaN(date.getTime())) return raw;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+};
+
+/** Format ngày giờ thân thiện người dùng: 18:46 23/11/2026 */
+const formatDateTime = (raw?: string | null): string => {
+  if (!raw || raw === 'Hôm nay') return 'Hôm nay';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 };
@@ -390,6 +399,18 @@ export const TodoInboxPage: React.FC = () => {
     // để mắt tập trung vào đúng 1-2 hành động cần làm ngay.
     const isUrgentAction = ['Xem Đơn Của Tôi', 'Chấm Công Ngay', 'Chấm Công Ra'].includes(task.actionLabel);
 
+    const completeButton = task.completable !== false ? (
+      <button
+        type="button"
+        onClick={() => handleCompletePersonalTask(task)}
+        className="shrink-0 h-8 px-2.5 rounded-[9px] border border-status-ok-line bg-status-ok-soft text-status-ok hover:bg-status-ok hover:text-white transition-colors text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+        title="Đánh dấu đã hoàn thành việc này"
+      >
+        <CheckCircle2 className="w-3.5 h-3.5" />
+        <span className="hidden sm:inline">Xong</span>
+      </button>
+    ) : null;
+
     const actionButton = (
       <Button
         variant={isUrgentAction ? 'primary' : 'secondary'}
@@ -466,6 +487,7 @@ export const TodoInboxPage: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2 mt-2.5 pt-2.5 border-t border-line-soft">
+            {completeButton}
             {actionButton}
             <span className="ml-auto text-[10.5px] text-ink-muted font-mono truncate max-w-[110px]">{task.dueTime}</span>
             {menuButton}
@@ -490,7 +512,10 @@ export const TodoInboxPage: React.FC = () => {
           </div>
 
           <div className="flex flex-col items-end gap-1 shrink-0 pt-0.5">
-            {actionButton}
+            <div className="flex items-center gap-1.5">
+              {completeButton}
+              {actionButton}
+            </div>
             {menuButton}
           </div>
         </div>
@@ -902,7 +927,7 @@ export const TodoInboxPage: React.FC = () => {
                                 {item.requester}
                               </span>
                               <span>{item.dept}</span>
-                              <span className="font-mono">{item.submittedAt}</span>
+                              <span className="font-mono">{formatDateTime(item.submittedAt)}</span>
                             </div>
                           </div>
                         </div>
