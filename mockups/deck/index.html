@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="midnight-rail">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="../redesign/assets/favicon.png" />
+<title>ACT-HKT 2026 — Proposal trình chiếu</title>
+<style>
+/* ==========================================================================
+   ACT-HKT 2026 — Slide deck
+   Dùng ĐÚNG token design system của dự án (docs/26): copy từ
+   mockups/redesign/screens/_kit.css → src/index.css
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+
+:root,
+[data-theme='ascend-clean'] {
+  color-scheme: light;
+  --canvas: 250 250 251;  --canvas-subtle: 246 246 248;
+  --surface: 255 255 255; --surface-2: 246 246 248;
+  --ink: 23 23 26; --ink-2: 74 74 82; --ink-muted: 107 108 111;
+  --line: 236 236 239; --line-soft: 244 244 246; --line-hover: 217 217 223; --line-focus: 248 200 196;
+  --accent: 227 29 26; --accent-hover: 194 24 21; --accent-dark: 194 24 21;
+  --accent-soft: 253 236 234; --accent-line: 248 200 196;
+  --ok: 17 106 58; --ok-soft: 232 246 238; --ok-line: 191 227 206;
+  --warn: 154 91 0; --warn-soft: 254 244 230; --warn-line: 240 217 174;
+  --danger: 180 35 24; --danger-soft: 253 236 234; --danger-line: 245 196 191;
+  --info: 29 78 216; --info-soft: 234 240 254; --info-line: 195 212 251;
+  --wfh: 126 34 206; --wfh-soft: 243 232 255; --wfh-line: 221 198 251;
+  --on-accent: 255 255 255; --shadow: 20 20 25;
+}
+[data-theme='midnight-rail'] {
+  color-scheme: light;
+  --canvas: 247 247 249; --canvas-subtle: 243 243 246;
+  --surface: 255 255 255; --surface-2: 246 246 248;
+  --ink: 23 23 26; --ink-2: 74 74 82; --ink-muted: 107 108 111;
+  --line: 236 236 239; --line-soft: 244 244 246; --line-hover: 217 217 223; --line-focus: 248 200 196;
+  --accent: 227 29 26; --accent-hover: 194 24 21; --accent-dark: 194 24 21;
+  --accent-soft: 253 236 234; --accent-line: 248 200 196;
+  --ok: 17 106 58; --ok-soft: 232 246 238; --ok-line: 191 227 206;
+  --warn: 154 91 0; --warn-soft: 254 244 230; --warn-line: 240 217 174;
+  --danger: 180 35 24; --danger-soft: 253 236 234; --danger-line: 245 196 191;
+  --info: 29 78 216; --info-soft: 234 240 254; --info-line: 195 212 251;
+  --wfh: 126 34 206; --wfh-soft: 243 232 255; --wfh-line: 221 198 251;
+  --on-accent: 255 255 255; --shadow: 20 20 25;
+}
+[data-theme='bento-studio'] {
+  color-scheme: dark;
+  --canvas: 12 13 16; --canvas-subtle: 20 22 26;
+  --surface: 22 24 29; --surface-2: 28 30 36;
+  --ink: 244 244 246; --ink-2: 190 192 198; --ink-muted: 143 145 153;
+  --line: 40 43 50; --line-soft: 33 35 41; --line-hover: 58 61 70; --line-focus: 90 40 36;
+  --accent: 255 81 71; --accent-hover: 255 108 100; --accent-dark: 255 108 100;
+  --accent-soft: 44 24 22; --accent-line: 88 40 36;
+  --ok: 78 200 140; --ok-soft: 22 44 33; --ok-line: 38 78 58;
+  --warn: 235 168 66; --warn-soft: 47 37 19; --warn-line: 84 66 30;
+  --danger: 255 110 100; --danger-soft: 49 23 21; --danger-line: 92 42 38;
+  --info: 108 156 255; --info-soft: 22 33 57; --info-line: 40 62 108;
+  --wfh: 186 138 255; --wfh-soft: 39 28 60; --wfh-line: 72 52 110;
+  --on-accent: 16 16 18; --shadow: 0 0 0;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #0b0c0f; }
+body {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: rgb(var(--ink));
+}
+.font-display { font-family: 'Plus Jakarta Sans', Inter, sans-serif; }
+.font-mono { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+
+/* ── Deck shell ─────────────────────────────────────────────────────────── */
+.deck { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 28px 20px 80px; }
+
+.slide {
+  position: relative;
+  width: 1440px; height: 810px;
+  background: rgb(var(--canvas));
+  color: rgb(var(--ink));
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 26px 70px rgba(0,0,0,.55);
+  display: flex; flex-direction: column;
+  padding: 56px 72px 60px;
+}
+.slide::after {
+  content: attr(data-n);
+  position: absolute; right: 40px; bottom: 26px;
+  font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600;
+  color: rgb(var(--ink-muted)); opacity: .65;
+}
+
+/* ── Slide head ─────────────────────────────────────────────────────────── */
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-size: 11.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+  color: rgb(var(--accent));
+}
+.eyebrow::before { content: ''; width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--accent)); }
+h1.title { font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800; letter-spacing: -.022em;
+  font-size: 44px; line-height: 1.1; margin: 16px 0 0; }
+h1.title.sm { font-size: 36px; }
+p.sub { font-size: 17px; line-height: 1.55; color: rgb(var(--ink-2)); margin: 14px 0 0; max-width: 1080px; }
+p.sub strong { color: rgb(var(--ink)); }
+.body { flex: 1; margin-top: 34px; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.body > * { flex-shrink: 0; }
+
+/* ── Cover ──────────────────────────────────────────────────────────────── */
+.cover { padding: 0; flex-direction: row; }
+.cover .left { flex: 1; min-width: 0; padding: 72px 64px 72px 76px; display: flex; flex-direction: column; justify-content: center; }
+.cover .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
+.cover .brand img { height: 44px; }
+.cover h1 { font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800; letter-spacing: -.025em;
+  font-size: 54px; line-height: 1.08; margin: 0; }
+.cover .lede { font-size: 19px; line-height: 1.55; color: rgb(var(--ink-2)); margin: 22px 0 0; max-width: 620px; }
+.cover .meta { display: flex; gap: 10px; margin-top: 38px; flex-wrap: wrap; }
+.cover .right { width: 500px; flex: 0 0 500px; background: rgb(var(--surface)); border-left: 1px solid rgb(var(--line));
+  padding: 64px 52px; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+
+/* ── Cards / panels ─────────────────────────────────────────────────────── */
+.card { background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 14px; }
+.card-soft { background: rgb(var(--surface-2)); border: 1px solid rgb(var(--line-soft)); border-radius: 14px; }
+.panel { background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 14px; overflow: hidden; }
+.panel > header { padding: 15px 20px; border-bottom: 1px solid rgb(var(--line));
+  font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: rgb(var(--ink-muted)); }
+.panel > .body { padding: 18px 20px; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+
+/* ── Stat ───────────────────────────────────────────────────────────────── */
+.stat { padding: 20px 22px; }
+.stat .n { font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: -.02em; }
+.stat .l { margin-top: 9px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(var(--ink-muted)); }
+.stat .d { margin-top: 6px; font-size: 12.5px; color: rgb(var(--ink-2)); }
+
+/* ── Table ──────────────────────────────────────────────────────────────── */
+table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.t th { text-align: left; font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+  color: rgb(var(--ink-muted)); padding: 0 14px 9px 0; border-bottom: 1px solid rgb(var(--line)); }
+table.t td { padding: 11px 14px 11px 0; border-bottom: 1px solid rgb(var(--line-soft)); vertical-align: top; line-height: 1.45; }
+table.t tr:last-child td { border-bottom: none; }
+table.t td.k { font-weight: 650; color: rgb(var(--ink)); width: 22%; }
+table.t td.before { color: rgb(var(--ink-muted)); width: 34%; }
+table.t td.after { font-weight: 600; width: 44%; }
+table.t td.after b { color: rgb(var(--accent-dark)); }
+table.t.sm { font-size: 13px; }
+table.t.sm td { padding: 9px 12px 9px 0; }
+
+/* ── Chips / badges ─────────────────────────────────────────────────────── */
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
+  padding: 4px 9px; border-radius: 8px; border: 1px solid transparent; white-space: nowrap; }
+.chip-ok { color: rgb(var(--ok)); background: rgb(var(--ok-soft)); border-color: rgb(var(--ok-line)); }
+.chip-warn { color: rgb(var(--warn)); background: rgb(var(--warn-soft)); border-color: rgb(var(--warn-line)); }
+.chip-danger { color: rgb(var(--danger)); background: rgb(var(--danger-soft)); border-color: rgb(var(--danger-line)); }
+.chip-info { color: rgb(var(--info)); background: rgb(var(--info-soft)); border-color: rgb(var(--info-line)); }
+.chip-muted { color: rgb(var(--ink-muted)); background: rgb(var(--surface-2)); border-color: rgb(var(--line)); }
+.chip-accent { color: rgb(var(--accent-dark)); background: rgb(var(--accent-soft)); border-color: rgb(var(--accent-line)); }
+
+.pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 550;
+  padding: 6px 13px; border-radius: 999px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface-2));
+  color: rgb(var(--ink-2)); }
+
+/* ── Numbered callout ───────────────────────────────────────────────────── */
+.callout { border-left: 3px solid rgb(var(--accent)); padding: 4px 0 4px 18px; }
+.callout .q { font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800; font-size: 20px; line-height: 1.35; }
+.callout .q b { color: rgb(var(--accent-dark)); }
+.callout .n { margin-top: 9px; font-size: 14px; line-height: 1.55; color: rgb(var(--ink-2)); }
+
+/* ── Layer list (5 lớp) ─────────────────────────────────────────────────── */
+.layers { display: flex; flex-direction: column; gap: 11px; }
+.layer-row { display: grid; grid-template-columns: 34px 1fr 250px; gap: 14px; align-items: center;
+  padding: 13px 16px; background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 11px; }
+.layer-row .n { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: rgb(var(--accent)); }
+.layer-row .t { font-size: 14.5px; font-weight: 650; }
+.layer-row .t small { display: block; font-weight: 450; font-size: 12.5px; color: rgb(var(--ink-muted)); margin-top: 3px; }
+.layer-row .r { font-size: 12.5px; color: rgb(var(--ink-2)); text-align: right; }
+
+/* ── Code / diagram ─────────────────────────────────────────────────────── */
+.diagram { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.75; color: rgb(var(--ink-2));
+  white-space: pre; background: rgb(var(--surface-2)); border: 1px solid rgb(var(--line-soft)); border-radius: 12px; padding: 20px 24px; }
+.diagram b { color: rgb(var(--ink)); font-weight: 600; }
+.diagram .acc { color: rgb(var(--accent-dark)); font-weight: 600; }
+
+/* ── Architecture map (HTML, không dùng ASCII art) ─────────────────────── */
+.archmap { display: flex; flex-direction: column; gap: 10px; }
+.archmap .arow { display: grid; gap: 16px; align-items: stretch; }
+.archmap .a-2 { grid-template-columns: 1fr 130px 1fr; }
+.archmap .a-fe { grid-template-columns: 1fr; }
+.archmap .abox { border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); border-radius: 12px; padding: 15px 20px; }
+.archmap .abox .at { font-size: 14px; font-weight: 700; }
+.archmap .abox .at .acc { color: rgb(var(--accent-dark)); }
+.archmap .abox .as { margin-top: 4px; font-size: 12.5px; color: rgb(var(--ink-muted)); line-height: 1.55; }
+.archmap .alink { text-align: center; font-size: 12px; font-weight: 600; color: rgb(var(--ink-muted)); letter-spacing: .04em; }
+.archmap .aarrow { display: flex; align-items: center; justify-content: center; font-size: 12px;
+  font-weight: 700; color: rgb(var(--accent-dark)); letter-spacing: .03em; text-align: center; }
+
+/* ── Cover-side role cards ──────────────────────────────────────────────── */
+.role { padding: 20px 22px; }
+.role .h { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; }
+.role .who { margin-top: 4px; font-size: 12px; color: rgb(var(--ink-muted)); font-family: 'JetBrains Mono', monospace; }
+.role .li { margin: 13px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.6; color: rgb(var(--ink-2)); }
+.role .li li { padding-left: 16px; position: relative; margin-bottom: 7px; }
+.role .li li::before { content: ''; position: absolute; left: 0; top: 8px; width: 6px; height: 6px; border-radius: 999px; background: rgb(var(--accent)); }
+
+/* ── Files table (đối chiếu file thật) ─────────────────────────────────── */
+.files { display: flex; flex-direction: column; gap: 10px; }
+.file { display: grid; grid-template-columns: 1fr 340px; gap: 18px; align-items: center;
+  padding: 12px 16px; background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 11px; }
+.file .fn { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: rgb(var(--ink)); }
+.file .fd { font-size: 13px; color: rgb(var(--ink-2)); }
+.file .fd b { color: rgb(var(--accent-dark)); }
+
+/* ── Footer note on slide ───────────────────────────────────────────────── */
+.footnote { margin-top: 20px; font-size: 12.5px; color: rgb(var(--ink-muted)); }
+
+/* ── Speaker notes (toggle) ────────────────────────────────────────────── */
+.notes { display: none; margin-top: 18px; padding: 14px 18px; background: rgb(var(--accent-soft));
+  border: 1px solid rgb(var(--accent-line)); border-radius: 11px; font-size: 13.5px; line-height: 1.6; color: rgb(var(--ink)); }
+.notes b { color: rgb(var(--accent-dark)); }
+body.show-notes .notes { display: block; }
+
+/* ── Toolbar ────────────────────────────────────────────────────────────── */
+.bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: rgba(11,12,15,.92); backdrop-filter: blur(10px); padding: 12px 20px;
+  border-bottom: 1px solid rgba(255,255,255,.08); color: #e6e7ea; font-size: 13px; }
+.bar button { font: inherit; font-weight: 600; font-size: 12.5px; color: #d8dade; cursor: pointer;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 6px 12px; }
+.bar button:hover { background: rgba(255,255,255,.14); }
+.bar button[aria-pressed="true"] { background: #e3e3e6; color: #17171a; border-color: #e3e3e6; }
+.bar .sp { flex: 1; }
+.bar .cnt { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9a9ca3; }
+.bar .hint { color: #8b8d94; font-size: 12px; }
+
+/* ── Print ──────────────────────────────────────────────────────────────── */
+@media print {
+  body { background: #fff; }
+  .bar { display: none !important; }
+  .deck { gap: 0; padding: 0; }
+  .slide { box-shadow: none; border-radius: 0; page-break-after: always; break-after: page; }
+  @page { size: 1440px 810px; margin: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <button id="prev">← Trước</button>
+  <button id="next">Sau →</button>
+  <button id="notes" aria-pressed="false">Ghi chú thuyết trình</button>
+  <button id="present">Trình chiếu (F)</button>
+  <button id="print">In / Xuất PDF</button>
+  <span class="sp"></span>
+  <span class="cnt" id="cnt">1 / 15</span>
+  <span class="hint">↑ ↓ hoặc F để trình chiếu · G để bật/tắt ghi chú</span>
+</div>
+
+<div class="deck" id="deck">
+
+<!-- ═══════════════ 0 · BÌA ═══════════════ -->
+<section class="slide cover" data-n="00">
+  <div class="left">
+    <div class="brand">
+      <img src="../redesign/assets/ascend_lockup.png" alt="ASCEND TECHNOLOGY" />
+    </div>
+    <h1>Quản lý Nhân sự<br />nội bộ: Chấm công &amp; OKR</h1>
+    <p class="lede">
+      Bám sát quy trình đang chạy. Không ai phải đổi cách làm việc.
+    </p>
+    <div class="meta">
+      <span class="chip chip-accent">ACT-HKT 2026</span>
+      <span class="chip chip-muted">2 module + nền tảng dùng chung</span>
+      <span class="chip chip-muted">45 màn hình · 220 API · 40 bảng</span>
+    </div>
+  </div>
+  <div class="right">
+    <div class="card-soft" style="padding:22px 24px;">
+      <div class="eyebrow">Bài toán thật</div>
+      <div style="margin-top:14px;font-size:16px;line-height:1.65;color:rgb(var(--ink-2));">
+        Mỗi sáng nhân viên làm <b style="color:rgb(var(--ink))">4 thao tác chấm công</b>,
+        mỗi cuối tháng HR <b style="color:rgb(var(--ink))">gộp 37 bảng Excel bằng tay</b>.
+      </div>
+      <div style="margin-top:18px;font-size:16px;line-height:1.65;color:rgb(var(--ink-2));">
+        Bài toán: làm sao để nó <b style="color:rgb(var(--accent-dark))">biến mất</b>.
+      </div>
+    </div>
+    <div class="card" style="padding:20px 24px;">
+      <div style="font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:rgb(var(--ink-muted));">
+        Tài khoản demo
+      </div>
+      <div class="font-mono" style="margin-top:12px;font-size:13px;line-height:2;color:rgb(var(--ink-2));">
+        136ACT → Nhân viên<br />05ACT → Quản lý<br />01HR → HR Admin<br />
+        <span style="color:rgb(var(--ink-muted));">mật khẩu: 123456</span>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Hôm nay tôi không muốn trình bày về một phần mềm. Tôi muốn trình bày về <b>việc mỗi sáng nhân viên phải làm 4 thao tác chấm công, và mỗi cuối tháng HR phải gộp 37 bảng Excel bằng tay</b> — và bài toán là làm sao để nó biến mất."</div>
+</section>
+
+<!-- ═══════════════ 1 · BÀI TOÁN ═══════════════ -->
+<section class="slide" data-n="01">
+  <div class="eyebrow">Bối cảnh</div>
+  <h1 class="title">Bốn điểm đau, mỗi điểm một con số</h1>
+  <p class="sub">Không phải đau điểm giả — đây là những gì lấy từ chính quy trình công ty đang chạy.</p>
+  <div class="body">
+    <table class="t">
+      <thead><tr><th style="width:34%">Hiện trạng</th><th style="width:40%">Hậu quả</th><th style="width:26%">Quy mô</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Chấm công qua bảng Excel / app không ràng buộc</td>
+            <td class="before">Mỗi lần chấm là nhiều thao tác, không chắc đã ghi đúng</td>
+            <td class="after"><b>160</b> thao tác / tháng / người</td></tr>
+        <tr><td class="k">HR gộp bảng công tay từ nhiều file Excel</td>
+            <td class="before">Sai số phát sinh ở ô tổng hợp, phải làm lại</td>
+            <td class="after"><b>1–2 ngày</b> mỗi kỳ lương</td></tr>
+        <tr><td class="k">Quy định (quota, hạn nộp) nằm trong đầu HR</td>
+            <td class="before">Mỗi người hỏi lại HR một lần</td>
+            <td class="after"><b>Hàng chục</b> tin nhắn / tuần</td></tr>
+        <tr><td class="k">OKR ghi trên file, điểm chấm lệch nhau</td>
+            <td class="before">Review cuối năm là gộp file, không có lịch sử ai sửa gì</td>
+            <td class="after"><b>3–4 ngày</b> gộp file</td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:34px;">
+      <div class="q">Đây không phải bài toán đẹp. <b>Đây là bài toán tiết kiệm thao tác.</b></div>
+      <div class="n">Tiêu chí duy nhất để đánh giá mọi tính năng trong hệ thống:
+        <b style="color:rgb(var(--ink))">nó giúp người dùng tiết kiệm bao nhiêu thao tác, bao nhiêu lần mỗi tháng?</b></div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Đừng nói 'giảm 80% thao tác' ngay bây giờ. Người nghe chưa tin hệ thống. Để họ tự thấy con số ở 3 slide tiếp theo rồi mới tổng kết."</div>
+</section>
+
+<!-- ═══════════════ 2 · NHÂN VIÊN ═══════════════ -->
+<section class="slide" data-n="02">
+  <div class="eyebrow">Vai trò 1 · Nhân viên — 136ACT</div>
+  <h1 class="title sm">5 phút mỗi ngày × 22 ngày — làm sao cho nó biến mất?</h1>
+  <div class="body">
+    <table class="t">
+      <thead><tr><th style="width:20%">Việc hằng ngày</th><th style="width:34%">Trước</th><th style="width:46%">Sau</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Chấm công vào / ra</td>
+            <td class="before">4 chạm, không biết đã lọt chưa</td>
+            <td class="after"><b>1 chạm</b> · 5 lớp kiểm tra chạy song song · <b>&lt; 4 giây</b></td></tr>
+        <tr><td class="k">Biết mình còn việc gì</td>
+            <td class="before">Nhớ trong đầu, hoặc hỏi lại sếp</td>
+            <td class="after">Mở app → màn <b>"Cần làm"</b> gom việc của cả Chấm công lẫn OKR</td></tr>
+        <tr><td class="k">Biết còn bao nhiêu phép</td>
+            <td class="before">Vào menu → tìm số dư, tự cộng</td>
+            <td class="after">Thẻ <b>"Tổng phép còn lại"</b> hiện ngay — 13.5 = năm 8.5 + tồn 5.0</td></tr>
+        <tr><td class="k">Báo đi muộn</td>
+            <td class="before">Điền 5 field, tự tính phút, tìm ngày</td>
+            <td class="after"><b>1 chạm</b> — đọc log chấm công thật, điền sẵn ngày + số phút</td></tr>
+        <tr><td class="k">Biết tháng này được bao nhiêu công</td>
+            <td class="before">Không có</td>
+            <td class="after"><b>Bảng công của tôi</b> — chọn tháng, ô nào sửa thì tô đỏ, khiếu nại 2 ngày</td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Cái quan trọng nhất không phải là nhanh hơn. <b>Nó là an tâm.</b></div>
+      <div class="n">Chấm công xong thì biết chắc nó đã ghi đúng — không phải đi hỏi HR 3 ngày sau.
+        Và nếu bị chặn, luôn biết <b style="color:rgb(var(--ink))">lớp nào chặn</b> và <b style="color:rgb(var(--ink))">làm gì tiếp</b>.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Story: anh Vũ — 136ACT, kỹ sư phần mềm. Mỗi ngày anh làm đúng 3 việc: chấm công vào, chấm công ra, và nhớ là mình còn 1 việc gì đó cần làm."</div>
+</section>
+
+<!-- ═══════════════ 3 · QUẢN LÝ ═══════════════ -->
+<section class="slide" data-n="03">
+  <div class="eyebrow">Vai trò 2 · Quản lý — 05ACT</div>
+  <h1 class="title sm">12 đơn mỗi tuần — 8/12 đơn giống nhau đúng một kiểu</h1>
+  <div class="body">
+    <table class="t">
+      <thead><tr><th style="width:22%">Việc của người quản lý</th><th style="width:34%">Trước</th><th style="width:44%">Sau</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Duyệt 12 đơn / tuần</td>
+            <td class="before">12 lần duyệt tay</td>
+            <td class="after"><b>2 thao tác</b>: tick chọn nhiều → Duyệt hàng loạt (ghi <b>1 dòng audit</b> cho cả lô)</td></tr>
+        <tr><td class="k">Biết ai vắng hôm nay</td>
+            <td class="before">Hỏi từng người</td>
+            <td class="after"><b>Lịch nhóm</b> — vắng / WFH / phép của cả nhóm, cảnh báo xung đột</td></tr>
+        <tr><td class="k">Biết đơn nào quá hạn</td>
+            <td class="before">Không có</td>
+            <td class="after">Badge <b>quá hạn</b> ngay trên dòng đơn, tự đếm ngược</td></tr>
+        <tr><td class="k">Tự duyệt đơn của mình</td>
+            <td class="before">Đơn của quản lý cấp cao bị kẹt vô hình</td>
+            <td class="after">Rule cho phép <b>tự duyệt</b> — có nhãn "Đơn của tôi — tự duyệt", ghi log lý do</td></tr>
+        <tr><td class="k">Xem điểm OKR cả nhóm</td>
+            <td class="before">Bảng Excel rời rạc</td>
+            <td class="after">Bảng so sánh <b>3 nhóm điểm</b> (Business / People / TB), sắp theo rủi ro</td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Nhóm 3 người thì nhanh. <b>Nhóm 15 người thì 12 lần duyệt/tuần là mất cả buổi sáng.</b></div>
+      <div class="n">Bulk approve là thứ giải quyết đúng chỗ đó — không phải thêm một cái hay hoá tính năng.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Story: chị Tùng — 05ACT, trưởng nhóm. 12 đơn/tuần, 8 đơn giống nhau đúng một kiểu."</div>
+</section>
+
+<!-- ═══════════════ 4 · HR ═══════════════ -->
+<section class="slide" data-n="04">
+  <div class="eyebrow">Vai trò 3 · HR — 01HR</div>
+  <h1 class="title sm">19 quy định, 1 bảng lương — và 1 bảng lương nữa</h1>
+  <div class="body">
+    <table class="t">
+      <thead><tr><th style="width:24%">Việc của HR</th><th style="width:32%">Trước</th><th style="width:44%">Sau</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Đổi quota / hạn nộp / bán kính GPS / ngưỡng khuôn mặt</td>
+            <td class="before">Gọi dev sửa code, chờ deploy</td>
+            <td class="after"><b>19 quy định trên 1 trang form</b> — ngày hiệu lực, lịch sử phiên bản, <b>hoàn tác 1 chạm</b></td></tr>
+        <tr><td class="k">Sửa 1 ô sai trong bảng công</td>
+            <td class="before">Export → sửa Excel → import lại</td>
+            <td class="after"><b>Bấm thẳng vào ô</b> → ký hiệu mới, bắt buộc lý do, ô tô đỏ, giữ nguyên audit</td></tr>
+        <tr><td class="k">Gộp bảng công ra file lương</td>
+            <td class="before">Làm tay từng bảng</td>
+            <td class="after"><b>Export 1 click</b>, đúng <b>53 cột</b> khớp file <span class="font-mono" style="font-size:12px">Pine team_T10.2026</span></td></tr>
+        <tr><td class="k">Theo dõi ai sửa gì</td>
+            <td class="before">Không có</td>
+            <td class="after"><b>Nhật ký kiểm toán append-only</b> — 2.199 dòng, xoá là bị từ chối (405)</td></tr>
+        <tr><td class="k">Tra quy định khi nhân viên hỏi</td>
+            <td class="before">Google trong file pdf/docx</td>
+            <td class="after"><b>Ctrl+K</b> — trả lời kèm ngày hiệu lực đang áp dụng</td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Điểm mấu chốt: <b>cùng một bộ quy tắc điều khiển cả API, cả form của HR, và cả trang tra cứu của nhân viên</b> — không phải 3 bản ý tưởng riêng.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Chị Trang là người chịu điều chỉnh khi công ty đổi quy định, và là người gộp bảng công ra file lương."</div>
+</section>
+
+<!-- ═══════════════ 5 · QUYẾT ĐỊNH 1 ═══════════════ -->
+<section class="slide" data-n="05">
+  <div class="eyebrow">Quyết định thiết kế 1 / 4</div>
+  <h1 class="title sm">Mọi quy định đều cấu hình được — không có gì hard-code</h1>
+  <div class="body">
+    <div class="grid4" style="margin-bottom:24px;">
+      <div class="card stat"><div class="n">19</div><div class="l">Quy định</div><div class="d">Đơn từ · Chấm công · Nghỉ phép · OKR · Thông báo</div></div>
+      <div class="card stat"><div class="n">103</div><div class="l">Trường cấu hình</div><div class="d">Mỗi trường có kiểu · min/max · đơn vị · giá trị mặc định</div></div>
+      <div class="card stat"><div class="n">151</div><div class="l">Phiên bản</div><div class="d">Mỗi lần sửa tạo bản mới — lịch sử đầy đủ, hoàn tác được</div></div>
+      <div class="card stat"><div class="n">1</div><div class="l">Nguồn sự thật</div><div class="d">HR sửa → nhân viên đọc được ngay ở trang nội quy</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card" style="padding:22px 24px;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:12px;">Một quy định sinh ra 3 thứ</div>
+        <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.85;color:rgb(var(--ink-2));">
+          <li><b style="color:rgb(var(--ink))">Form cấu hình</b> cho HR — sinh tự động từ catalog</li>
+          <li><b style="color:rgb(var(--ink))">Câu thông báo</b> cho nhân viên — điền sẵn giá trị đang áp dụng</li>
+          <li><b style="color:rgb(var(--ink))">Điều kiện chặn</b> trong code — không diễn giải lại thành điều kiện riêng</li>
+        </ul>
+      </div>
+      <div class="card-soft" style="padding:22px 24px;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:12px;">Khi lưu, HR thấy ngay</div>
+        <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.85;color:rgb(var(--ink-2));">
+          <li><b style="color:rgb(var(--ink))">Thay đổi gì</b> — so sánh giá trị cũ ↔ mới</li>
+          <li><b style="color:rgb(var(--ink))">Ngày hiệu lực</b> — từ hôm nay hay từ một ngày cụ thể</li>
+          <li><b style="color:rgb(var(--ink))">Ai bị ảnh hưởng</b> — toàn công ty</li>
+        </ul>
+        <div style="margin-top:14px;font-size:12.5px;color:rgb(var(--ink-muted));">
+          Không có "dry-run" — thay bằng hộp thoại xác nhận. Rõ ràng hơn và nhanh hơn.
+        </div>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:24px;">
+      <div class="q">Trong hệ thống này, <b>HR không phải gọi dev</b>. Mọi thứ công ty muốn siết — quota, hạn chót, luật phép tồn, bán kính chấm công, thang điểm OKR — đều là một ô trên form.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Đây là yêu cầu rõ nhất về độ phủ nghiệp vụ trong tài liệu của HR — và là thứ dễ bị làm ẩu. Nếu rule chỉ sống trong code thì câu 'rule không hard-code' là giả."</div>
+</section>
+
+<!-- ═══════════════ 6 · QUYẾT ĐỊNH 2 — AI ═══════════════ -->
+<section class="slide" data-n="06">
+  <div class="eyebrow">Quyết định thiết kế 2 / 4</div>
+  <h1 class="title sm">AI chỉ ở đúng 1 chỗ — và nói rõ giới hạn của nó</h1>
+  <div class="body">
+    <div class="grid2" style="grid-template-columns: 1fr 1.15fr;">
+      <div class="card" style="padding:24px 26px;">
+        <span class="chip chip-muted">Không dùng AI cho nghiệp vụ</span>
+        <div style="margin-top:16px;font-size:14.5px;line-height:1.7;color:rgb(var(--ink-2));">
+          Toàn bộ quota · phép · duyệt · điểm OKR · báo cáo đều là <b style="color:rgb(var(--ink))">rule</b> →
+          tất định, truy vết được, luôn giải thích được, chạy tức thì.
+        </div>
+        <div class="card-soft" style="margin-top:18px;padding:16px 18px;">
+          <div style="font-size:13px;line-height:1.65;color:rgb(var(--ink-2));">
+            <b style="color:rgb(var(--ink))">Lý do:</b> dữ liệu ở đây đi thẳng vào bảng lương và đánh giá nhân sự —
+            nơi một câu trả lời sai có hậu quả thật. Rule cho kết quả tất định và luôn trả lời được
+            câu <i>"vì sao tôi bị chặn"</i>.
+          </div>
+        </div>
+      </div>
+      <div class="card" style="padding:24px 26px;">
+        <span class="chip chip-accent">Ngoại lệ duy nhất · xác thực khuôn mặt</span>
+        <div style="margin-top:16px;font-size:14.5px;line-height:1.8;color:rgb(var(--ink-2));">
+          <b style="color:rgb(var(--ink))">YuNet + SFace ONNX</b> (OpenCV) → vector 128D, lưu <b style="color:rgb(var(--ink))">pgvector</b><br />
+          <b style="color:rgb(var(--ink))">Liveness</b> bằng chuyển động giữa 3 frame → chặn ảnh in / video<br />
+          So khớp <b style="color:rgb(var(--ink))">1:1</b> với hồ sơ của chính người đang đăng nhập<br />
+          Ngưỡng <b style="color:rgb(var(--ink))">85%</b> — HR cấu hình được<br />
+          <b style="color:rgb(var(--ink))">Chỉ lưu vector đặc trưng, không lưu ảnh thô.</b>
+        </div>
+        <div style="margin-top:16px;padding:14px 16px;background:rgb(var(--accent-soft));border:1px solid rgb(var(--accent-line));border-radius:11px;font-size:13px;line-height:1.6;color:rgb(var(--ink));">
+          Mô hình chỉ trả về <b>một con số độ tương đồng</b>. Đạt hay không đạt là quyết định của rule,
+          không phải của mô hình. Không suy đoán hành vi, không chấm điểm nhân sự.
+        </div>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Chúng tôi <b>cố tình không</b> dùng AI cho nghiệp vụ. AI chỉ làm một việc duy nhất: <b>chứng minh người đứng trước camera là ai</b>.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn (điểm gây tin tưởng nhất):</b> Nói chậm, nhấn "cố tình không". Đây là câu mà ban giám khảo không kỳ vọng nghe — họ tưởng sẽ bị dăm AI vào mọi thứ. Nói thẳng giới hạn sẽ đổi được thiện cảm.</div>
+</section>
+
+<!-- ═══════════════ 7 · QUYẾT ĐỊNH 3 — 5 LỚP ═══════════════ -->
+<section class="slide" data-n="07">
+  <div class="eyebrow">Quyết định thiết kế 3 / 4</div>
+  <h1 class="title sm">Chấm công 5 lớp — và nói thẳng lớp nào làm việc</h1>
+  <div class="body">
+    <div class="layers">
+      <div class="layer-row">
+        <div class="n">01</div>
+        <div class="t">Thiết bị đã đăng ký<small>Fingerprint trình duyệt + model · OS — tối đa 2 máy, máy thứ 3 phải HR duyệt</small></div>
+        <div class="r">Chặn + hướng dẫn thêm thiết bị</div>
+      </div>
+      <div class="layer-row">
+        <div class="n">02</div>
+        <div class="t">Trong mạng nội bộ<small>IP do <b>server</b> nhìn thấy (không tin IP client gửi) + BSSID WiFi</small></div>
+        <div class="r">Chặn — trừ ngày WFH đã duyệt</div>
+      </div>
+      <div class="layer-row">
+        <div class="n">03</div>
+        <div class="t">Trong bán kính văn phòng<small>Haversine · mặc định 150m (cấu hình 50–5000m) · sai số &gt; 100m → chặn</small></div>
+        <div class="r">Chặn + báo khoảng cách bao nhiêu</div>
+      </div>
+      <div class="layer-row">
+        <div class="n">04</div>
+        <div class="t">Đúng ca làm việc<small>Ca chuẩn + ca ngoại lệ theo nhóm / chức danh / cá nhân — có thứ tự ưu tiên</small></div>
+        <div class="r">Chặn + nói khung giờ ca</div>
+      </div>
+      <div class="layer-row">
+        <div class="n">05</div>
+        <div class="t">Khuôn mặt khớp hồ sơ<small>Camera trước + liveness + so khớp 1:1 · ngưỡng 85%</small></div>
+        <div class="r">Chặn · tối đa 3 lần/phiên</div>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Chống gian lận không phải bằng cách chặn tất cả — mà bằng cách <b>chặn đúng lớp</b> và <b>nói rõ lý do</b>.</div>
+      <div class="n">Khi bị chặn, người dùng luôn biết lớp nào chặn và cần làm gì tiếp —
+        không phải "Chấm công thất bại" trơ trọi.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "5 lớp chạy song song, trả về từng lớp kết quả. Chúng tôi không hứa chặn được hết gian lận — chúng tôi hứa là 5 lớp độc lập cùng lúc và luôn có dấu vết."</div>
+</section>
+
+<!-- ═══════════════ 8 · QUYẾT ĐỊNH 4 — FILE THẬT ═══════════════ -->
+<section class="slide" data-n="08">
+  <div class="eyebrow">Quyết định thiết kế 4 / 4</div>
+  <h1 class="title sm">Bám sát file thật của công ty — không bịa thêm quy trình</h1>
+  <div class="body">
+    <div class="files">
+      <div class="file">
+        <div class="fn">Pine team_T10.2026_Timekeeping Report.xlsx</div>
+        <div class="fd">Lưới <b>53 cột</b> (5 thông tin + 31 ngày + 17 tổng hợp) · 17 cột tự tính theo đúng công thức gốc <span class="font-mono" style="font-size:11.5px">AY=AM · AZ=SUM(...) · BA=SUM(...)</span> · export đúng cấu trúc</div>
+      </div>
+      <div class="file">
+        <div class="fn">Rule chấm công.xlsx</div>
+        <div class="fd">Sheet "Rule về chấm công" → <b>19 quy định</b> có schema · sheet "Mẫu bảng chấm công" → lưới 53 cột · bảng tra ký hiệu 22 dòng → chú giải trong UI</div>
+      </div>
+      <div class="file">
+        <div class="fn">2026 OKR _ Guidance.pdf + Form.csv</div>
+        <div class="fd">Form <b>4 Box</b> (hồ sơ · Business · People · Self proposal) · thang điểm <b>1–5 nguyên</b> · điểm TB tự tính · quy trình 5 bước · bảng tổng hợp HR <b>9 trường</b></div>
+      </div>
+      <div class="file">
+        <div class="fn">06.2025_ACT Org chart</div>
+        <div class="fd"><b>21 nhóm lồng nhau</b> có trưởng nhóm · cấp quản lý suy ra từ cây nhóm · <b>không có khái niệm "phòng ban"</b> — vì file gốc cũng không có</div>
+      </div>
+      <div class="file">
+        <div class="fn">OKR_doc.md</div>
+        <div class="fd">Đúng thứ tự 5 bước · đúng cửa sổ thời gian từng phase · đúng danh sách 9 trường báo cáo</div>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Những gì chỉ có trong hệ thống mà không có trong file gốc — <b>đều là tiện ích, không phải nghiệp vụ.</b></div>
+      <div class="n">Không có "phòng ban" vì file của công ty không có. Không có xếp loại A/B/C/D vì form gốc chấm 1–5.
+        Đối chiếu tự động bằng script với openpyxl — không so tay.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Điểm chúng tôi muốn nhấn mạnh nhất cho HR: chúng tôi không bịa thêm quy trình."</div>
+</section>
+
+<!-- ═══════════════ 9 · DẪN VÀO DEMO ═══════════════ -->
+<section class="slide" data-n="09">
+  <div class="eyebrow">Phần 2 · Demo sống</div>
+  <h1 class="title sm">Bây giờ vào thẳng hệ thống đang chạy</h1>
+  <p class="sub">Em đăng nhập 3 vai trò khác nhau — mỗi vai trò một kịch bản đúng painpoint vừa nói.</p>
+  <div class="body">
+    <div class="grid3" style="margin-top:12px;">
+      <div class="card role">
+        <div class="h"><span class="chip chip-accent">01</span> Nhân viên</div>
+        <div class="who">136ACT · Vũ Văn Luận</div>
+        <ul class="li">
+          <li>Mở app → thấy ngay <b>"Cần làm"</b></li>
+          <li>Chấm công <b>1 chạm</b> — xem 5 lớp kết quả</li>
+          <li>Bảng công của tôi: ô nào đã sửa</li>
+          <li>Đơn đi muộn tự điền từ log thật</li>
+        </ul>
+      </div>
+      <div class="card role">
+        <div class="h"><span class="chip chip-accent">02</span> Quản lý</div>
+        <div class="who">05ACT · Trần Minh Nghĩa</div>
+        <ul class="li">
+          <li>Duyệt <b>hàng loạt</b> 3 đơn — 1 dòng audit</li>
+          <li>Lịch nhóm: ai vắng hôm nay</li>
+          <li>Duyệt OKR 2 nhóm Business / People</li>
+          <li>Bảng so sánh điểm cả nhóm</li>
+        </ul>
+      </div>
+      <div class="card role">
+        <div class="h"><span class="chip chip-accent">03</span> HR</div>
+        <div class="who">01HR · Nguyễn Thu Trang</div>
+        <ul class="li">
+          <li>Bảng công <b>53 cột</b> — vuốt tới cột tổng hợp</li>
+          <li>Sửa 1 ô tại chỗ → ô tô đỏ</li>
+          <li>Export Excel mở ra là đúng file lương</li>
+          <li>Đổi 1 quy định → xem lịch sử phiên bản</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Em sẽ vào thẳng hệ thống. Xin mọi người nhìn vào phần **nhân viên** trước — vì đó là nơi có nhiều thao tác nhất."</div>
+</section>
+
+<!-- ═══════════════ 10 · ĐỘ PHỦ ═══════════════ -->
+<section class="slide" data-n="10">
+  <div class="eyebrow">Độ phủ nghiệp vụ</div>
+  <h1 class="title sm">Hai module + một nền tảng dùng chung</h1>
+  <div class="body">
+    <div class="grid3">
+      <div class="panel">
+        <header>Chấm công &amp; đơn từ</header>
+        <div class="body" style="font-size:13.5px;line-height:2;color:rgb(var(--ink-2));">
+          Chấm công 1 chạm · 5 lớp xác thực<br />
+          Lịch công · Lịch nhóm<br />
+          <b style="color:rgb(var(--ink))">4 loại đơn từ</b> — đi muộn · bổ sung công · nghỉ phép · WFH<br />
+          Quota + hạn nộp theo <b style="color:rgb(var(--ink))">ngày</b><br />
+          <b style="color:rgb(var(--ink))">16 loại nghỉ</b> cấu hình được<br />
+          Sổ phép + cộng phép tự động<br />
+          Bảng công <b style="color:rgb(var(--ink))">53 cột</b> + sửa ô tại chỗ<br />
+          Khiếu nại 2 ngày → chốt → khoá kỳ<br />
+          Export Excel đúng 53 cột
+        </div>
+      </div>
+      <div class="panel">
+        <header>OKR &amp; đánh giá</header>
+        <div class="body" style="font-size:13.5px;line-height:2;color:rgb(var(--ink-2));">
+          Form OKR <b style="color:rgb(var(--ink))">4 Box</b> đúng file gốc<br />
+          Chu kỳ + 3 phase có cửa sổ thời gian<br />
+          Check-in định kỳ — chỉ nhập giá trị<br />
+          Review giữa năm + biên bản coaching<br />
+          Đánh giá cuối năm — 4 box, 1–5<br />
+          Duyệt OKR nhóm + trả lại kèm góp ý<br />
+          Bảng so sánh điểm cả nhóm<br />
+          Báo cáo HR <b style="color:rgb(var(--ink))">9 trường</b> + export<br />
+          Điểm TB tự tính · <b style="color:rgb(var(--ink))">không xếp loại</b>
+        </div>
+      </div>
+      <div class="panel">
+        <header>Nền tảng dùng chung</header>
+        <div class="body" style="font-size:13.5px;line-height:2;color:rgb(var(--ink-2));">
+          Đăng nhập tài khoản nội bộ + OTP thật<br />
+          Màn <b style="color:rgb(var(--ink))">"Cần làm"</b> gom 2 module<br />
+          <b style="color:rgb(var(--ink))">Ctrl+K</b> tra cứu toàn hệ thống<br />
+          Thông báo đa kênh — web · email · push<br />
+          Truyền thống duyệt đa cấp + SLA 48h<br />
+          <b style="color:rgb(var(--ink))">19 quy định</b> + versioning + rollback<br />
+          Nhật ký kiểm toán append-only<br />
+          Cấu trúc nhóm lồng nhau linh hoạt<br />
+          3 theme giao diện · mobile-first<br />
+          Không cần cài app — mở web là chạy
+        </div>
+      </div>
+    </div>
+    <div class="grid4" style="margin-top:26px;">
+      <div class="card stat" style="padding:16px 20px;"><div class="n" style="font-size:28px;">45</div><div class="l">Màn hình</div></div>
+      <div class="card stat" style="padding:16px 20px;"><div class="n" style="font-size:28px;">220</div><div class="l">API endpoint</div></div>
+      <div class="card stat" style="padding:16px 20px;"><div class="n" style="font-size:28px;">40</div><div class="l">Bảng CSDL</div></div>
+      <div class="card stat" style="padding:16px 20px;"><div class="n" style="font-size:28px;">69</div><div class="l">File kiểm thử</div></div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "45 màn hình, 220 API, 40 bảng, 88 migration Flyway, 69 file kiểm thử, 58 check nhất quán tài liệu — tất cả đều chạy xanh. Nhưng con số quan trọng nhất là: **19 quy định / 103 trường cấu hình** — đó là mức độ phủ nghiệp vụ thật."</div>
+</section>
+
+<!-- ═══════════════ 11 · KIẾN TRÚC ═══════════════ -->
+<section class="slide" data-n="11">
+  <div class="eyebrow">Kiến trúc</div>
+  <h1 class="title sm">Tách AI thành service riêng — vì nó là thứ duy nhất dùng mô hình</h1>
+  <div class="body">
+    <div class="archmap">
+      <div class="arow a-fe">
+        <div class="abox a-wide">
+          <div class="at">React 18 + TypeScript + Tailwind · <span class="acc">3 theme</span> · responsive web</div>
+          <div class="as">Không có app riêng — mở URL bằng điện thoại là chạy</div>
+        </div>
+      </div>
+      <div class="alink">JWT · access 15′ · refresh 7 ngày</div>
+      <div class="arow a-2">
+        <div class="abox">
+          <div class="at">Core Service · Spring Boot 3 · Java 21</div>
+          <div class="as">21 controller · 43 entity</div>
+          <div class="as">attendance · okr · auth · rule engine</div>
+        </div>
+        <div class="aarrow">◀ 512D vector ▶</div>
+        <div class="abox">
+          <div class="at">AI Face Service · FastAPI</div>
+          <div class="as">YuNet + SFace ONNX · 128D</div>
+          <div class="as">liveness · pgvector · HS512</div>
+        </div>
+      </div>
+      <div class="alink">▼</div>
+      <div class="arow a-2">
+        <div class="abox">
+          <div class="at">PostgreSQL 16 + pgvector</div>
+          <div class="as">40 bảng · 88 migration Flyway</div>
+        </div>
+        <div class="aarrow"></div>
+        <div class="abox">
+          <div class="at">Redis 7</div>
+          <div class="as">cache · rate limit login</div>
+        </div>
+      </div>
+    </div>
+    <div class="grid3" style="margin-top:24px;">
+      <div class="card" style="padding:18px 20px;">
+        <div style="font-size:13.5px;font-weight:700;">AI là service riêng</div>
+        <div style="margin-top:7px;font-size:12.5px;line-height:1.6;color:rgb(var(--ink-2));">
+          Business không được phụ thuộc vào nó — ngoại lệ đúng 1 chỗ, đúng như cam kết.
+        </div>
+      </div>
+      <div class="card" style="padding:18px 20px;">
+        <div style="font-size:13.5px;font-weight:700;">Vector trong Postgres</div>
+        <div style="margin-top:7px;font-size:12.5px;line-height:1.6;color:rgb(var(--ink-2));">
+          pgvector, không phải file JSON — đăng ký ở máy này thì máy khác vẫn nhận diện được.
+        </div>
+      </div>
+      <div class="card" style="padding:18px 20px;">
+        <div style="font-size:13.5px;font-weight:700;">Gia cố bảo mật 29/11</div>
+        <div style="margin-top:7px;font-size:12.5px;line-height:1.6;color:rgb(var(--ink-2));">
+          OTP thật 6 số · chặn IDOR · CSP + security headers · Nginx strip token nội bộ · Swagger tắt mặc định.
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> Chỉ nói 45 giây. Nếu ban giám khảo không phải người kỹ thuật, nói: "Hệ thống chạy được trên Postgres có sẵn của công ty, không cần GPU, không cần thêm dịch vụ ngoài."</div>
+</section>
+
+<!-- ═══════════════ 12 · GIỚI HẠN ═══════════════ -->
+<section class="slide" data-n="12">
+  <div class="eyebrow">Giới hạn — nói thẳng</div>
+  <h1 class="title sm">Những chỗ chưa xong, và chúng tôi đã xử lý thế nào</h1>
+  <p class="sub">HR sẽ tự tìm ra những chỗ này. Nói trước thì giữ được lòng tin; để họ tìm ra thì mất.</p>
+  <div class="body">
+    <table class="t sm">
+      <thead><tr><th style="width:30%">Chưa làm / làm dở</th><th style="width:40%">Trạng thái thật</th><th style="width:30%">Hướng xử lý</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Chấm công offline</td>
+            <td class="before">Đã <b style="color:rgb(var(--ink))">bỏ hẳn khỏi code</b>: dữ liệu client gửi lên không kiểm chứng được, ảnh hưởng thẳng bảng công → server từ chối rõ ràng</td>
+            <td class="after">Quyết định có chủ ý. Bật lại được bằng <b>1 rule</b> trong bộ 19 quy định</td></tr>
+        <tr><td class="k">Phân hệ CMS</td>
+            <td class="before">Chưa có module riêng (thông báo · chính sách · biểu mẫu). Đang phục vụ bằng <b style="color:rgb(var(--ink))">"Nội quy &amp; quy chế"</b> sinh tự động từ 19 quy định</td>
+            <td class="after"><b>P1</b> — nền versioning đã có sẵn để dựng lên</td></tr>
+        <tr><td class="k">Ủy quyền khi quản lý vắng</td>
+            <td class="before">Đã bỏ khỏi nghiệp vụ — giải quyết bằng rule <span class="font-mono" style="font-size:12px">approval_flow</span> + tự duyệt</td>
+            <td class="after">Chỉ thêm lại nếu HR yêu cầu</td></tr>
+        <tr><td class="k">Device binding phần cứng</td>
+            <td class="before">Web responsive dùng fingerprint trình duyệt — chặn ở mức thiết bị logic, không phải MDM</td>
+            <td class="after">Cần app native / MDM để siết thêm</td></tr>
+        <tr><td class="k">Nhập liệu khi mạng yếu</td>
+            <td class="before">Chưa có hàng đợi IndexedDB</td>
+            <td class="after"><b>P1</b></td></tr>
+        <tr><td class="k">Chống chấm công hộ tuyệt đối</td>
+            <td class="before">Đã chặn: người dùng thường chỉ đối chiếu được chính mình · HR/luồng nội bộ đối chiếu 1:N</td>
+            <td class="after">Ghi audit log. <b>Không hứa chặn được 100%</b></td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:24px;">
+      <div class="q">Những gì đã bật thì <b>chạy thật</b>, và <b>luôn có dấu vết kiểm toán</b>.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> ĐỪNG BỎ SLIDE NÀY. Ban giám khảo sẽ tự tìm ra các điểm yếu — nếu bạn nói trước, bạn là người kiểm soát câu chuyện. Nói thẳng ở đây là chiến lược, không phải yếu đuối.</div>
+</section>
+
+<!-- ═══════════════ 13 · ROADMAP ═══════════════ -->
+<section class="slide" data-n="13">
+  <div class="eyebrow">Lộ trình</div>
+  <h1 class="title sm">Đã chạy · P1 · P2 · P3</h1>
+  <div class="body">
+    <div class="grid4">
+      <div class="card" style="padding:22px 22px;border-color:rgb(var(--ok-line));">
+        <span class="chip chip-ok">Đã chạy</span>
+        <div style="margin-top:14px;font-size:14px;font-weight:700;">2 module + nền tảng</div>
+        <ul style="margin:12px 0 0;padding-left:17px;font-size:12.5px;line-height:1.75;color:rgb(var(--ink-2));">
+          <li>45 màn hình · 220 API</li>
+          <li>40 bảng · 88 migration</li>
+          <li>Dữ liệu thật của công ty</li>
+          <li>19 quy định / 103 trường</li>
+        </ul>
+        <div style="margin-top:14px;font-size:12px;color:rgb(var(--ok));font-weight:600;">Dùng thử nội bộ ngay</div>
+      </div>
+      <div class="card" style="padding:22px 22px;">
+        <span class="chip chip-info">P1 · 1 tháng</span>
+        <div style="margin-top:14px;font-size:14px;font-weight:700;">Bổ sung phần còn thiếu</div>
+        <ul style="margin:12px 0 0;padding-left:17px;font-size:12.5px;line-height:1.75;color:rgb(var(--ink-2));">
+          <li>Phân hệ CMS đầy đủ</li>
+          <li>Hàng đợi offline (IndexedDB)</li>
+          <li>Hoàn thiện 3 theme</li>
+          <li>Đẩy thông báo push lên thực tế</li>
+        </ul>
+      </div>
+      <div class="card" style="padding:22px 22px;">
+        <span class="chip chip-warn">P2 · 1 quý</span>
+        <div style="margin-top:14px;font-size:14px;font-weight:700;">Ra tới phần mềm lương</div>
+        <ul style="margin:12px 0 0;padding-left:17px;font-size:12.5px;line-height:1.75;color:rgb(var(--ink-2));">
+          <li>Đẩy thẳng ra phiếu lương</li>
+          <li>Tích hợp phần mềm kế toán</li>
+          <li>Báo cáo phân tích theo xu hướng</li>
+        </ul>
+        <div style="margin-top:14px;font-size:12px;color:rgb(var(--ink-muted));line-height:1.5;">
+          HR đã chốt hiện chỉ cần xuất bảng công — nhưng đường nâng cấp đã có sẵn.
+        </div>
+      </div>
+      <div class="card" style="padding:22px 22px;">
+        <span class="chip chip-muted">P3 · 2 quý</span>
+        <div style="margin-top:14px;font-size:14px;font-weight:700;">Siết thêm</div>
+        <ul style="margin:12px 0 0;padding-left:17px;font-size:12.5px;line-height:1.75;color:rgb(var(--ink-2));">
+          <li>Offline có chữ ký số server</li>
+          <li>MDM / device binding phần cứng</li>
+          <li>Mở rộng sang nhiều công ty con</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Điều kiện để lên production: <b>1 tuần chạy song song với Excel hiện tại</b> và đối chiếu từng dòng trước khi chuyển hẳn.</div>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> "Câu hỏi 1 ở Mục 7 của tài liệu HR là 'xuất phiếu lương nghĩa là gì' — HR đã chốt là chỉ cần xuất bảng công. Chúng tôi làm đúng điều đó, và P2 là đường nâng cấp nếu HR đổi ý kiến."</div>
+</section>
+
+<!-- ═══════════════ 14 · KẾT ═══════════════ -->
+<section class="slide" data-n="14">
+  <div class="eyebrow">Kết</div>
+  <h1 class="title sm">Chúng tôi không xây một phần mềm đẹp</h1>
+  <div class="body">
+    <div class="card-soft" style="padding:26px 30px;">
+      <div style="font-family:'Plus Jakarta Sans',Inter,sans-serif;font-weight:800;font-size:21px;line-height:1.45;">
+        Chúng tôi đã lấy đúng quy trình các anh/chị đang chạy bằng tay —
+        và bỏ đi những bước mà công nghệ không cần thiết phải giữ.
+      </div>
+    </div>
+    <div class="grid3" style="margin-top:24px;">
+      <div class="card role">
+        <div class="h">Nhân viên</div>
+        <ul class="li">
+          <li>1 chạm thay 4 chạm</li>
+          <li>Luôn biết mình còn việc gì</li>
+          <li>Biết chắc dữ liệu đã ghi đúng</li>
+        </ul>
+      </div>
+      <div class="card role">
+        <div class="h">Quản lý</div>
+        <ul class="li">
+          <li>12 lần duyệt → 2 thao tác</li>
+          <li>Thấy rõ cả nhóm trong 1 màn hình</li>
+          <li>Điểm OKR luôn so sánh được</li>
+        </ul>
+      </div>
+      <div class="card role">
+        <div class="h">HR</div>
+        <ul class="li">
+          <li>Không còn gọi dev khi đổi quy định</li>
+          <li>Không còn gộp bảng công bằng tay</li>
+          <li>Mọi thay đổi đều có dấu vết</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:26px;">
+      <div class="q">Bất biến của hệ thống: <b>mọi quy định đều cấu hình được, mọi thao tác sửa dữ liệu công đều có dấu vết, và không một quyết định nào về lương hay nhân sự do AI quyết.</b></div>
+    </div>
+    <div style="margin-top:26px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <span class="pill font-mono">136ACT · 05ACT · 01HR / 123456</span>
+      <span style="font-size:13.5px;color:rgb(var(--ink-2));">
+        Em mời anh/chị đăng nhập thử — hoặc đưa em vào dữ liệu thật của nhóm mình, em dựng lại bảng công tháng này trong 1 buổi.
+      </span>
+    </div>
+  </div>
+  <div class="notes"><b>Lời dẫn:</b> Dừng lại sau câu "không một quyết định nào về lương hay nhân sự do AI quyết". Để im lặng 2 giây rồi mới mời đăng nhập thử.</div>
+</section>
+
+</div>
+
+<script>
+(function () {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const deck = document.getElementById('deck');
+  const cnt = document.getElementById('cnt');
+  let idx = 0;
+
+  function show(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, n) => s.style.display = n === idx ? 'flex' : 'none');
+    cnt.textContent = (idx + 1) + ' / ' + slides.length;
+    history.replaceState(null, '', '#' + (idx + 1));
+  }
+
+  document.getElementById('prev').onclick = () => show(idx - 1);
+  document.getElementById('next').onclick = () => show(idx + 1);
+  document.getElementById('notes').onclick = (e) => {
+    const on = document.body.classList.toggle('show-notes');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+  };
+  document.getElementById('print').onclick = () => {
+    document.querySelectorAll('.slide').forEach(s => s.style.display = 'flex');
+    setTimeout(() => window.print(), 60);
+  };
+  document.getElementById('present').onclick = () => {
+    document.body.requestFullscreen?.();
+    show(idx);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); show(idx + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(idx - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f' || e.key === 'F') document.getElementById('present').click();
+    else if (e.key === 'g' || e.key === 'G') document.getElementById('notes').click();
+  });
+
+  const hash = parseInt((location.hash || '#1').slice(1), 10);
+  show(Number.isFinite(hash) && hash > 0 ? hash - 1 : 0);
+})();
+</script>
+</body>
+</html>
