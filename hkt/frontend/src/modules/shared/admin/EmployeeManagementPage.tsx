@@ -29,8 +29,6 @@ interface Employee {
   totalAnnualDays?: string;
   faceEnrolled: boolean;
   mustChangePassword?: boolean;
-  /** Quản lý con người — căn cứ tính phép chức vụ (khác với quyền duyệt suy ra từ cây quản lý). */
-  peopleManager?: boolean;
 }
 
 /** Ngày hôm nay theo giờ địa phương, dạng yyyy-MM-dd (không lệch múi giờ như toISOString). */
@@ -757,7 +755,6 @@ export const EmployeeManagementPage: React.FC = () => {
           role: editForm.role,
           status: editForm.status,
           teamId: editForm.teamId,
-          peopleManager: editForm.peopleManager === true,
           reason: editReason.trim() || 'Cập nhật thông tin nhân viên',
         }),
       });
@@ -2024,23 +2021,6 @@ export const EmployeeManagementPage: React.FC = () => {
                 </select>
               </div>
             </div>
-
-            {/* Phúc lợi quản lý: theo chức danh thực tế HR xác nhận, không suy ra từ role hay tên chức danh. */}
-            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-line bg-canvas cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editForm.peopleManager === true}
-                onChange={(e) => setEditForm({ ...editForm, peopleManager: e.target.checked })}
-                className="mt-0.5 w-4 h-4 accent-accent"
-              />
-              <span>
-                <span className="block font-semibold text-ink">Quản lý con người (hưởng phép chức vụ)</span>
-                <span className="block text-[10.5px] text-ink-muted mt-0.5">
-                  Bật khi nhân viên thực sự quản lý người khác. Cờ này chỉ dùng để cộng phép quản lý —
-                  quyền duyệt đơn vẫn theo Cây quản lý.
-                </span>
-              </span>
-            </label>
 
             {/* Bắt buộc nhập lý do theo chuẩn kiểm toán A5 */}
             <div>
