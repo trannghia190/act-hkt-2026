@@ -323,7 +323,7 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
                 disabled={!isHrOrAdmin}
                 value={gmailUser}
                 onChange={e => setGmailUser(e.target.value)}
-                placeholder="VD: hr.actpulse@gmail.com hoặc user@act-corp.vn"
+                placeholder="VD: notifications@ascendtech.vn hoặc hr.ascendtech@gmail.com"
                 className="w-full px-3 py-2 rounded-lg border border-line bg-surface text-ink text-xs font-medium disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
@@ -376,7 +376,7 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
               disabled={!isHrOrAdmin}
               value={targetEmail}
               onChange={e => setTargetEmail(e.target.value)}
-              placeholder="Nhập email cá nhân thực tế nếu muốn nhận thử (VD: sang.nguyen@gmail.com) - có thể để trống"
+              placeholder="Nhập email cá nhân thực tế nếu muốn nhận thử (VD: nhanvien@gmail.com) - có thể để trống"
               className="w-full px-3 py-2 rounded-lg border border-line bg-surface text-ink text-xs disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>

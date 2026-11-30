@@ -967,7 +967,10 @@ public class EmailServiceImpl implements EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            String from = (senderEmail != null && !senderEmail.isBlank()) ? senderEmail : "act.pulse.hr@gmail.com";
+            String sender = getSenderEmail();
+            String from = (sender != null && !sender.isBlank() && !"Chưa cấu hình".equalsIgnoreCase(sender))
+                    ? sender
+                    : "notifications@ascendtech.vn";
             helper.setFrom(from, "Ascend Tech Notification System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
