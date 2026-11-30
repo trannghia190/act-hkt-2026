@@ -10,7 +10,7 @@ import asyncio
 import sqlite3
 import urllib.request
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 import cv2
 import numpy as np
@@ -331,7 +331,7 @@ def _store_identity_local(employee_code: str, full_name: str, department: str,
         "full_name": full_name,
         "department": department,
         "vector": vec_list,
-        "enrolled_at": datetime.now().isoformat(),
+        "enrolled_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -764,8 +764,28 @@ def health_check():
         "service": "ai-face-service",
         "engine": "OpenCV YuNet + SFace (128D ONNX)",
         "enrolled_employees": len(employee_db),
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def _as_utc_iso(value):
+    """Chuẩn hoá thời điểm về ISO 8601 UTC để client tự quy đổi sang +7.
+
+    SQLite CURRENT_TIMESTAMP lưu UTC nhưng không kèm offset; nếu trả nguyên chuỗi,
+    trình duyệt sẽ hiểu nhầm thành giờ địa phương và hiển thị lệch 7 giờ.
+    """
+    if not value:
+        return None
+    if isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return value
+    else:
+        dt = value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
 
 
 @app.get("/internal/face/identities", summary="List Enrolled Employees (internal)", tags=["Internal"])
@@ -783,7 +803,7 @@ def list_enrolled_employees(x_internal_token: Optional[str] = Header(None, alias
                 "full_name": r[1],
                 "department": r[2] or "Khối Kỹ Thuật",
                 "has_face_vector": True,
-                "enrolled_at": r[3],
+                "enrolled_at": _as_utc_iso(r[3]),
             }
 
     for code, info in employee_db.items():
@@ -793,7 +813,7 @@ def list_enrolled_employees(x_internal_token: Optional[str] = Header(None, alias
                 "full_name": info["full_name"],
                 "department": info["department"],
                 "has_face_vector": "vector" in info,
-                "enrolled_at": info.get("enrolled_at"),
+                "enrolled_at": _as_utc_iso(info.get("enrolled_at")),
             }
 
     return list(results.values())
