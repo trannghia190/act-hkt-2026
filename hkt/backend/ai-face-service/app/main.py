@@ -10,7 +10,7 @@ import asyncio
 import sqlite3
 import urllib.request
 from typing import Optional, List, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 import cv2
 import numpy as np
@@ -171,15 +171,21 @@ def _vector_literal(vec: List[float]) -> str:
 
 
 def _parse_timestamp(value: Any) -> Optional[datetime]:
-    """Core Service gửi ISO-8601 dạng chuỗi — asyncpg yêu cầu datetime thật."""
+    """Core Service gửi ISO-8601 dạng chuỗi — asyncpg yêu cầu datetime thật.
+
+    Chuỗi không kèm offset là LocalDateTime theo giờ nghiệp vụ +7; gắn offset
+    tường minh để không phụ thuộc session timezone của PostgreSQL khi cast.
+    """
     if value is None or isinstance(value, datetime):
         return value
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone(timedelta(hours=7)))
+
 
 
 async def init_db() -> None:
