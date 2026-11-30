@@ -283,6 +283,8 @@ export const RequestsPage: React.FC = () => {
   };
   const lateSubmitDays = Number(rulesCfg?.late_early?.submit_within_days ?? 3);
   const lateMinutesMax = Number(rulesCfg?.late_early?.max_minutes ?? 60);
+  // Hạn mức tháng lấy theo config late_early.max_count (backend chặn cùng ngưỡng).
+  const lateMaxPerMonth = Number(rulesCfg?.late_early?.max_count ?? quota.lateMax ?? 2);
   const adjustDeadlineDays = Number(rulesCfg?.makeup?.deadline_working_days ?? 3);
   const selectedLeaveCfg = leaveTypes.find((lt: any) => lt.code === newReq.leaveType);
   const leaveNeedsAttachment = newReq.type === 'LEAVE' && Boolean(selectedLeaveCfg?.requiresAttachment);
@@ -1382,7 +1384,7 @@ export const RequestsPage: React.FC = () => {
                       Giờ đã chọn không hợp lệ (tối đa {lateMinutesMax} phút).
                     </div>
                   )}
-                  <div className="mt-1 text-ink-secondary">Hạn nộp: trong vòng <b>{lateSubmitDays} ngày</b> kể từ ngày xảy ra · chọn từ {isoDaysFromToday(-lateSubmitDays)} · tối đa <b>{lateMinutesMax} phút/lần</b>.</div>
+                  <div className="mt-1 text-ink-secondary">Hạn nộp: trong vòng <b>{lateSubmitDays} ngày</b> kể từ ngày xảy ra · chọn từ {isoDaysFromToday(-lateSubmitDays)} · tối đa <b>{lateMaxPerMonth} lần/tháng</b> · tối đa <b>{lateMinutesMax} phút/lần</b>.</div>
                 </div>
               </div>
             </>
