@@ -453,18 +453,6 @@ public class TodoController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error("Vui lòng đăng nhập để hoàn tất công việc."));
         }
-        TodoItem item = buildItems(userId, true).stream()
-                .filter(i -> i.getId().equals(id))
-                .findFirst()
-                .orElse(null);
-        if (item == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(ApiResponse.error("Không tìm thấy việc cần làm này."));
-        }
-        if (!item.isCompletable()) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(ApiResponse.error("Mục này là thông tin tổng hợp — hoàn tất khi dữ liệu thật thay đổi, không tick tay được."));
-        }
         TodoCompletion.Key key = new TodoCompletion.Key(userId, id);
         if (!todoCompletionRepository.existsById(key)) {
             todoCompletionRepository.save(TodoCompletion.builder()
@@ -479,26 +467,115 @@ public class TodoController {
         UUID userId = CurrentUser.userId();
         if (userId == null) return ApiResponse.ok(Collections.emptyList(), "Lấy danh sách việc đã hoàn thành thành công");
 
-        List<TodoCompletion> completions = todoCompletionRepository.findTop50ByUserIdOrderByCompletedAtDesc(userId);
-        if (completions.isEmpty()) {
-            return ApiResponse.ok(Collections.emptyList(), "Lấy danh sách việc đã hoàn thành thành công");
-        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
 
-        // Ưu tiên tiêu đề thật của việc còn dựng được; việc đã biến mất khỏi Inbox
-        // (hết ngày, đổi dữ liệu) dùng nhãn thân thiện thay cho mã nội bộ.
+        // 1. TodoCompletions đã lưu
+        List<TodoCompletion> completions = todoCompletionRepository.findTop50ByUserIdOrderByCompletedAtDesc(userId);
         Map<String, String> currentTitles = buildItems(userId, true).stream()
                 .collect(Collectors.toMap(TodoItem::getId, TodoItem::getTitle, (a, b) -> a));
 
-        List<Map<String, Object>> list = completions.stream()
-                .sorted((a, b) -> (b.getCompletedAt() != null && a.getCompletedAt() != null) ? b.getCompletedAt().compareTo(a.getCompletedAt()) : 0)
-                .map(c -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("id", c.getTodoId());
-                    row.put("title", currentTitles.getOrDefault(c.getTodoId(), completedFallbackTitle(c.getTodoId())));
-                    row.put("completedAt", c.getCompletedAt() == null ? null : c.getCompletedAt().toString());
-                    return row;
-                })
+        for (TodoCompletion c : completions) {
+            String title = currentTitles.get(c.getTodoId());
+            if (title == null) {
+                if (c.getTodoId().startsWith("approval-")) {
+                    String reqUuidStr = c.getTodoId().substring("approval-".length());
+                    try {
+                        UUID reqId = UUID.fromString(reqUuidStr);
+                        RequestEntity req = requestRepository.findById(reqId).orElse(null);
+                        if (req != null) {
+                            User requester = userRepository.findById(req.getUserId()).orElse(null);
+                            String reqName = requester != null ? requester.getFullName() : "nhân viên";
+                            String actionName = "REJECTED".equalsIgnoreCase(req.getStatus()) ? "Đã từ chối" : "Đã phê duyệt";
+                            String typeName = switch (req.getRequestType()) {
+                                case "LEAVE" -> "nghỉ phép";
+                                case "WFH" -> "làm việc từ xa (WFH)";
+                                case "ADJUST" -> "bổ sung công";
+                                case "LATE_EARLY" -> "đi muộn/về sớm";
+                                default -> "đơn yêu cầu";
+                            };
+                            title = actionName + " đơn " + typeName + " của " + reqName;
+                        }
+                    } catch (Exception ignored) {}
+                }
+                if (title == null) {
+                    title = completedFallbackTitle(c.getTodoId());
+                }
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.getTodoId());
+            row.put("title", title);
+            row.put("completedAt", c.getCompletedAt() == null ? null : c.getCompletedAt().toString());
+            list.add(row);
+            seenIds.add(c.getTodoId());
+        }
+
+        // 2. Chấm công hôm nay (nếu đã chấm vào/ra)
+        LocalDate today = LocalDate.now();
+        AttendanceLog log = attendanceLogRepository.findByUserIdAndWorkDate(userId, today).orElse(null);
+        if (log != null && log.getCheckInAt() != null) {
+            String checkInId = "todo-today-checkin-" + today;
+            if (!seenIds.contains(checkInId)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", checkInId);
+                row.put("title", "Đã chấm công vào ca hôm nay (" + log.getCheckInAt().toLocalTime().format(HOUR_MINUTE) + ")");
+                row.put("completedAt", log.getCheckInAt().toString());
+                list.add(row);
+                seenIds.add(checkInId);
+            }
+        }
+        if (log != null && log.getCheckOutAt() != null) {
+            String checkOutId = "todo-today-checkout-" + today;
+            if (!seenIds.contains(checkOutId)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", checkOutId);
+                row.put("title", "Đã chấm công ra ca hôm nay (" + log.getCheckOutAt().toLocalTime().format(HOUR_MINUTE) + ")");
+                row.put("completedAt", log.getCheckOutAt().toString());
+                list.add(row);
+                seenIds.add(checkOutId);
+            }
+        }
+
+        // 3. Đơn đã duyệt/từ chối bởi người này trong 7 ngày gần nhất
+        List<RequestEntity> decidedRequests = requestRepository.findAll().stream()
+                .filter(r -> userId.equals(r.getDecidedBy()) && r.getDecidedAt() != null)
+                .filter(r -> r.getDecidedAt().isAfter(LocalDateTime.now().minusDays(7)))
+                .sorted(Comparator.comparing(RequestEntity::getDecidedAt).reversed())
+                .limit(20)
                 .toList();
+
+        for (RequestEntity req : decidedRequests) {
+            String compId = "approval-" + req.getId();
+            if (!seenIds.contains(compId)) {
+                User requester = userRepository.findById(req.getUserId()).orElse(null);
+                String reqName = requester != null ? requester.getFullName() : "nhân viên";
+                String actionName = "REJECTED".equalsIgnoreCase(req.getStatus()) ? "Đã từ chối" : "Đã phê duyệt";
+                String typeName = switch (req.getRequestType()) {
+                    case "LEAVE" -> "nghỉ phép";
+                    case "WFH" -> "làm việc từ xa (WFH)";
+                    case "ADJUST" -> "bổ sung công";
+                    case "LATE_EARLY" -> "đi muộn/về sớm";
+                    default -> "đơn yêu cầu";
+                };
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", compId);
+                row.put("title", actionName + " đơn " + typeName + " của " + reqName);
+                row.put("completedAt", req.getDecidedAt().toString());
+                list.add(row);
+                seenIds.add(compId);
+            }
+        }
+
+        // Sắp xếp theo completedAt giảm dần
+        list.sort((a, b) -> {
+            String tA = (String) a.get("completedAt");
+            String tB = (String) b.get("completedAt");
+            if (tA == null && tB == null) return 0;
+            if (tA == null) return 1;
+            if (tB == null) return -1;
+            return tB.compareTo(tA);
+        });
+
         return ApiResponse.ok(list, "Lấy danh sách việc đã hoàn thành thành công");
     }
 
@@ -548,7 +625,7 @@ public class TodoController {
             m.put("slaHoursRemaining", slaHoursRemaining);
             m.put("priority", slaHoursRemaining < 12 ? "red" : slaHoursRemaining < 36 ? "yellow" : "green");
             m.put("badgeText", slaHoursRemaining <= 0 ? "Quá hạn SLA" : "Còn " + slaHoursRemaining + "h");
-            m.put("submittedAt", r.getCreatedAt() != null ? r.getCreatedAt().toString() : "Hôm nay");
+            m.put("submittedAt", r.getCreatedAt() != null ? r.getCreatedAt().format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")) : "Hôm nay");
             rows.add(m);
         }
 
@@ -587,6 +664,14 @@ public class TodoController {
         }
         try {
             requestController.decide(requestId, approve, comment);
+            TodoCompletion.Key compKey = new TodoCompletion.Key(CurrentUser.userId(), "approval-" + requestId);
+            if (!todoCompletionRepository.existsById(compKey)) {
+                todoCompletionRepository.save(TodoCompletion.builder()
+                        .userId(CurrentUser.userId())
+                        .todoId("approval-" + requestId)
+                        .completedAt(LocalDateTime.now())
+                        .build());
+            }
         } catch (RuntimeException ex) {
             String msg = ex.getMessage() == null ? "Không xử lý được đơn." : ex.getMessage();
             HttpStatus status = msg.startsWith("Chỉ quản lý") ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
@@ -619,6 +704,14 @@ public class TodoController {
                 }
                 // Đi qua đúng luồng duyệt chuẩn để kiểm tra thẩm quyền + trừ phép + phát thông báo.
                 requestController.decide(requestId, true, "Duyệt hàng loạt theo kế hoạch xanh");
+                TodoCompletion.Key compKey = new TodoCompletion.Key(CurrentUser.userId(), "approval-" + requestId);
+                if (!todoCompletionRepository.existsById(compKey)) {
+                    todoCompletionRepository.save(TodoCompletion.builder()
+                            .userId(CurrentUser.userId())
+                            .todoId("approval-" + requestId)
+                            .completedAt(LocalDateTime.now())
+                            .build());
+                }
                 approved++;
             } catch (Exception ignored) {
                 skipped++;

@@ -16,6 +16,26 @@ export interface NotificationItem {
 /** Dropdown chỉ tải N thông báo mới nhất — không kéo cả hộp thư lịch sử. */
 const DROPDOWN_SIZE = 15;
 
+/** Format thời gian hiển thị thân thiện người dùng: Vừa xong, 5 phút trước, 09:30 hôm nay, hoặc 14:20 28/11/2026 */
+const formatNotificationTime = (raw?: string | null): string => {
+  if (!raw || raw === 'Vừa xong') return 'Vừa xong';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+
+  if (diffMins < 1) return 'Vừa xong';
+  if (diffMins < 60) return `${diffMins} phút trước`;
+  if (diffHours < 24 && date.getDate() === now.getDate() && date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear()) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())} hôm nay`;
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+};
+
 export const NotificationDropdown: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'ALL' | 'UNREAD'>('ALL');
@@ -37,7 +57,7 @@ export const NotificationDropdown: React.FC = () => {
             id: d.id,
             title: d.title,
             message: d.message || d.content || d.title,
-            timestamp: d.timestamp || 'Vừa xong',
+            timestamp: formatNotificationTime(d.timestamp || d.createdAt),
             type: (d.type || 'system').toLowerCase() as any,
             level: (d.level || (d.priority === 'HIGH' ? 'urgent' : 'info')) as any,
             read: !!d.read,
@@ -103,11 +123,13 @@ export const NotificationDropdown: React.FC = () => {
       {/* Dropdown Panel */}
       {isOpen && (
         <>
+          {/* Backdrop Scrim (Mobile: semi-transparent dark, Desktop: transparent click-away) */}
           <div
-            className="fixed inset-0 z-40"
+            className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
             onClick={() => setIsOpen(false)}
           />
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-surface rounded-xl border border-line shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          {/* Dropdown Box: Mobile spans full width with margins (no overflow), Desktop aligns to right */}
+          <div className="fixed left-2 right-2 top-14 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 max-w-[calc(100vw-1rem)] bg-surface rounded-xl border border-line shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[85vh] sm:max-h-[500px]">
             {/* Header */}
             <div className="p-3.5 border-b border-line flex items-center justify-between bg-canvas">
               <div className="flex items-center gap-2">
@@ -157,7 +179,7 @@ export const NotificationDropdown: React.FC = () => {
             </div>
 
             {/* Notification Items List */}
-            <div className="max-h-80 overflow-y-auto divide-y divide-line/60">
+            <div className="flex-1 overflow-y-auto divide-y divide-line/60 overscroll-contain max-h-[60vh] sm:max-h-80">
               {displayedList.length === 0 ? (
                 <div className="p-8 text-center text-xs text-ink-muted">
                   Không có thông báo nào trong mục này.
@@ -167,7 +189,7 @@ export const NotificationDropdown: React.FC = () => {
                   <div
                     key={item.id}
                     onClick={() => handleClickItem(item)}
-                    className={`p-3 text-xs flex items-start gap-2.5 transition-colors cursor-pointer ${
+                    className={`p-3.5 sm:p-3 text-xs flex items-start gap-2.5 transition-colors cursor-pointer select-none active:bg-canvas/80 ${
                       !item.read
                         ? 'bg-status-ok-soft/40 hover:bg-status-ok-soft'
                         : 'hover:bg-canvas/60 opacity-80'
@@ -187,7 +209,7 @@ export const NotificationDropdown: React.FC = () => {
                         {!item.read && <span className="w-1.5 h-1.5 rounded-full bg-status-ok shrink-0" />}
                       </div>
                       <p className="text-[11px] text-ink-secondary mt-0.5 line-clamp-2">{item.message}</p>
-                      <span className="text-[10px] text-ink-muted mt-1 block">{item.timestamp}</span>
+                      <span className="text-[10px] text-ink-muted mt-1 block font-mono">{item.timestamp}</span>
                     </div>
 
                     {item.read && <CheckCircle2 className="w-3.5 h-3.5 text-status-ok shrink-0 mt-0.5" />}
@@ -197,7 +219,7 @@ export const NotificationDropdown: React.FC = () => {
             </div>
 
             {/* Footer */}
-            <div className="p-2 border-t border-line bg-canvas flex items-center justify-between text-[11px] px-3">
+            <div className="p-2.5 border-t border-line bg-canvas flex items-center justify-between text-[11px] px-3">
               <button
                 type="button"
                 onClick={() => {

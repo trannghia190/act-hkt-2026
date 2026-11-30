@@ -351,20 +351,28 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(readOnly = true)
     public void sendPasswordResetOtp(String email) {
-        if (email == null || email.isBlank()) return;
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập Email hoặc Mã nhân viên.");
+        }
         String target = email.trim();
         User user = userRepository.findByEmail(target).orElse(null);
         if (user == null) {
             user = userRepository.findByEmployeeCodeIgnoreCaseOrEmailIgnoreCase(target).orElse(null);
         }
-        if (user != null && user.getEmail() != null && !user.getEmail().isBlank()) {
-            String otp = String.format("%06d", OTP_RANDOM.nextInt(900000) + 100000);
-            PasswordResetOtpInfo info = new PasswordResetOtpInfo(otp, LocalDateTime.now().plusMinutes(15), user.getId(), user.getEmail());
-            OTP_STORE.put(user.getEmail().toLowerCase().trim(), info);
-            OTP_STORE.put(user.getEmployeeCode().toLowerCase().trim(), info);
-            emailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), otp);
-            log.info("Đã tạo OTP đặt lại mật khẩu cho tài khoản {} ({})", user.getEmployeeCode(), user.getEmail());
+        if (user == null) {
+            throw new IllegalArgumentException("Email hoặc mã nhân viên '" + target + "' không tồn tại trong hệ thống.");
         }
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            throw new IllegalArgumentException("Tài khoản '" + target + "' chưa được cấu hình email liên kết để nhận mã OTP.");
+        }
+        String otp = String.format("%06d", OTP_RANDOM.nextInt(900000) + 100000);
+        PasswordResetOtpInfo info = new PasswordResetOtpInfo(otp, LocalDateTime.now().plusMinutes(15), user.getId(), user.getEmail());
+        OTP_STORE.put(user.getEmail().toLowerCase().trim(), info);
+        if (user.getEmployeeCode() != null) {
+            OTP_STORE.put(user.getEmployeeCode().toLowerCase().trim(), info);
+        }
+        emailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), otp);
+        log.info("Đã tạo OTP đặt lại mật khẩu cho tài khoản {} ({})", user.getEmployeeCode(), user.getEmail());
     }
 
     @Override
