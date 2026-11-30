@@ -753,12 +753,16 @@ public class RequestController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Nhân viên sửa đơn nháp (giữ nguyên nháp) hoặc sửa đơn chờ duyệt/từ chối rồi gửi lại")
+    @Operation(summary = "Nhân viên sửa đơn nháp (giữ nguyên nháp) hoặc sửa đơn bị từ chối rồi gửi lại")
     public ApiResponse<RequestEntity> updateRequest(@PathVariable UUID id, @RequestBody CreateRequest body) {
         RequestEntity r = requestRepository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy đơn"));
         if (!r.getUserId().equals(CurrentUser.userId())) throw new RuntimeException("Chỉ được sửa đơn của mình");
-        if (!"PENDING_APPROVAL".equals(r.getStatus()) && !"REJECTED".equals(r.getStatus()) && !"DRAFT".equals(r.getStatus())) {
-            throw new RuntimeException("Chỉ sửa được đơn nháp, đang chờ duyệt hoặc bị từ chối");
+        // Đơn đã gửi quản lý thì khoá sửa — chỉ còn xem chi tiết hoặc hủy đơn.
+        if ("PENDING_APPROVAL".equals(r.getStatus())) {
+            throw new RuntimeException("Đơn đang chờ quản lý duyệt — không sửa được nữa, chỉ có thể xem chi tiết hoặc hủy đơn");
+        }
+        if (!"REJECTED".equals(r.getStatus()) && !"DRAFT".equals(r.getStatus())) {
+            throw new RuntimeException("Chỉ sửa được đơn nháp hoặc đơn bị từ chối");
         }
         boolean wasDraft = "DRAFT".equals(r.getStatus());
         // Sửa đơn nháp mà vẫn muốn giữ nháp → KHÔNG gửi quản lý, KHÔNG trừ quota.
