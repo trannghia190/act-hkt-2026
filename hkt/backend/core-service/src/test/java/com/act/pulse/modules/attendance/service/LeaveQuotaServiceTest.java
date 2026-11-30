@@ -20,7 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** Đơn phép năm không được vượt năm hiện tại hoặc quá số ngày đặt trước. */
+/** Đơn phép năm được vắt sang năm sau tới mốc 01/01/(năm+1) + max_advance_days (kì cắt phép tồn). */
 class LeaveQuotaServiceTest {
 
     private final LeaveQuotaService service = new LeaveQuotaService(null, null, null, null, null);
@@ -31,22 +31,40 @@ class LeaveQuotaServiceTest {
             .code("S").name("Nghỉ ốm").deductsAnnualLeave(false).build();
 
     @Test
-    void rejectsAnnualLeaveInAnotherYear() {
+    void rejectsAnnualLeaveFarBeyondNextYear() {
+        // Luật mới: 01/01/(năm+1) + max_advance_days. Với today=2026 + 180 ngày → muộn nhất 2027-06-30.
+        // Đơn 2033 vẫn phải bị chặn.
         RuntimeException ex = assertThrows(RuntimeException.class, () -> service.assertBookableWindow(
                 annual, LocalDate.of(2033, 3, 7), LocalDate.of(2033, 3, 7), 180, today));
-        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("năm 2026"));
+        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("2027-06-30"));
     }
 
     @Test
     void rejectsAnnualLeaveBeyondAdvanceWindow() {
+        // Mốc = 2027-06-30; đơn bắt đầu 2027-07-15 là quá hạn.
         assertThrows(RuntimeException.class, () -> service.assertBookableWindow(
-                annual, LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 31), 7, today));
+                annual, LocalDate.of(2027, 7, 15), LocalDate.of(2027, 7, 15), 180, today));
     }
 
     @Test
-    void rejectsCrossYearAnnualLeave() {
-        assertThrows(RuntimeException.class, () -> service.assertBookableWindow(
+    void acceptsCrossYearAnnualLeaveWithinCarryWindow() {
+        // Đơn vắt sang năm sau nhưng vẫn trước mốc cắt phép tồn → được phép.
+        assertDoesNotThrow(() -> service.assertBookableWindow(
                 annual, LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 2), 180, today));
+    }
+
+    @Test
+    void acceptsAnnualLeaveUpToLimitInclusive() {
+        // Chạm đúng mốc 2027-06-30 vẫn hợp lệ (start == limit).
+        assertDoesNotThrow(() -> service.assertBookableWindow(
+                annual, LocalDate.of(2027, 6, 30), LocalDate.of(2027, 6, 30), 180, today));
+    }
+
+    @Test
+    void rejectsWhenEndExceedsLimitThoughStartIsInside() {
+        // Bắt đầu trong hạn nhưng ngày kết thúc vượt mốc → chặn.
+        assertThrows(RuntimeException.class, () -> service.assertBookableWindow(
+                annual, LocalDate.of(2027, 6, 28), LocalDate.of(2027, 7, 3), 180, today));
     }
 
     @Test

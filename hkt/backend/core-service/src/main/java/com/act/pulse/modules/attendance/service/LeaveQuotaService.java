@@ -140,10 +140,11 @@ public class LeaveQuotaService {
     }
 
     /**
-     * Đơn trừ quỹ phép năm chỉ được đặt trong năm phép hiện tại và không quá
-     * {@code maxAdvanceDays} ngày kể từ hôm nay. Không có giới hạn này, một đơn
-     * nghỉ 2033 duyệt trong 2026 sẽ bị trừ vào quỹ 2026 vì sổ phép ghi theo
-     * thời điểm duyệt, không theo ngày nghỉ.
+     * Đơn trừ quỹ phép năm được đặt vắt sang năm sau tới mốc kì cắt phép tồn:
+     * {@code 01/01/(năm+1) + maxAdvanceDays} ngày (KHÔNG phải "hôm nay + N ngày").
+     * HR cấu hình {@code maxAdvanceDays} theo kì cắt phép tồn nên đơn của năm sau
+     * vẫn trừ vào sổ phép hiện hành là hợp lý; giới hạn này chỉ chặn đơn "đi trước"
+     * quá xa (vd đơn 2033 duyệt trong 2026).
      */
     public void assertBookableWindow(LeaveType lt, LocalDate start, LocalDate end, int maxAdvanceDays) {
         assertBookableWindow(lt, start, end, maxAdvanceDays, LocalDate.now());
@@ -152,14 +153,10 @@ public class LeaveQuotaService {
     void assertBookableWindow(LeaveType lt, LocalDate start, LocalDate end, int maxAdvanceDays, LocalDate today) {
         if (lt == null || !Boolean.TRUE.equals(lt.getDeductsAnnualLeave()) || start == null || today == null) return;
         LocalDate last = end == null || end.isBefore(start) ? start : end;
-        if (start.getYear() != today.getYear() || last.getYear() != today.getYear()) {
-            throw new RuntimeException("Đơn nghỉ phép năm chỉ được đặt trong năm " + today.getYear()
-                    + " — vui lòng tách đơn cho năm khác.");
-        }
-        LocalDate limit = today.plusDays(Math.max(0, maxAdvanceDays));
+        LocalDate limit = LocalDate.of(today.getYear() + 1, 1, 1).plusDays(Math.max(0, maxAdvanceDays));
         if (start.isAfter(limit) || last.isAfter(limit)) {
-            throw new RuntimeException("Chỉ được đặt nghỉ phép năm trước tối đa " + Math.max(0, maxAdvanceDays)
-                    + " ngày (muộn nhất " + limit + ").");
+            throw new RuntimeException("Chỉ được đặt nghỉ phép năm tới muộn nhất " + limit
+                    + " (tối đa " + Math.max(0, maxAdvanceDays) + " ngày sau mốc 01/01/" + (today.getYear() + 1) + ").");
         }
     }
 

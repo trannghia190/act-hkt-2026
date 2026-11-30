@@ -58,6 +58,10 @@ export const RequestsPage: React.FC = () => {
   /** Ngày gốc của đơn nháp đang sửa — nháp cũ vẫn phải sửa được với ngày đã lưu. */
   const [editingDraftDate, setEditingDraftDate] = useState<string>('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  /** Chặn bấm "Gửi" nhiều lần khi request còn đang chạy (tránh tạo trùng đơn). */
+  const [submitting, setSubmitting] = useState(false);
+  /** Đang gửi duyệt một đơn nháp cụ thể — khoá đúng nút đó, không khoá cả danh sách. */
+  const [submittingDraftId, setSubmittingDraftId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
   const [leaveBalance, setLeaveBalance] = useState<any>(null);
@@ -271,17 +275,23 @@ export const RequestsPage: React.FC = () => {
     d.setDate(d.getDate() + offset);
     return d.toLocaleDateString('en-CA');
   };
+  // Cộng offset ngày vào một mốc ISO cho trước (dùng cho mốc 01/01 năm sau + max_advance_days).
+  const isoDaysFrom = (iso: string, offset: number) => {
+    const d = new Date(iso + 'T00:00:00');
+    d.setDate(d.getDate() + offset);
+    return d.toLocaleDateString('en-CA');
+  };
   const lateSubmitDays = Number(rulesCfg?.late_early?.submit_within_days ?? 3);
   const lateMinutesMax = Number(rulesCfg?.late_early?.max_minutes ?? 60);
   const adjustDeadlineDays = Number(rulesCfg?.makeup?.deadline_working_days ?? 3);
   const selectedLeaveCfg = leaveTypes.find((lt: any) => lt.code === newReq.leaveType);
   const leaveNeedsAttachment = newReq.type === 'LEAVE' && Boolean(selectedLeaveCfg?.requiresAttachment);
   const leaveSubmitDays = Number(selectedLeaveCfg?.submitWithinDays ?? rulesCfg?.leave_type_defaults?.submit_within_days ?? 3);
-  // Phép năm chỉ đặt trong năm hiện tại và tối đa N ngày tới — khớp guard backend.
+  // Phép năm được đặt vắt sang năm sau tới mốc kì cắt phép tồn: 01/01/(năm+1) + max_advance_days
+  // (không phải "hôm nay + N ngày") — khớp guard backend LeaveQuotaService.assertBookableWindow.
   const leaveMaxAdvanceDays = Number(rulesCfg?.leave_request?.max_advance_days ?? 180);
-  const currentYearEnd = `${new Date().getFullYear()}-12-31`;
-  const maxAdvanceIso = isoDaysFromToday(leaveMaxAdvanceDays);
-  const leaveMaxDate = maxAdvanceIso < currentYearEnd ? maxAdvanceIso : currentYearEnd;
+  const nextYear = new Date().getFullYear() + 1;
+  const leaveMaxDate = isoDaysFrom(`${nextYear}-01-01`, leaveMaxAdvanceDays);
   const wfhBackfillDays = Number(rulesCfg?.wfh?.submit_within_days ?? 3);
   // Quỹ phép năm: "remaining" là sổ phép; "availableForLeave" đã trừ ngày của đơn đang chờ duyệt.
   const leaveDeductsAnnual = newReq.type === 'LEAVE' && Boolean(selectedLeaveCfg?.deductsAnnualLeave);
@@ -349,6 +359,8 @@ export const RequestsPage: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
+    // Đã có một lần gửi đang chạy → bỏ qua lần bấm thứ hai (tránh tạo trùng đơn).
+    if (submitting) return;
     if (!newReq.reason.trim()) return;
     if (newReq.type === 'LATE_EARLY' && !lateEarlyValid) return;
     if (newReq.type === 'LEAVE' && leaveUnit === 'HALF_DAY' && !isWorkingDay(newReq.startDate)) {
@@ -501,6 +513,7 @@ export const RequestsPage: React.FC = () => {
 
     // WFH là MỘT đơn cho cả khoảng ngày; quota theo tuần được backend kiểm tra theo số ngày làm việc.
     const sendDates = [newReq.startDate];
+    setSubmitting(true);
     (async () => {
       const createdIds: string[] = [];
       try {
@@ -573,6 +586,8 @@ export const RequestsPage: React.FC = () => {
         });
       } catch (e: any) {
         showToast(e?.message || 'Gửi đơn thất bại', 'error');
+      } finally {
+        setSubmitting(false);
       }
     })();
   };
@@ -587,11 +602,19 @@ export const RequestsPage: React.FC = () => {
   };
 
   const handleSubmitDraft = async (id: string) => {
-    const res = await fetch(`/api/v1/requests/${id}/submit`, { method: 'POST', headers: authHeaders() });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) { showToast(json?.message || 'Gửi duyệt thất bại', 'error'); return; }
-    showToast('Đã gửi đơn nháp tới quản lý');
-    loadRequests();
+    if (submittingDraftId) return;
+    setSubmittingDraftId(id);
+    try {
+      const res = await fetch(`/api/v1/requests/${id}/submit`, { method: 'POST', headers: authHeaders() });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { showToast(json?.message || 'Gửi duyệt thất bại', 'error'); return; }
+      showToast('Đã gửi đơn nháp tới quản lý');
+      loadRequests();
+    } catch (e: any) {
+      showToast(e?.message || 'Gửi duyệt thất bại', 'error');
+    } finally {
+      setSubmittingDraftId(null);
+    }
   };
 
   const openEditRequest = (req: AttendanceRequestItem) => {
@@ -998,8 +1021,9 @@ export const RequestsPage: React.FC = () => {
                           Sửa nháp
                         </Button>
                         <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}
+                          disabled={submittingDraftId === req.id}
                           title="Gửi đơn nháp này tới quản lý để duyệt">
-                          Gửi duyệt
+                          {submittingDraftId === req.id ? 'Đang gửi…' : 'Gửi duyệt'}
                         </Button>
                         <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy</Button>
                       </div>
@@ -1058,8 +1082,9 @@ export const RequestsPage: React.FC = () => {
                         Sửa nháp
                       </Button>
                       <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}
+                        disabled={submittingDraftId === req.id}
                         title="Gửi đơn nháp này tới quản lý để duyệt">
-                        Gửi duyệt
+                        {submittingDraftId === req.id ? 'Đang gửi…' : 'Gửi duyệt'}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy</Button>
                     </>
@@ -1394,7 +1419,7 @@ export const RequestsPage: React.FC = () => {
 
               <div className="text-[11px] bg-canvas border border-line rounded-lg px-2 py-1.5 text-ink-secondary">
                 {newReq.type === 'LEAVE' && <>Hạn gửi loại nghỉ này: <b>{leaveSubmitDays} ngày</b> kể từ ngày nghỉ — chọn từ <b>{minDateForSelected}</b>
-                  {leaveDeductsAnnual && <> đến muộn nhất <b>{leaveMaxDate}</b> (tối đa {leaveMaxAdvanceDays} ngày tới)</>}.</>}
+                  {leaveDeductsAnnual && <> đến muộn nhất <b>{leaveMaxDate}</b> (tối đa {leaveMaxAdvanceDays} ngày tính từ mốc 01/01/{nextYear})</>}.</>}
               </div>
 
               {newReq.type === 'LEAVE' || newReq.type === 'WFH' ? (
@@ -1458,26 +1483,35 @@ export const RequestsPage: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-line">
-            <Button variant="outline" size="sm" type="button" onClick={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); setEditingIsDraft(false); setEditingDraftDate(''); }}>
+            <Button variant="outline" size="sm" type="button" disabled={submitting}
+              onClick={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); setEditingIsDraft(false); setEditingDraftDate(''); }}>
               Hủy
             </Button>
             <Button variant="outline" size="sm" type="button" onClick={(ev) => handleCreate(ev as any, true)}
-              disabled={leaveBlockedByProbation}
+              disabled={submitting || leaveBlockedByProbation}
               title={leaveBlockedByProbation
                 ? 'Nhân viên thử việc chưa được tạo đơn nghỉ phép'
                 : editingIsDraft
                   ? 'Lưu thay đổi vào đơn nháp — đơn vẫn chưa gửi quản lý'
                   : 'Lưu lại đơn mà chưa gửi quản lý — không trừ quota'}>
-              {editingIsDraft ? 'Lưu nháp' : 'Lưu nháp (chưa gửi)'}
+              {submitting ? 'Đang lưu…' : (editingIsDraft ? 'Lưu nháp' : 'Lưu nháp (chưa gửi)')}
             </Button>
             <Button variant="primary" size="sm" type="submit"
-              disabled={leaveBlockedByProbation || (newReq.type === 'LEAVE' && leaveDays <= 0) || leaveShortfall || (leaveNeedsAttachment && attachments.length === 0) || (newReq.type === 'WFH' && leaveUnit === 'DAY' && wfhDaysCount <= 0) || (newReq.type === 'LATE_EARLY' && !lateEarlyValid)}
+              disabled={submitting || leaveBlockedByProbation || (newReq.type === 'LEAVE' && leaveDays <= 0) || leaveShortfall || (leaveNeedsAttachment && attachments.length === 0) || (newReq.type === 'WFH' && leaveUnit === 'DAY' && wfhDaysCount <= 0) || (newReq.type === 'LATE_EARLY' && !lateEarlyValid)}
               title={leaveBlockedByProbation
                 ? 'Nhân viên thử việc chưa được hưởng phép năm — chưa thể gửi đơn nghỉ phép'
                 : leaveShortfall
                   ? (leaveExhausted ? 'Đã hết ngày phép — không thể gửi đơn nghỉ phép năm' : `Chỉ còn ${leaveAvailable} ngày phép khả dụng, đơn cần ${leaveDays} ngày`)
                   : (editingIsDraft ? 'Gửi đơn nháp này tới quản lý để duyệt' : undefined)}>
-              {editingId ? (editingIsDraft ? 'Gửi duyệt' : 'Cập nhật & Gửi Lại') : 'Gửi Đơn Phê Duyệt'}
+              {submitting && (
+                <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                </svg>
+              )}
+              {submitting
+                ? 'Đang gửi…'
+                : (editingId ? (editingIsDraft ? 'Gửi duyệt' : 'Cập nhật & Gửi Lại') : 'Gửi Đơn Phê Duyệt')}
             </Button>
           </div>
         </form>

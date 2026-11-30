@@ -278,8 +278,8 @@ public class RequestController {
             assertHalfDayOnWorkday(workDate, body.getPayload());
             // Chỉ chặn khi GỬI quản lý: đơn nháp vẫn lưu được để bổ sung/điều chỉnh sau.
             if (!Boolean.TRUE.equals(body.getDraft())) {
-                // Đơn phép năm không được "đi trước" quá xa: sổ phép trừ theo thời điểm
-                // duyệt nên đơn 2033 duyệt năm nay sẽ ăn nhầm quỹ năm nay.
+                // Đơn phép năm được vắt sang năm sau tới mốc kì cắt phép tồn
+                // (01/01/(năm+1) + max_advance_days); chỉ chặn đơn "đi trước" quá xa.
                 leaveQuotaService.assertBookableWindow(lt, workDate, body.getEndDate(),
                         ruleService.getInt("leave_request", "max_advance_days", 180));
                 int submitWithin = lt.getSubmitWithinDays() == null ? 3 : lt.getSubmitWithinDays();
