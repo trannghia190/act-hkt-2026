@@ -216,7 +216,7 @@ export const RequestDetailPage: React.FC = () => {
         )}
       </div>
 
-      {/* Thao tác của chủ đơn — đơn nháp phải sửa tiếp được, không chỉ xem */}
+      {/* Thao tác của chủ đơn — đơn nháp sửa tiếp được; đơn đã gửi chỉ xem hoặc hủy */}
       {isOwner && (req?.status === 'DRAFT' || req?.status === 'PENDING_APPROVAL' || req?.status === 'REJECTED') && (
         <div className="flex flex-wrap items-center gap-2 rounded-[13px] border border-line bg-surface p-3 shadow-2xs">
           {req?.status === 'DRAFT' && (
@@ -232,12 +232,9 @@ export const RequestDetailPage: React.FC = () => {
             </>
           )}
           {req?.status === 'PENDING_APPROVAL' && (
-            <>
-              <Button variant="outline" size="sm" onClick={goEdit} disabled={acting}
-                title="Sửa đơn đang chờ duyệt — thay đổi sẽ gửi lại quản lý">
-                Sửa đơn
-              </Button>
-            </>
+            <span className="text-[11px] text-ink-muted">
+              Đơn đã gửi quản lý — không sửa được nữa, chỉ xem chi tiết hoặc hủy đơn.
+            </span>
           )}
           {req?.status === 'REJECTED' && (
             <Button variant="outline" size="sm" onClick={goEdit} disabled={acting}
@@ -380,7 +377,7 @@ export const RequestDetailPage: React.FC = () => {
                   </ul>
                 )}
 
-                {isOwner && (req?.status === 'DRAFT' || req?.status === 'PENDING_APPROVAL' || req?.status === 'REJECTED') && (
+                {isOwner && (req?.status === 'DRAFT' || req?.status === 'REJECTED') && (
                   <p className="mt-3 border-t border-line pt-3 text-[10.5px] text-ink-muted">
                     Giấy tờ được đính kèm khi tạo hoặc sửa đơn — trang này chỉ xem và tải file.
                   </p>

@@ -580,6 +580,11 @@ export const RequestsPage: React.FC = () => {
   };
 
   const openEditRequest = (req: AttendanceRequestItem) => {
+    // Đơn đã gửi quản lý thì khoá sửa — chặn cả deep-link ?edit=<id>.
+    if (req.status === 'PENDING') {
+      showToast('Đơn đang chờ quản lý duyệt — chỉ có thể xem chi tiết hoặc hủy đơn.', 'error');
+      return;
+    }
     let p: any = {};
     try { p = JSON.parse(req.payload || '{}'); } catch { p = {}; }
     setEditingId(req.id);
@@ -978,8 +983,7 @@ export const RequestsPage: React.FC = () => {
                         <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy</Button>
                       </div>
                     ) : req.status === 'PENDING' ? (
-                      <div className="inline-flex gap-1.5">
-                        <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}>Sửa đơn</Button>
+                      <div className="inline-flex gap-1.5" title="Đơn đang chờ quản lý duyệt — chỉ xem chi tiết hoặc hủy">
                         <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy đơn</Button>
                       </div>
                     ) : req.status === 'REJECTED' ? (
@@ -1040,10 +1044,10 @@ export const RequestsPage: React.FC = () => {
                     </>
                   )}
                   {req.status === 'PENDING' && (
-                    <>
-                      <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}>Sửa đơn</Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy đơn</Button>
-                    </>
+                    <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger"
+                      title="Đơn đang chờ quản lý duyệt — chỉ xem chi tiết hoặc hủy">
+                      Hủy đơn
+                    </Button>
                   )}
                   {req.status === 'REJECTED' && (
                     <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}>Sửa &amp; gửi lại</Button>

@@ -2,41 +2,68 @@
  * Tự động làm mới access token (15′) bằng refresh token (7 ngày).
  * Mọi fetch trả 401/403 sẽ thử refresh 1 lần rồi gọi lại — tránh đăng xuất giữa phiên.
  */
-const STORAGE_KEY = 'pulse_auth_user';
+// Đuôi `.ts` để Node chạy thẳng file test hồi quy (tests/frontend) không cần bundler.
+import { clearSession, readSession, writeSession, type StoredSession } from './authSession.ts';
 
-type StoredUser = { accessToken?: string; refreshToken?: string; [k: string]: unknown };
+type RefreshOutcome =
+  | { token: string }
+  /** Server từ chối refresh token (hết hạn/đã bị thu hồi) → buộc đăng nhập lại. */
+  | { invalid: true }
+  /** Lỗi tạm thời (mạng/5xx) — KHÔNG được coi là hết phiên. */
+  | { transient: true };
 
-const read = (): StoredUser => {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; }
-};
-const write = (u: StoredUser) => localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+let refreshing: Promise<RefreshOutcome> | null = null;
 
-let refreshing: Promise<string | null> | null = null;
-
-async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessToken(): Promise<RefreshOutcome> {
   if (refreshing) return refreshing;
-  refreshing = (async () => {
-    const user = read();
-    if (!user.refreshToken) return null;
+
+  const pending = (async (): Promise<RefreshOutcome> => {
+    const user = readSession();
+    if (!user.refreshToken) return { invalid: true };
+
+    let res: Response;
     try {
-      const res = await fetch('/api/v1/auth/refresh', {
+      res = await fetch('/api/v1/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: user.refreshToken }),
       });
-      if (!res.ok) return null;
-      const json = await res.json().catch(() => ({}));
-      const data = json?.data;
-      if (!data?.accessToken) return null;
-      write({ ...user, ...data });
-      return data.accessToken as string;
     } catch {
-      return null;
-    } finally {
-      refreshing = null;
+      // Mất mạng đúng lúc refresh không có nghĩa là phiên hết hạn — giữ phiên
+      // lại và để request gốc báo lỗi, thay vì đá người dùng ra màn đăng nhập.
+      return { transient: true };
     }
+
+    if (!res.ok) {
+      // Tab/thiết bị khác có thể vừa refresh xong và đã xoay vòng token. Nếu kho
+      // chung đã đổi sang cặp mới thì dùng luôn, chỉ logout khi thực sự không
+      // còn token mới nào.
+      const latest = readSession();
+      if (latest.accessToken && latest.refreshToken && latest.refreshToken !== user.refreshToken) {
+        return { token: latest.accessToken };
+      }
+      return { invalid: true };
+    }
+
+    const json = await res.json().catch(() => ({}));
+    const data = json?.data as StoredSession | undefined;
+    if (!data?.accessToken) return { invalid: true };
+
+    // Ghi phiên mới + phát sự kiện để AuthContext đồng bộ state React. Không
+    // ghi trực tiếp bằng object `user` đọc lúc đầu để tránh ghi đè chéo.
+    try {
+      writeSession({ ...user, ...data });
+    } catch {
+      // localStorage đầy/bị chặn — vẫn dùng token mới cho request này.
+    }
+    return { token: data.accessToken as string };
   })();
-  return refreshing;
+
+  refreshing = pending;
+  pending.finally(() => {
+    if (refreshing === pending) refreshing = null;
+  });
+  return pending;
 }
 
 let installed = false;
@@ -50,6 +77,8 @@ export function installAuthFetch(): void {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const isApi = url.startsWith('/api/') || url.includes('/api/v1/');
     const isAuthCall = url.includes('/auth/login') || url.includes('/auth/refresh');
+    // Đăng xuất chủ động: vẫn gửi token nhưng không thử refresh nếu 401.
+    const isLogoutCall = url.includes('/auth/logout');
 
     /**
      * Gửi JWT qua X-Auth-Token, KHÔNG dùng Authorization.
@@ -72,22 +101,30 @@ export function installAuthFetch(): void {
     };
 
     // API thường: luôn chuyển Bearer (nếu có) sang X-Auth-Token trước khi gửi.
-    const prepared = isApi && !isAuthCall ? withToken(read().accessToken, init) : init;
+    const prepared = isApi && !isAuthCall ? withToken(readSession().accessToken, init) : init;
     const response = await original(input as RequestInfo, prepared);
-    if (!isApi || isAuthCall || (response.status !== 401 && response.status !== 403)) {
+    if (!isApi || isAuthCall || isLogoutCall || (response.status !== 401 && response.status !== 403)) {
       return response;
     }
 
-    const token = await refreshAccessToken();
-    if (!token) {
-      // Refresh token hết hạn/không thuộc backend hiện tại → buộc đăng nhập lại
-      // thay vì để UI hiển thị lỗi 403 khó hiểu.
-      localStorage.removeItem(STORAGE_KEY);
+    let outcome: RefreshOutcome;
+    try {
+      outcome = await refreshAccessToken();
+    } catch {
+      outcome = { transient: true };
+    }
+
+    if ('token' in outcome) {
+      return original(input as RequestInfo, withToken(outcome.token, init));
+    }
+
+    // Chỉ xoá phiên khi server khẳng định refresh token không còn hiệu lực.
+    if ('invalid' in outcome) {
+      clearSession();
       if (!location.pathname.startsWith('/login')) {
         location.assign('/login?expired=1');
       }
-      return response;
     }
-    return original(input as RequestInfo, withToken(token, init));
+    return response;
   };
 }

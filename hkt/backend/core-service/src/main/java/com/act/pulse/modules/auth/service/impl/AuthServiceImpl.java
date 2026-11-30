@@ -305,6 +305,17 @@ public class AuthServiceImpl implements AuthService {
         return true;
     }
 
+    @Override
+    @Transactional
+    public AuthResponse issueSessionForUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
+        if ("LOCKED".equalsIgnoreCase(user.getStatus()) || "INACTIVE".equalsIgnoreCase(user.getStatus())) {
+            throw new RuntimeException("Tài khoản không còn hiệu lực — vui lòng liên hệ HR.");
+        }
+        return issueSession(user);
+    }
+
     /** Chính sách mật khẩu (docs/01 §3.2): ≥ 8 ký tự, hoa + thường + số + ký tự đặc biệt, không trùng mật khẩu cũ. */
     private void validatePasswordPolicy(String newPassword) {
         if (newPassword == null || newPassword.length() < 8) {

@@ -1,5 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserRole, AuthUser } from '../types/auth.types';
+import {
+  SESSION_KEY,
+  SESSION_CHANGED_EVENT,
+  clearSession,
+  patchSession,
+  readSession,
+  writeSession,
+  type StoredSession,
+} from '../services/authSession';
 
 export type { UserRole, AuthUser };
 
@@ -25,41 +34,48 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (username: string, password: string) => Promise<boolean>;
   loginWithPasskey: (session: PasskeySession) => void;
+  /** Áp dụng phiên server mới (sau đổi mật khẩu) mà không mất thông tin hồ sơ đã có. */
+  applySession: (session: PasskeySession) => void;
   logout: () => void;
   updateUser: (partial: Partial<AuthUser>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const STORAGE_KEY = 'pulse_auth_user';
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error('Failed to load user from localStorage', e);
-    }
+    const saved = readSession();
     // Chưa có phiên → bắt buộc đăng nhập thật (không auto-login admin không token).
-    return null;
+    return saved.accessToken ? (saved as unknown as AuthUser) : null;
   });
 
+  /**
+   * Một nguồn sự thật duy nhất là `localStorage` (xem `services/authSession.ts`).
+   * Nghe sự kiện để đồng bộ khi interceptor refresh token, hoặc khi tab khác
+   * đăng nhập/đăng xuất. Không ghi ngược state vào storage ở đây nữa — chính
+   * việc đó trước đây đã ghi đè token vừa refresh bằng bản cũ.
+   */
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-  }, [user]);
+    const syncFromStorage = () => {
+      const saved = readSession();
+      setUser(saved.accessToken ? (saved as unknown as AuthUser) : null);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SESSION_KEY) syncFromStorage();
+    };
+    window.addEventListener(SESSION_CHANGED_EVENT, syncFromStorage);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SESSION_CHANGED_EVENT, syncFromStorage);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const updateUser = (partial: Partial<AuthUser>) => {
-    setUser(prev => {
-      if (!prev) return null;
-      const updated = { ...prev, ...partial };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      return updated;
-    });
+    if (!user) return;
+    // patchSession đọc token mới nhất từ storage → không bao giờ hạ cấp token
+    // đã refresh bằng bản cũ trong state React.
+    setUser(patchSession(partial as Record<string, unknown>) as unknown as AuthUser);
   };
 
   const login = async (username: string, password: string): Promise<boolean> => {
@@ -75,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (response.ok) {
         const json = await response.json();
         if (json.success && json.data?.accessToken && json.data?.employeeCode) {
-          applySession(json.data, username);
+          createSession(json.data, username);
           return true;
         }
       }
@@ -86,8 +102,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   };
 
-  /** Chuyển phiên server trả về (mật khẩu hoặc passkey) thành AuthUser và lưu localStorage. */
-  const applySession = (authData: PasskeySession, fallbackEmail = '') => {
+  /** Chuyển phiên server trả về khi ĐĂNG NHẬP (mật khẩu hoặc passkey) thành AuthUser. */
+  const createSession = (authData: PasskeySession, fallbackEmail = '') => {
     const matchedUser: AuthUser = {
       employeeCode: authData.employeeCode,
       fullName: authData.fullName,
@@ -105,17 +121,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status: authData.status || 'ACTIVE',
     };
     setUser(matchedUser);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(matchedUser));
+    writeSession(matchedUser as unknown as StoredSession);
+  };
+
+  /**
+   * Áp dụng phiên server mới cho CHÍNH thiết bị này (sau đổi mật khẩu).
+   * Server đã thu hồi mọi phiên cũ rồi cấp cặp token mới; giữ nguyên email và
+   * các thông tin hồ sơ đang có vì `AuthResponse` không chứa đủ các trường đó.
+   */
+  const applySession = (authData: PasskeySession) => {
+    const current = readSession() as Partial<AuthUser>;
+    const merged = {
+      ...(current as AuthUser),
+      employeeCode: authData.employeeCode || current.employeeCode,
+      fullName: authData.fullName ?? current.fullName,
+      email: authData.email || current.email,
+      role: (authData.role as UserRole) || current.role,
+      managerScope: authData.managerScope ?? current.managerScope,
+      avatarUrl: authData.avatarUrl ?? current.avatarUrl,
+      accessToken: authData.accessToken,
+      refreshToken: authData.refreshToken ?? current.refreshToken,
+      faceEnrolled: authData.faceEnrolled ?? current.faceEnrolled,
+      facePending: authData.facePending ?? current.facePending,
+      mustChangePassword: authData.mustChangePassword ?? false,
+      status: authData.status || current.status || 'ACTIVE',
+    } as AuthUser;
+    setUser(merged);
+    writeSession(merged as unknown as StoredSession);
   };
 
   /** Đăng nhập bằng passkey: chữ ký đã được server verify ở bước gọi API. */
   const loginWithPasskey = (session: PasskeySession) => {
-    applySession(session);
+    createSession(session);
   };
 
   const logout = () => {
+    // Thu hồi phiên phía server (best-effort) để refresh token không còn sống
+    // 7 ngày sau khi người dùng đã đăng xuất.
+    try {
+      void fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
+    } catch {
+      // Bỏ qua — đăng xuất cục bộ vẫn phải thành công.
+    }
     setUser(null);
-    localStorage.removeItem(STORAGE_KEY);
+    clearSession();
   };
 
   /**
@@ -133,12 +182,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const json = await res.json();
         const scope = json?.data?.managerScope;
         if (cancelled || typeof scope !== 'boolean') return;
-        setUser(prev => {
-          if (!prev) return null;
-          const updated = { ...prev, managerScope: scope };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-          return updated;
-        });
+        // patchSession đọc token mới nhất từ storage — không ghi đè phiên vừa refresh.
+        setUser(patchSession({ managerScope: scope }) as unknown as AuthUser);
       } catch {
         // Không sửa được thì giữ nguyên — fallback theo role vẫn cho menu hợp lý.
       }
@@ -153,6 +198,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         login,
         loginWithPasskey,
+        applySession,
         logout,
         updateUser,
       }}

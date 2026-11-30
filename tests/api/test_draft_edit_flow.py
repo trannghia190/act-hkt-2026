@@ -17,7 +17,8 @@ Ma trận trạng thái được kiểm (mỗi ô một assert):
   DRAFT    + sửa, giữ nháp, rồi gửi → PENDING_APPROVAL
   DRAFT    ngoài hạn gửi      → sửa nháp được, GỬI bị chặn (không lách hạn)
   DRAFT    thiếu giấy tờ      → sửa nháp được, GỬI bị chặn
-  PENDING  + sửa              → PENDING_APPROVAL (gửi lại quản lý) — hành vi cũ giữ nguyên
+  PENDING  + sửa              → bị chặn — chỉ xem chi tiết hoặc hủy đơn
+  REJECTED + sửa              → PENDING_APPROVAL (sửa & gửi lại quản lý)
   APPROVED + sửa              → bị chặn (đã xử lý)
   Đơn người khác + sửa        → bị chặn
 
@@ -171,6 +172,23 @@ def workday_after(token, offset):
     return d
 
 
+def consecutive_workdays(token, offset, count):
+    """`count` ngày làm việc LIÊN TIẾP (bỏ cuối tuần + lễ), không bao giờ trùng nhau.
+
+    workday_after(3), workday_after(4), workday_after(5) có thể dồn về cùng một
+    thứ Hai khi rơi vào cuối tuần — khi đó đơn nháp ngày trước chặn đơn ngày sau
+    với lỗi "trùng ngày", dù lỗi đó là của dữ liệu test chứ không phải luồng sửa.
+    """
+    hol = holidays_of(token)
+    out = []
+    d = datetime.date.today() + datetime.timedelta(days=offset)
+    while len(out) < count:
+        if d.weekday() < 5 and d.isoformat() not in hol:
+            out.append(d)
+        d += datetime.timedelta(days=1)
+    return out
+
+
 def create_draft(token, work_date, reason, payload='{}', leave_type='AL', end_date=None):
     body = {'type': 'LEAVE', 'leaveType': leave_type, 'workDate': work_date.isoformat(),
             'endDate': (end_date or work_date).isoformat(), 'reason': reason,
@@ -191,9 +209,7 @@ emp = login(EMP)
 other = login(OTHER_UID and 'ZZDRAFT02')
 hr = login(HR)
 
-day1 = workday_after(hr, 3)
-day2 = workday_after(hr, 4)
-day3 = workday_after(hr, 5)
+day1, day2, day3 = consecutive_workdays(hr, 3, 3)
 past = datetime.date.today() - datetime.timedelta(days=40)
 
 # ── 1. Sửa đơn nháp và GIỮ NHÁP → vẫn DRAFT, nội dung đổi, không có người duyệt ──
@@ -328,21 +344,23 @@ check('đơn đã duyệt KHÔNG bị huỷ khi lưu nháp',
       status_of(emp, approved_id).get('status'))
 
 # ── 7. Ma trận trạng thái còn lại ──────────────────────────────────────────────
-# Đơn đang chờ duyệt: sửa → gửi lại quản lý (hành vi cũ, phải giữ nguyên).
+# Đơn đang chờ duyệt: khoá sửa — chỉ xem chi tiết hoặc hủy đơn.
 c, j = call('PUT', f'/requests/{pending_id}', emp, {
     'type': 'LEAVE', 'leaveType': 'AL', 'workDate': pending.get('workDate'), 'endDate': pending.get('endDate'),
     'reason': f'{PREFIX} sửa đơn chờ duyệt', 'payload': '{}'})
-check('sửa đơn đang chờ duyệt → HTTP 200', c == 200, f'{c} {str(j)[:300]}')
-check('sửa đơn đang chờ duyệt → vẫn PENDING_APPROVAL',
-      ((j.get('data') or {}).get('status')) == 'PENDING_APPROVAL',
-      (j.get('data') or {}).get('status'))
+check('sửa đơn đang chờ duyệt → bị chặn', c != 200, f'{c} {str(j)[:300]}')
+check('thông báo chặn nói rõ đơn chờ duyệt chỉ xem/hủy',
+      'chờ quản lý duyệt' in (j.get('message') or ''), j.get('message'))
+check('đơn chờ duyệt KHÔNG bị đổi nội dung khi bị chặn sửa',
+      status_of(emp, pending_id).get('status') == 'PENDING_APPROVAL',
+      status_of(emp, pending_id).get('status'))
 
 # Đơn đã duyệt: không sửa được.
 c, j = call('PUT', f'/requests/{approved_id}', emp, {
     'type': 'LEAVE', 'leaveType': 'AL', 'workDate': day1.isoformat(), 'endDate': day1.isoformat(),
     'reason': f'{PREFIX} sửa đơn đã duyệt', 'payload': '{}'})
 check('sửa đơn đã duyệt → bị chặn', c != 200, f'{c} {str(j)[:200]}')
-check('thông báo chặn nói rõ chỉ sửa được nháp/chờ duyệt/từ chối',
+check('thông báo chặn nói rõ chỉ sửa được nháp/từ chối',
       'Chỉ sửa được đơn nháp' in (j.get('message') or ''), j.get('message'))
 
 # Đơn của người khác: không sửa được.
@@ -359,7 +377,28 @@ c, j = call('PUT', f'/requests/{pending_id}', emp, {
     'reason': f'{PREFIX} cố lưu nháp', 'payload': '{}', 'draft': True})
 check('cố lưu nháp cho đơn đã gửi → bị chặn', c != 200, f'{c} {str(j)[:200]}')
 
-# ── 8. Audit log ghi lại lần sửa nháp ──────────────────────────────────────────
+# ── 8. Đơn bị từ chối: sửa lại nội dung và gửi lại quản lý ────────────────────
+day4 = consecutive_workdays(hr, 3, 4)[3]
+c, j = call('POST', '/requests', emp, {
+    'type': 'LEAVE', 'leaveType': 'AL', 'workDate': day4.isoformat(), 'endDate': day4.isoformat(),
+    'reason': f'{PREFIX} sẽ bị từ chối', 'payload': '{}'})
+rejected_id = (j.get('data') or {}).get('id')
+check('tạo đơn để từ chối', c == 200 and rejected_id, f'{c} {str(j)[:200]}')
+c, j = call('POST', f'/requests/{rejected_id}/reject', hr, {'comment': 'ZZDRAFT từ chối để test sửa lại'})
+check('quản lý từ chối đơn → REJECTED', c == 200 and status_of(emp, rejected_id).get('status') == 'REJECTED',
+      f'{c} {status_of(emp, rejected_id).get("status")}')
+
+c, j = call('PUT', f'/requests/{rejected_id}', emp, {
+    'type': 'LEAVE', 'leaveType': 'AL', 'workDate': day4.isoformat(), 'endDate': day4.isoformat(),
+    'reason': f'{PREFIX} đã sửa sau khi bị từ chối', 'payload': '{}', 'draft': False})
+edited = (j.get('data') or {})
+check('sửa đơn bị từ chối → HTTP 200', c == 200, f'{c} {str(j)[:300]}')
+check('sửa đơn bị từ chối → gửi lại PENDING_APPROVAL', edited.get('status') == 'PENDING_APPROVAL', edited.get('status'))
+check('sửa đơn bị từ chối → nội dung đã đổi',
+      (status_of(emp, rejected_id).get('reason') or '').endswith('đã sửa sau khi bị từ chối'),
+      status_of(emp, rejected_id).get('reason'))
+
+# ── 9. Audit log ghi lại lần sửa nháp ──────────────────────────────────────────
 c, j = call('GET', f'/requests/{did}', emp)
 history = (j.get('data') or {}).get('editHistory') or []
 check('lần sửa đơn nháp được ghi vào audit log', len(history) >= 1, history)

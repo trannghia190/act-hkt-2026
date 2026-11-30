@@ -22,6 +22,13 @@ public interface AuthService {
 
     boolean changePasswordForUser(String employeeCode, String oldPassword, String newPassword);
 
+    /**
+     * Cấp phiên mới cho tài khoản ngay sau khi đổi mật khẩu — giữ thiết bị hiện
+     * tại đăng nhập trong khi mọi phiên cũ (kể cả token còn scope
+     * FORCE_CHANGE_PASSWORD) đã bị thu hồi.
+     */
+    AuthResponse issueSessionForUser(UUID userId);
+
     /** Hồ sơ cá nhân của tài khoản đang đăng nhập. */
     ProfileResponse getMyProfile();
 
