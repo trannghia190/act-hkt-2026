@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams, useLocation } from 'react-router-dom';
+import { Link, useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { Badge } from '../../../components/common/Badge';
+import { Button } from '../../../components/common/Button';
 import {
   ArrowLeft,
   CalendarDays,
@@ -40,22 +41,32 @@ const TIMELINE_TONE: Record<string, 'ok' | 'wait'> = {
 export const RequestDetailPage: React.FC = () => {
   const { id } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<any[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const [acting, setActing] = useState(false);
 
   const token = () => { try { return JSON.parse(localStorage.getItem('pulse_auth_user') || '{}')?.accessToken || ''; } catch { return ''; } };
+  const authHeaders = (): Record<string, string> => {
+    const t = token();
+    return t ? { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+  };
   const loadAttachments = () => {
     fetch(`/api/v1/requests/${id}/attachments`, { headers: token() ? { Authorization: `Bearer ${token()}` } : {} })
       .then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setAttachments(j.data); })
       .catch(() => undefined);
   };
-  useEffect(() => {
+  const loadDetail = () => {
     fetch(`/api/v1/requests/${id}`, { headers: token() ? { Authorization: `Bearer ${token()}` } : {} })
       .then(r => r.json()).then(j => { if (j?.data) setData(j.data); else setError(j?.message || 'Không tải được đơn'); })
       .catch(() => setError('Không tải được đơn'));
+  };
+  useEffect(() => {
+    loadDetail();
     loadAttachments();
   }, [id]);
 
@@ -72,8 +83,45 @@ export const RequestDetailPage: React.FC = () => {
     return `${d.toLocaleDateString('vi-VN')} ${d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
   };
   const me = (() => { try { return JSON.parse(localStorage.getItem('pulse_auth_user') || '{}'); } catch { return {}; } })();
-  const canUpload = data?.employeeCode && me?.employeeCode === data.employeeCode
-    && (req?.status === 'PENDING_APPROVAL' || req?.status === 'DRAFT');
+  /** Chủ đơn = người tạo. Chỉ chủ đơn mới được sửa/gửi/hủy đơn của mình. */
+  const isOwner = Boolean(data?.employeeCode) && me?.employeeCode === data.employeeCode;
+  const canUpload = isOwner && (req?.status === 'PENDING_APPROVAL' || req?.status === 'DRAFT');
+
+  /** Mở form sửa ở màn "Đơn của tôi" (deep-link ?edit=<id>). */
+  const goEdit = () => {
+    navigate(`/attendance/requests?edit=${id}`, { state: { from: '/attendance/requests', fromLabel: 'Về danh sách đơn' } });
+  };
+
+  const handleSubmitDraft = async () => {
+    if (!id) return;
+    setActing(true);
+    setActionMsg(null);
+    const res = await fetch(`/api/v1/requests/${id}/submit`, { method: 'POST', headers: authHeaders() });
+    const json = await res.json().catch(() => ({}));
+    setActing(false);
+    if (!res.ok) {
+      setActionMsg({ msg: json?.message || 'Gửi duyệt thất bại', type: 'error' });
+      return;
+    }
+    setActionMsg({ msg: 'Đã gửi đơn nháp tới quản lý', type: 'success' });
+    loadDetail();
+  };
+
+  const handleWithdraw = async () => {
+    if (!id) return;
+    if (!window.confirm('Bạn có chắc chắn muốn hủy đơn này?')) return;
+    setActing(true);
+    setActionMsg(null);
+    const res = await fetch(`/api/v1/requests/${id}/withdraw`, { method: 'POST', headers: authHeaders() });
+    const json = await res.json().catch(() => ({}));
+    setActing(false);
+    if (!res.ok) {
+      setActionMsg({ msg: json?.message || 'Hủy đơn thất bại', type: 'error' });
+      return;
+    }
+    setActionMsg({ msg: 'Đã hủy đơn', type: 'success' });
+    loadDetail();
+  };
 
   const download = async (att: any) => {
     const res = await fetch(`/api/v1/requests/${id}/attachments/${att.id}`, { headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
@@ -188,6 +236,50 @@ export const RequestDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Thao tác của chủ đơn — đơn nháp phải sửa tiếp được, không chỉ xem */}
+      {isOwner && (req?.status === 'DRAFT' || req?.status === 'PENDING_APPROVAL' || req?.status === 'REJECTED') && (
+        <div className="flex flex-wrap items-center gap-2 rounded-[13px] border border-line bg-surface p-3 shadow-2xs">
+          {req?.status === 'DRAFT' && (
+            <>
+              <Button variant="outline" size="sm" onClick={goEdit} disabled={acting}
+                title="Mở lại form để sửa nội dung đơn nháp — đơn vẫn chưa gửi quản lý">
+                Sửa nháp
+              </Button>
+              <Button variant="primary" size="sm" onClick={handleSubmitDraft} disabled={acting}
+                title="Gửi đơn nháp này tới quản lý để duyệt — sau khi gửi thì không sửa nháp nữa">
+                Gửi duyệt
+              </Button>
+            </>
+          )}
+          {req?.status === 'PENDING_APPROVAL' && (
+            <>
+              <Button variant="outline" size="sm" onClick={goEdit} disabled={acting}
+                title="Sửa đơn đang chờ duyệt — thay đổi sẽ gửi lại quản lý">
+                Sửa đơn
+              </Button>
+            </>
+          )}
+          {req?.status === 'REJECTED' && (
+            <Button variant="outline" size="sm" onClick={goEdit} disabled={acting}
+              title="Sửa đơn bị từ chối rồi gửi lại quản lý">
+              Sửa &amp; gửi lại
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={handleWithdraw} disabled={acting} className="text-status-danger"
+            title="Rút đơn — đơn sẽ chuyển sang trạng thái Đã hủy và không còn gửi được">
+            Hủy đơn
+          </Button>
+        </div>
+      )}
+
+      {actionMsg && (
+        <div className={`rounded-xl border p-3 text-sm ${actionMsg.type === 'error'
+          ? 'border-status-danger-line bg-status-danger-soft text-status-danger'
+          : 'border-status-ok-line bg-status-ok-soft text-status-ok'}`}>
+          {actionMsg.msg}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-status-danger-line bg-status-danger-soft p-3 text-sm text-status-danger">

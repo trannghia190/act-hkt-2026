@@ -192,7 +192,7 @@ psql(f"delete from users where id='{ZZ_UID}'")
 psql(f"""insert into users (id, employee_code, full_name, email, password_hash, role, team_id,
           manager_id, shift_id, joined_date, status, position_name)
           select '{ZZ_UID}','{ZZ_EMP}','Nguyễn Test Biz','zzbiz01@test.local', password_hash,
-                 'EMPLOYEE','b0000000-0000-0000-0000-000000000011',
+                 'EMPLOYEE','b0000000-0000-0000-0000-000000000001',
                  'd0000000-0000-0000-0000-000000000002','c0000000-0000-0000-0000-000000000001',
                  '2024-01-01','ACTIVE','Kỹ sư Phần mềm'
           from users where employee_code='05ACT'""")
@@ -318,7 +318,29 @@ check("hộp thư duyệt có tên + mã nhân viên", all(r.get("employeeCode")
 # 15. Vòng đời đơn nháp: lưu nháp → gửi duyệt → hủy
 # Dùng ngày hợp lệ trong năm nay: đơn nháp lưu được cả ngày xa, nhưng lúc gửi
 # vẫn phải qua cửa sổ đặt phép (max_advance_days) nên 2030 sẽ bị chặn.
-TOKEN = emp_token
+# Chạy bằng nhân viên test riêng (quota phép sạch): nhân viên demo 136ACT đã dùng
+# gần hết phép năm nên lúc GỬI bị chặn bởi guard quỹ phép, che mất kiểm tra
+# vòng đời đơn nháp.
+ZZ_UID2 = "ff200000-0000-4000-8000-000000000002"
+ZZ_EMP2 = "ZZBIZ02"
+psql(f"delete from refresh_tokens where user_id='{ZZ_UID2}'")
+psql(f"delete from requests where user_id='{ZZ_UID2}'")
+psql(f"delete from leave_ledger where user_id='{ZZ_UID2}'")
+psql(f"delete from users where id='{ZZ_UID2}'")
+psql(f"""insert into users (id, employee_code, full_name, email, password_hash, role, team_id,
+          manager_id, shift_id, joined_date, status, position_name)
+          select '{ZZ_UID2}','{ZZ_EMP2}','Nguyễn Test Biz 2','zzbiz02@test.local', password_hash,
+                 'EMPLOYEE','b0000000-0000-0000-0000-000000000001',
+                 'd0000000-0000-0000-0000-000000000002','c0000000-0000-0000-0000-000000000001',
+                 '2024-01-01','ACTIVE','Kỹ sư Phần mềm'
+          from users where employee_code='05ACT'""")
+# Cấp phép năm cho nhân viên test → gửi đơn không bị chặn bởi guard quỹ phép.
+psql(f"""insert into leave_ledger (id, user_id, leave_type, action, amount, balance_after,
+          reason, effective_date, performed_by_system, created_at, updated_at)
+          values (gen_random_uuid(), '{ZZ_UID2}', 'AL', 'GRANT', 30.00, 30.00,
+                  'ZZ business test cấp phép năm', '{date.today().year}-01-01', false, now(), now())""")
+_, _zzlog2 = call("POST", "/auth/login", {"employeeCodeOrEmail": ZZ_EMP2, "password": "123456"}, token=False)
+TOKEN = (_zzlog2.get("data") or {}).get("accessToken")
 lifecycle_date = date.today().isoformat()
 status, data = call("POST", "/requests", {"type": "LEAVE", "leaveType": "AL", "workDate": lifecycle_date,
                                           "reason": "Kiểm thử vòng đời đơn nháp", "payload": "{}", "draft": True})
@@ -331,6 +353,13 @@ if draft_id:
     status, data = call("POST", f"/requests/{draft_id}/withdraw")
     check("hủy đơn nháp/chờ duyệt", status == 200 and (data.get("data") or {}).get("status") == "WITHDRAWN")
 TOKEN = emp_token
+# Dọn nhân viên test + đơn nháp còn sót (giữ DB demo sạch cho lần chạy sau).
+psql(f"delete from refresh_tokens where user_id='{ZZ_UID2}'")
+psql(f"delete from requests where user_id='{ZZ_UID2}'")
+psql(f"delete from notifications where user_id='{ZZ_UID2}'")
+psql(f"delete from notification_deliveries where user_id='{ZZ_UID2}'")
+psql(f"delete from leave_ledger where user_id='{ZZ_UID2}'")
+psql(f"delete from users where id='{ZZ_UID2}'")
 
 print()
 if FAILED:

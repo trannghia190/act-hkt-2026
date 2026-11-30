@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
@@ -52,6 +52,10 @@ export const RequestsPage: React.FC = () => {
   const [quota, setQuota] = useState({ lateUsed: 0, lateMax: 2, adjustUsed: 0, adjustMax: 5, wfhWeekUsed: 0, wfhMax: 2 });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingAttachmentCount, setEditingAttachmentCount] = useState(0);
+  /** Đơn đang sửa còn ở trạng thái NHÁP → nút chính là "Lưu nháp", không gửi quản lý. */
+  const [editingIsDraft, setEditingIsDraft] = useState(false);
+  /** Ngày gốc của đơn nháp đang sửa — nháp cũ vẫn phải sửa được với ngày đã lưu. */
+  const [editingDraftDate, setEditingDraftDate] = useState<string>('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
@@ -112,6 +116,8 @@ export const RequestsPage: React.FC = () => {
     if (openCreate === 'LEAVE' || openCreate === 'WFH' || openCreate === 'LATE_EARLY' || openCreate === 'ADJUST') {
       setEditingId(null);
       setEditingAttachmentCount(0);
+      setEditingIsDraft(false);
+      setEditingDraftDate('');
       setAttachments([]);
       setNewReq(prev => ({
         ...prev,
@@ -275,7 +281,16 @@ export const RequestsPage: React.FC = () => {
     if (type === 'ADJUST') return isoDaysFromToday(-adjustDeadlineDays);
     return isoDaysFromToday(-leaveSubmitDays);
   };
-  const minDateForSelected = minDateFor(newReq.type);
+  /**
+   * Biên ngày sớm nhất được chọn. Khi sửa đơn NHÁP đã lưu trước đó, ngày đã lưu phải
+   * vẫn chọn được — dù nó đã nằm ngoài cửa sổ gửi hiện tại (đơn nháp chưa gửi nên
+   * chưa bị ràng buộc; cửa sổ được kiểm lại lúc bấm "Gửi duyệt").
+   */
+  const minDateForSelected = useMemo(() => {
+    const min = minDateFor(newReq.type);
+    if (editingIsDraft && editingDraftDate && editingDraftDate < min) return editingDraftDate;
+    return min;
+  }, [newReq.type, editingIsDraft, editingDraftDate, wfhBackfillDays, lateSubmitDays, adjustDeadlineDays, leaveSubmitDays]);
   const handleTypeChange = (type: 'LEAVE' | 'WFH' | 'LATE_EARLY' | 'ADJUST') => {
     const min = minDateFor(type);
     setNewReq(prev => {
@@ -333,8 +348,11 @@ export const RequestsPage: React.FC = () => {
       return;
     }
     if (leaveNeedsAttachment && attachments.length === 0 && !(editingId && editingAttachmentCount > 0)) {
-      showToast('Loại nghỉ này bắt buộc đính kèm giấy tờ trước khi gửi', 'error');
-      return;
+      // Nháp chưa gửi thì chưa cần giấy tờ — chỉ chặn khi GỬI quản lý.
+      if (!asDraft) {
+        showToast('Loại nghỉ này bắt buộc đính kèm giấy tờ trước khi gửi', 'error');
+        return;
+      }
     }
 
     const leaveNames: Record<string, string> = { AL: 'Phép năm', S: 'Nghỉ ốm', NL: 'Nghỉ lễ tết', RO: 'Nghỉ bù', CL: 'Việc riêng có lương', ML: 'Thai sản', PL: 'Nghỉ khi có vợ sinh', UP: 'Không lương', HIEU: 'Hiếu hỉ', TANG: 'Tang gia' };
@@ -508,7 +526,9 @@ export const RequestsPage: React.FC = () => {
         }
         showToast(uploadFailed
           ? 'Đơn đã cập nhật nhưng tải giấy tờ thất bại — mở chi tiết đơn để đính kèm lại'
-          : (editingId ? 'Đã cập nhật đơn và gửi lại quản lý'
+          : (editingId
+              ? (asDraft ? 'Đã lưu nháp — đơn vẫn chưa gửi quản lý'
+                  : 'Đã cập nhật đơn và gửi lại quản lý')
               : (asDraft ? 'Đã lưu nháp — không trừ quota, quản lý chưa thấy'
                   : (sendDates.length > 1 ? `Đã gửi ${sendDates.length} ngày WFH` : 'Đã gửi đơn thành công'))),
           uploadFailed ? 'error' : 'success');
@@ -523,6 +543,8 @@ export const RequestsPage: React.FC = () => {
         setIsCreateOpen(false);
         setEditingId(null);
         setEditingAttachmentCount(0);
+        setEditingIsDraft(false);
+        setEditingDraftDate('');
         setAttachments([]);
         setLeaveUnit('DAY');
         setHalfDayPeriod('MORNING');
@@ -562,6 +584,8 @@ export const RequestsPage: React.FC = () => {
     try { p = JSON.parse(req.payload || '{}'); } catch { p = {}; }
     setEditingId(req.id);
     setEditingAttachmentCount(req.attachmentCount || 0);
+    setEditingIsDraft(req.status === 'DRAFT');
+    setEditingDraftDate(req.startDate || '');
     setAttachments([]);
     setLeaveUnit(p.unit === 'HALF_DAY' || p.half_day_period ? 'HALF_DAY' : 'DAY');
     setHalfDayPeriod(p.half_day_period === 'AFTERNOON' ? 'AFTERNOON' : 'MORNING');
@@ -583,6 +607,26 @@ export const RequestsPage: React.FC = () => {
     });
     setIsCreateOpen(true);
   };
+
+  /**
+   * Mở form sửa theo id (dùng cho deep-link ?edit=<id> từ trang chi tiết đơn).
+   * Tải đơn trước để biết đúng loại/ngày/giờ và trạng thái nháp hay không.
+   */
+  const openEditRequestById = async (id: string) => {
+    const res = await fetch(`/api/v1/requests/${id}`, { headers: authHeaders() });
+    const json = await res.json().catch(() => ({}));
+    const req = json?.data?.request;
+    if (!req) { showToast(json?.message || 'Không tải được đơn để sửa', 'error'); return; }
+    openEditRequest(mapRequest({ ...req, attachmentCount: json?.data?.attachmentCount ?? req.attachmentCount }));
+  };
+
+  // Deep-link từ trang chi tiết đơn: /attendance/requests?edit=<id> mở thẳng form sửa.
+  const editParam = new URLSearchParams(location.search).get('edit');
+  useEffect(() => {
+    if (!editParam) return;
+    openEditRequestById(editParam);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [editParam, location.pathname, navigate]);
 
   // Gợi ý điền đơn từ log chấm công thật (không hiển thị mô tả nội bộ của task).
   const fmtDay = (iso: string) => {
@@ -923,7 +967,14 @@ export const RequestsPage: React.FC = () => {
                     </Link>
                     {req.status === 'DRAFT' ? (
                       <div className="flex justify-end gap-1.5">
-                        <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}>Gửi duyệt</Button>
+                        <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}
+                          title="Mở lại form để sửa nội dung đơn nháp — đơn vẫn chưa gửi quản lý">
+                          Sửa nháp
+                        </Button>
+                        <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}
+                          title="Gửi đơn nháp này tới quản lý để duyệt">
+                          Gửi duyệt
+                        </Button>
                         <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy</Button>
                       </div>
                     ) : req.status === 'PENDING' ? (
@@ -977,7 +1028,14 @@ export const RequestsPage: React.FC = () => {
                   </Link>
                   {req.status === 'DRAFT' && (
                     <>
-                      <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}>Gửi duyệt</Button>
+                      <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}
+                        title="Mở lại form để sửa nội dung đơn nháp — đơn vẫn chưa gửi quản lý">
+                        Sửa nháp
+                      </Button>
+                      <Button variant="primary" size="sm" onClick={() => handleSubmitDraft(req.id)}
+                        title="Gửi đơn nháp này tới quản lý để duyệt">
+                        Gửi duyệt
+                      </Button>
                       <Button variant="ghost" size="sm" onClick={() => handleCancelRequest(req.id)} className="text-status-danger">Hủy</Button>
                     </>
                   )}
@@ -1010,8 +1068,8 @@ export const RequestsPage: React.FC = () => {
       {/* Create Modal */}
       <Modal
         isOpen={isCreateOpen}
-        onClose={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); }}
-        title={editingId ? "Sửa Đơn Yêu Cầu" : "Tạo Đơn Yêu Cầu Mới"}
+        onClose={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); setEditingIsDraft(false); setEditingDraftDate(''); }}
+        title={editingId ? (editingIsDraft ? "Sửa Đơn Nháp" : "Sửa Đơn Yêu Cầu") : "Tạo Đơn Yêu Cầu Mới"}
         maxWidth="md"
       >
         <form onSubmit={handleCreate} className="space-y-4 text-xs">
@@ -1208,7 +1266,7 @@ export const RequestsPage: React.FC = () => {
                   <input
                     type="date"
                     required
-                    min={isoDaysFromToday(-lateSubmitDays)}
+                    min={minDateForSelected}
                     value={newReq.startDate}
                     onChange={e => setNewReq({ ...newReq, startDate: e.target.value })}
                     className="w-full p-2 border border-line rounded-lg bg-surface text-ink font-mono"
@@ -1367,18 +1425,21 @@ export const RequestsPage: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-line">
-            <Button variant="outline" size="sm" type="button" onClick={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); }}>
+            <Button variant="outline" size="sm" type="button" onClick={() => { setIsCreateOpen(false); setEditingId(null); setEditingAttachmentCount(0); setEditingIsDraft(false); setEditingDraftDate(''); }}>
               Hủy
             </Button>
-            <Button variant="outline" size="sm" type="button" onClick={(ev) => handleCreate(ev as any, true)}>
-              Lưu nháp
+            <Button variant="outline" size="sm" type="button" onClick={(ev) => handleCreate(ev as any, true)}
+              title={editingIsDraft
+                ? 'Lưu thay đổi vào đơn nháp — đơn vẫn chưa gửi quản lý'
+                : 'Lưu lại đơn mà chưa gửi quản lý — không trừ quota'}>
+              {editingIsDraft ? 'Lưu nháp' : 'Lưu nháp (chưa gửi)'}
             </Button>
             <Button variant="primary" size="sm" type="submit"
               disabled={(newReq.type === 'LEAVE' && leaveDays <= 0) || leaveShortfall || (leaveNeedsAttachment && attachments.length === 0) || (newReq.type === 'WFH' && leaveUnit === 'DAY' && wfhDaysCount <= 0) || (newReq.type === 'LATE_EARLY' && !lateEarlyValid)}
               title={leaveShortfall
                 ? (leaveExhausted ? 'Đã hết ngày phép — không thể gửi đơn nghỉ phép năm' : `Chỉ còn ${leaveAvailable} ngày phép khả dụng, đơn cần ${leaveDays} ngày`)
-                : undefined}>
-              {editingId ? 'Cập nhật & Gửi Lại' : 'Gửi Đơn Phê Duyệt'}
+                : (editingIsDraft ? 'Gửi đơn nháp này tới quản lý để duyệt' : undefined)}>
+              {editingId ? (editingIsDraft ? 'Gửi duyệt' : 'Cập nhật & Gửi Lại') : 'Gửi Đơn Phê Duyệt'}
             </Button>
           </div>
         </form>

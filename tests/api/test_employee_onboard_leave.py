@@ -40,6 +40,59 @@ def hr_login():
     raise AssertionError(f"HR login failed: {body}")
 
 
+def psql(sql):
+    import os
+    import subprocess
+    user = subprocess.check_output(['whoami']).decode().strip()
+    return subprocess.run(
+        ['psql', '-h', '127.0.0.1', '-p', os.environ.get('PGPORT', '5432'),
+         '-U', os.environ.get('PGUSER') or user, '-d', os.environ.get('PGDATABASE', 'pulse_db'),
+         '-tAc', sql],
+        capture_output=True, text=True).stdout.strip()
+
+
+def cleanup_test_user(code):
+    """Xoá nhân viên test và dữ liệu sinh ra (bảng con có FK tới users)."""
+    try:
+        psql(f"""create temp table onb_cleanup as select id from users where employee_code='{code}';
+        delete from okr_checkins where user_id in (select id from onb_cleanup);
+        delete from okr_midyear_reviews where manager_id in (select id from onb_cleanup);
+        delete from okr_reviews where manager_id in (select id from onb_cleanup)
+            or user_id in (select id from onb_cleanup);
+        delete from todo_completions where user_id in (select id from onb_cleanup);
+        delete from todo_custom_tasks where user_id in (select id from onb_cleanup);
+        delete from timesheet_audit_logs where changed_by in (select id from onb_cleanup);
+        delete from timesheet_disputes where resolved_by in (select id from onb_cleanup)
+            or user_id in (select id from onb_cleanup);
+        delete from dispute_attachments where uploaded_by in (select id from onb_cleanup);
+        delete from attendance_logs where user_id in (select id from onb_cleanup);
+        delete from audit_logs where user_id in (select id from onb_cleanup);
+        delete from devices where user_id in (select id from onb_cleanup)
+            or approved_by in (select id from onb_cleanup);
+        delete from leave_balance_snapshot where user_id in (select id from onb_cleanup)
+            or imported_by in (select id from onb_cleanup);
+        delete from leave_ledger where user_id in (select id from onb_cleanup)
+            or performed_by in (select id from onb_cleanup);
+        delete from notifications where user_id in (select id from onb_cleanup);
+        delete from notification_deliveries where user_id in (select id from onb_cleanup);
+        delete from notification_preferences where user_id in (select id from onb_cleanup);
+        delete from passkey_credentials where user_id in (select id from onb_cleanup);
+        delete from push_subscriptions where user_id in (select id from onb_cleanup);
+        delete from refresh_tokens where user_id in (select id from onb_cleanup);
+        delete from request_attachments where uploaded_by in (select id from onb_cleanup);
+        delete from requests where user_id in (select id from onb_cleanup)
+            or decided_by in (select id from onb_cleanup);
+        delete from timesheets where user_id in (select id from onb_cleanup);
+        delete from face_enrollment_requests where user_id in (select id from onb_cleanup)
+            or reviewed_by in (select id from onb_cleanup);
+        delete from face_profiles where user_id in (select id from onb_cleanup)
+            or enrolled_by in (select id from onb_cleanup) or reset_by in (select id from onb_cleanup);
+        delete from teams where leader_id in (select id from onb_cleanup);
+        delete from users where id in (select id from onb_cleanup);""")
+    except Exception as e:  # dọn dẹp không được không được làm hỏng kết quả test
+        print(f"WARN: không dọn được nhân viên test {code}: {e}")
+
+
 def test_onboard_preview(token):
     print("=== 1. Xem trước quỹ phép theo ngày onboard ===")
     onboard = date.today() - timedelta(days=365 * 3 + 40)  # ~3 năm 1 tháng trước
@@ -87,18 +140,23 @@ def test_create_with_backdated_onboard(token):
         "joinedDate": onboard.isoformat(),
     }, token=token)
     assert status == 200, f"Create failed: {status} {body}"
-
-    status, body = api_call("GET", "/admin/users", token=token)
-    assert status == 200, body
-    users = body["data"]["content"] if isinstance(body["data"], dict) else body["data"]
-    emp = next((e for e in users if e.get("employeeCode") == code), None)
-    assert emp is not None, f"Không thấy nhân viên {code} trong danh sách"
-    assert emp.get("hireDate", "").startswith(onboard.isoformat()), emp
-    assert int(emp.get("seniorityYears") or 0) >= 2, emp
-    assert float(emp.get("seniorityDays") or 0) >= 1, emp
-    assert float(emp.get("totalAnnualDays") or 0) > 0, emp
-    print(f"PASS: {code} onboard {onboard} → thâm niên {emp['seniorityYears']} năm, "
-          f"thâm niên +{emp['seniorityDays']} ngày, tổng phép năm {emp['totalAnnualDays']} ngày")
+    try:
+        # Danh sách nhân viên có phân trang (mặc định 50/trang) → phải lọc theo mã
+        # nhân viên mới tạo, nếu không sẽ không thấy khi DB đã có >50 nhân viên.
+        status, body = api_call("GET", f"/admin/users?keyword={urllib.parse.quote(code)}&size=50", token=token)
+        assert status == 200, body
+        users = body["data"]["content"] if isinstance(body["data"], dict) else body["data"]
+        emp = next((e for e in users if e.get("employeeCode") == code), None)
+        assert emp is not None, f"Không thấy nhân viên {code} trong danh sách"
+        assert emp.get("hireDate", "").startswith(onboard.isoformat()), emp
+        assert int(emp.get("seniorityYears") or 0) >= 2, emp
+        assert float(emp.get("seniorityDays") or 0) >= 1, emp
+        assert float(emp.get("totalAnnualDays") or 0) > 0, emp
+        print(f"PASS: {code} onboard {onboard} → thâm niên {emp['seniorityYears']} năm, "
+              f"thâm niên +{emp['seniorityDays']} ngày, tổng phép năm {emp['totalAnnualDays']} ngày")
+    finally:
+        # Dọn nhân viên test (kèm dữ liệu sinh ra) để DB demo không bị dồn.
+        cleanup_test_user(code)
 
 
 def main():

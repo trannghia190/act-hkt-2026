@@ -151,6 +151,50 @@ public class RequestController {
         return lt;
     }
 
+    /**
+     * Tham số quy định được áp dụng cho đơn (snapshot vào requests.applied_parameters).
+     * 3 tầng kế thừa cho nghỉ phép: rule chung → cấu hình loại nghỉ → ghi đè của đơn.
+     * Dùng chung cho tạo mới và sửa đơn để hai luồng không lệch nhau.
+     */
+    private String computeAppliedParameters(String type, String leaveType, String payload) {
+        Map<String, Object> params = switch (type == null ? "" : type) {
+            case "LATE_EARLY" -> ruleService.get("late_early");
+            case "ADJUST" -> ruleService.get("makeup");
+            case "WFH" -> ruleService.get("wfh");
+            default -> ruleService.get("leave_type_defaults");
+        };
+        Map<String, Object> applied = new java.util.HashMap<>(params);
+        if ("LEAVE".equals(type)) {
+            if (leaveType != null) {
+                leaveTypeRepository.findByCode(leaveType).ifPresent(lt -> {
+                    applied.put("leave_type", lt.getCode());
+                    applied.put("is_paid", lt.getIsPaid());
+                    applied.put("deducts_annual_leave", lt.getDeductsAnnualLeave());
+                    applied.put("unit", lt.getUnit());
+                    applied.put("requires_attachment", lt.getRequiresAttachment());
+                    applied.put("submit_within_days", lt.getSubmitWithinDays());
+                    if (lt.getConfig() != null) {
+                        try {
+                            Map<String, Object> cfg = objectMapper.readValue(lt.getConfig(), Map.class);
+                            applied.putAll(cfg);
+                        } catch (Exception ignored) { }
+                    }
+                });
+            }
+            if (payload != null) {
+                try {
+                    Map<String, Object> override = objectMapper.readValue(payload, Map.class);
+                    applied.putAll(override);
+                } catch (Exception ignored) { }
+            }
+        }
+        try {
+            return objectMapper.writeValueAsString(applied);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
     /** Đơn nửa ngày chỉ hợp lệ với loại nghỉ cấu hình đơn vị HALF_DAY. */
     private void assertUnitAllowsHalfDay(LeaveType lt, String payload) {
         boolean halfDay = payload != null && payload.contains("half_day_period");
@@ -189,29 +233,17 @@ public class RequestController {
         User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản"));
 
         // ── WFH: quota 2 lần/tuần · cho phép đăng ký lùi tối đa submit_within_days ngày ──
+        // Đơn nháp cũng phải tuân thủ quota tuần (tính cả đơn đang chờ/đã duyệt) để không
+        // dồn quá nhiều WFH vào một tuần rồi mới gửi — nhưng nháp được miễn cửa sổ ngày lùi.
         if ("WFH".equals(body.getType())) {
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
             LocalDate rangeEnd = body.getEndDate() == null ? workDate : body.getEndDate();
             int backfillDays = ruleService.getInt("wfh", "submit_within_days", 3);
-            if (workDate.isBefore(LocalDate.now().minusDays(backfillDays))) {
+            boolean draft = Boolean.TRUE.equals(body.getDraft());
+            if (!draft && workDate.isBefore(LocalDate.now().minusDays(backfillDays))) {
                 throw new RuntimeException("WFH chỉ đăng ký được trong vòng " + backfillDays + " ngày trước (kể cả hôm nay)");
             }
-            int max = ruleService.getInt("wfh", "max_count", 2);
-            boolean half = body.getPayload() != null && body.getPayload().contains("half_day_period");
-            // Quota theo tuần, tính theo SỐ NGÀY làm việc (đơn nhiều ngày vẫn là 1 request).
-            for (LocalDate ws = workDate.with(DayOfWeek.MONDAY); !ws.isAfter(rangeEnd); ws = ws.plusDays(7)) {
-                LocalDate we = ws.plusDays(6);
-                double existing = 0;
-                for (RequestEntity r : requestRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
-                    if (!"WFH".equals(r.getRequestType())) continue;
-                    if (!("PENDING_APPROVAL".equals(r.getStatus()) || "APPROVED".equals(r.getStatus()))) continue;
-                    existing += wfhDaysInRange(r, ws, we);
-                }
-                double adding = wfhDaysInRange(workDate, rangeEnd, half, ws, we);
-                if (existing + adding > max) {
-                    throw new RuntimeException("Vượt quota WFH " + max + " ngày/tuần (tuần " + ws + ": đã " + existing + ", thêm " + adding + ")");
-                }
-            }
+            assertWfhQuota(userId, workDate, rangeEnd, body.getPayload(), null);
         }
 
         if ("LATE_EARLY".equals(body.getType())) {
@@ -257,7 +289,6 @@ public class RequestController {
             }
         }
 
-        boolean overdueFlag = false;
         if ("ADJUST".equals(body.getType())) {
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
             long monthly = requestRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
@@ -276,52 +307,15 @@ public class RequestController {
             }
         }
 
-        Map<String, Object> params = switch (body.getType()) {
-            case "LATE_EARLY" -> ruleService.get("late_early");
-            case "ADJUST" -> ruleService.get("makeup");
-            case "WFH" -> ruleService.get("wfh");
-            default -> ruleService.get("leave_type_defaults");
-        };
-        // 3 tầng kế thừa cho nghỉ phép: rule chung → cấu hình loại nghỉ → ghi đè của đơn
-        Map<String, Object> applied = new java.util.HashMap<>(params);
-        if ("LEAVE".equals(body.getType())) {
-            if (body.getLeaveType() != null) {
-                leaveTypeRepository.findByCode(body.getLeaveType()).ifPresent(lt -> {
-                    applied.put("leave_type", lt.getCode());
-                    applied.put("is_paid", lt.getIsPaid());
-                    applied.put("deducts_annual_leave", lt.getDeductsAnnualLeave());
-                    applied.put("unit", lt.getUnit());
-                    applied.put("requires_attachment", lt.getRequiresAttachment());
-                    applied.put("submit_within_days", lt.getSubmitWithinDays());
-                    if (lt.getConfig() != null) {
-                        try {
-                            Map<String, Object> cfg = objectMapper.readValue(lt.getConfig(), Map.class);
-                            applied.putAll(cfg);
-                        } catch (Exception ignored) { }
-                    }
-                });
-            }
-            if (body.getPayload() != null) {
-                try {
-                    Map<String, Object> override = objectMapper.readValue(body.getPayload(), Map.class);
-                    applied.putAll(override);
-                } catch (Exception ignored) { }
-            }
-        }
-
-        if (overdueFlag) applied.put("overdue_submitted", true);
-        String appliedJson;
-        try {
-            appliedJson = objectMapper.writeValueAsString(applied);
-        } catch (Exception e) {
-            appliedJson = "{}";
-        }
+        String appliedJson = computeAppliedParameters(body.getType(), body.getLeaveType(), body.getPayload());
 
         List<Map<String, Object>> conflicts = findDayConflicts(userId, body.getType(),
                 body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate(),
                 body.getEndDate() == null ? (body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate()) : body.getEndDate(),
                 body.getPayload(), null);
-        if (!conflicts.isEmpty()) {
+        // Đơn NHÁP chưa đi tới quản lý → không được đụng vào đơn đã có (và cũng không
+        // chặn lưu nháp vì trùng ngày). Trùng ngày được kiểm lại lúc GỬI nháp.
+        if (!conflicts.isEmpty() && !Boolean.TRUE.equals(body.getDraft())) {
             if (!Boolean.TRUE.equals(body.getReplaceConflicts())) {
                 throw new RuntimeException("Đơn trùng ngày với " + conflicts.size() + " đơn đã có. Xác nhận hủy đơn cũ để tiếp tục.");
             }
@@ -756,48 +750,46 @@ public class RequestController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Nhân viên sửa đơn đang chờ duyệt hoặc đã bị từ chối rồi gửi lại")
+    @Operation(summary = "Nhân viên sửa đơn nháp (giữ nguyên nháp) hoặc sửa đơn chờ duyệt/từ chối rồi gửi lại")
     public ApiResponse<RequestEntity> updateRequest(@PathVariable UUID id, @RequestBody CreateRequest body) {
         RequestEntity r = requestRepository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy đơn"));
         if (!r.getUserId().equals(CurrentUser.userId())) throw new RuntimeException("Chỉ được sửa đơn của mình");
         if (!"PENDING_APPROVAL".equals(r.getStatus()) && !"REJECTED".equals(r.getStatus()) && !"DRAFT".equals(r.getStatus())) {
             throw new RuntimeException("Chỉ sửa được đơn nháp, đang chờ duyệt hoặc bị từ chối");
         }
+        boolean wasDraft = "DRAFT".equals(r.getStatus());
+        // Sửa đơn nháp mà vẫn muốn giữ nháp → KHÔNG gửi quản lý, KHÔNG trừ quota.
+        boolean keepDraft = wasDraft && Boolean.TRUE.equals(body.getDraft());
+        if (!wasDraft && Boolean.TRUE.equals(body.getDraft())) {
+            throw new RuntimeException("Chỉ lưu nháp được cho đơn đang là nháp — đơn này đã gửi quản lý nên chỉ sửa được rồi gửi lại");
+        }
         String beforeSnapshot = requestSnapshot(r);
+        String previousType = r.getRequestType();
+        boolean typeChanged = body.getType() != null && !body.getType().equals(previousType);
         if (body.getType() != null) r.setRequestType(body.getType());
+        // Đổi loại đơn thì phải xoá dữ liệu thuộc loại cũ, nếu không đơn mang dữ liệu
+        // của loại trước (ví dụ số phút của đi muộn còn dính vào đơn bổ sung công).
+        if (typeChanged && !"LEAVE".equals(r.getRequestType())) r.setLeaveType(null);
         if (body.getLeaveType() != null) r.setLeaveType(body.getLeaveType());
         if (body.getWorkDate() != null) r.setWorkDate(body.getWorkDate());
         r.setEndDate(body.getEndDate() == null ? r.getWorkDate() : body.getEndDate());
+        if (typeChanged && !"LATE_EARLY".equals(r.getRequestType())) r.setMinutes(null);
         if (body.getMinutes() != null) r.setMinutes(body.getMinutes());
         if (body.getReason() != null) r.setReason(body.getReason());
         if (body.getPayload() != null) r.setPayload(body.getPayload());
         if (r.getReason() == null || r.getReason().isBlank()) throw new RuntimeException("Đơn phải có lý do");
 
-        if ("LEAVE".equals(r.getRequestType())) {
-            // Đơn đã tạo trước đó vẫn duyệt được kể cả khi loại nghỉ đã bị tắt;
-            // chỉ áp cấu hình đơn vị/giấy tờ còn hiệu lực tại thời điểm duyệt.
-            LeaveType lt = leaveTypeRepository.findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
-            if (lt != null) {
-                assertUnitAllowsHalfDay(lt, r.getPayload());
-                assertHalfDayOnWorkday(r.getWorkDate(), r.getPayload());
-                if (Boolean.TRUE.equals(lt.getRequiresAttachment()) && requestAttachmentRepository.countByRequestId(id) == 0) {
-                    throw new RuntimeException("Loại nghỉ này bắt buộc có giấy tờ đính kèm");
-                }
-                leaveQuotaService.assertBookableWindow(lt, r.getWorkDate(), r.getEndDate(),
-                        ruleService.getInt("leave_request", "max_advance_days", 180));
-                // Sửa & gửi lại cũng là GỬI quản lý → phải kiểm tra lại quỹ phép.
-                assertEnoughLeaveBalance(r.getUserId(), lt, r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
-            }
-        }
-        if ("LATE_EARLY".equals(r.getRequestType())) {
-            int maxMinutes = ruleService.getInt("late_early", "max_minutes", 60);
-            if (r.getMinutes() == null || r.getMinutes() <= 0) throw new RuntimeException("Đơn đi muộn/về sớm phải có số phút > 0");
-            if (r.getMinutes() > maxMinutes) throw new RuntimeException("Đi muộn/về sớm tối đa " + maxMinutes + " phút mỗi lần");
+        if (keepDraft) {
+            // Nháp: chỉ kiểm tra hình dạng dữ liệu, chưa áp điều kiện lúc gửi.
+            assertRequestShape(r);
+        } else {
+            assertSendable(r, wasDraft);
         }
 
         List<Map<String, Object>> conflicts = findDayConflicts(r.getUserId(), r.getRequestType(),
                 r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
-        if (!conflicts.isEmpty()) {
+        // Giữ nháp → không được huỷ đơn đã có; trùng ngày kiểm lại lúc gửi nháp.
+        if (!conflicts.isEmpty() && !keepDraft) {
             if (!Boolean.TRUE.equals(body.getReplaceConflicts())) {
                 throw new RuntimeException("Đơn trùng ngày với " + conflicts.size() + " đơn đã có. Xác nhận hủy đơn cũ để tiếp tục.");
             }
@@ -813,17 +805,30 @@ public class RequestController {
             r.setPayload(objectMapper.writeValueAsString(payloadMap));
         } catch (Exception ignored) { }
 
+        // Tham số quy định áp dụng cho đơn phải khớp với nội dung vừa sửa.
+        r.setAppliedParameters(computeAppliedParameters(r.getRequestType(), r.getLeaveType(), r.getPayload()));
+
         AuditLog editLog = AuditLog.builder().action("EDIT_REQUEST").entityName("REQUEST").entityId(r.getId().toString())
                 .userId(CurrentUser.userId()).userCode(CurrentUser.employeeCode())
-                .oldValue(beforeSnapshot).newValue(requestSnapshot(r)).reason("Chỉnh sửa đơn").build();
+                .oldValue(beforeSnapshot).newValue(requestSnapshot(r))
+                .reason(keepDraft ? "Chỉnh sửa đơn nháp" : "Chỉnh sửa đơn").build();
         editLog.setCreatedAt(LocalDateTime.now());
         auditLogRepository.save(editLog);
+
+        r.setUpdatedAt(LocalDateTime.now());
+        if (keepDraft) {
+            // Nháp chưa ai duyệt → không có người duyệt, không có quyết định.
+            r.setDecidedBy(null);
+            r.setDecidedAt(null);
+            r.setDecisionComment(null);
+            RequestEntity saved = requestRepository.save(r);
+            return ApiResponse.ok(saved, "Đã cập nhật đơn nháp — đơn vẫn chưa gửi quản lý");
+        }
 
         r.setStatus("PENDING_APPROVAL");
         r.setDecidedBy(null);
         r.setDecidedAt(null);
         r.setDecisionComment(null);
-        r.setUpdatedAt(LocalDateTime.now());
         User employee = userRepository.findById(r.getUserId()).orElse(null);
         User approver = resolveActiveApprover(employee);
         if (approver != null) {
@@ -833,7 +838,69 @@ public class RequestController {
         try {
             notifyNewOrUpdatedRequest(saved, employee, true);
         } catch (Exception ignored) {}
-        return ApiResponse.ok(saved, "Đã cập nhật đơn và gửi lại quản lý");
+        return ApiResponse.ok(saved, wasDraft ? "Đã gửi đơn nháp tới quản lý" : "Đã cập nhật đơn và gửi lại quản lý");
+    }
+
+    /**
+     * Kiểm tra hình dạng dữ liệu của đơn — áp dụng cả khi còn là NHÁP (chưa gửi):
+     * đơn nửa ngày rơi vào ngày làm việc, số phút hợp lệ.
+     * Không kiểm tra hạn gửi / quỹ phép / giấy tờ — những điều đó chỉ áp dụng lúc GỬI.
+     */
+    private void assertRequestShape(RequestEntity r) {
+        if ("LEAVE".equals(r.getRequestType())) {
+            // Loại nghỉ đã tắt vẫn để sửa được nháp cũ — chỉ chặn lúc gửi.
+            LeaveType lt = leaveTypeRepository.findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
+            if (lt != null) {
+                assertUnitAllowsHalfDay(lt, r.getPayload());
+                assertHalfDayOnWorkday(r.getWorkDate(), r.getPayload());
+            }
+        }
+        if ("LATE_EARLY".equals(r.getRequestType())) {
+            int maxMinutes = ruleService.getInt("late_early", "max_minutes", 60);
+            if (r.getMinutes() != null && r.getMinutes() > maxMinutes) {
+                throw new RuntimeException("Đi muộn/về sớm tối đa " + maxMinutes + " phút mỗi lần");
+            }
+        }
+    }
+
+    /**
+     * Toàn bộ điều kiện chỉ áp dụng khi ĐƠN ĐI TỚI QUẢN LÝ — dùng chung cho
+     * sửa-gửi (PUT) và gửi duyệt đơn nháp (POST /submit) để hai luồng không lệch nhau.
+     *
+     * @param fromDraft đơn đang là nháp được gửi lần đầu → kiểm tra thêm hạn gửi,
+     *                 tránh lách cửa sổ submit_within_days bằng cách lưu nháp trước rồi gửi sau.
+     */
+    private void assertSendable(RequestEntity r, boolean fromDraft) {
+        if (fromDraft) assertSubmitWindow(r);
+        String type = r.getRequestType();
+        if ("LEAVE".equals(type)) {
+            // Nháp gửi lần đầu: loại nghỉ phải còn hiệu lực.
+            // Đơn đã tạo trước đó (chờ duyệt/từ chối) vẫn duyệt được kể cả khi loại nghỉ
+            // đã bị tắt — chỉ áp cấu hình đơn vị/giấy tờ còn hiệu lực tại thời điểm duyệt.
+            LeaveType lt = fromDraft
+                    ? requireActiveLeaveType(r.getLeaveType() == null ? "AL" : r.getLeaveType())
+                    : leaveTypeRepository.findByCode(r.getLeaveType() == null ? "AL" : r.getLeaveType()).orElse(null);
+            if (lt != null) {
+                assertUnitAllowsHalfDay(lt, r.getPayload());
+                assertHalfDayOnWorkday(r.getWorkDate(), r.getPayload());
+                if (Boolean.TRUE.equals(lt.getRequiresAttachment()) && requestAttachmentRepository.countByRequestId(r.getId()) == 0) {
+                    throw new RuntimeException("Loại nghỉ này bắt buộc có giấy tờ đính kèm");
+                }
+                leaveQuotaService.assertBookableWindow(lt, r.getWorkDate(), r.getEndDate(),
+                        ruleService.getInt("leave_request", "max_advance_days", 180));
+                // Sửa & gửi lại cũng là GỬI quản lý → phải kiểm tra lại quỹ phép.
+                assertEnoughLeaveBalance(r.getUserId(), lt, r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
+            }
+        }
+        if ("WFH".equals(type)) {
+            LocalDate rangeEnd = r.getEndDate() == null ? r.getWorkDate() : r.getEndDate();
+            assertWfhQuota(r.getUserId(), r.getWorkDate(), rangeEnd, r.getPayload(), r.getId());
+        }
+        if ("LATE_EARLY".equals(type)) {
+            int maxMinutes = ruleService.getInt("late_early", "max_minutes", 60);
+            if (r.getMinutes() == null || r.getMinutes() <= 0) throw new RuntimeException("Đơn đi muộn/về sớm phải có số phút > 0");
+            if (r.getMinutes() > maxMinutes) throw new RuntimeException("Đi muộn/về sớm tối đa " + maxMinutes + " phút mỗi lần");
+        }
     }
 
     /**
@@ -874,17 +941,15 @@ public class RequestController {
         RequestEntity r = requestRepository.findById(id).orElseThrow(() -> new RuntimeException("Không tìm thấy đơn"));
         if (!r.getUserId().equals(CurrentUser.userId())) throw new RuntimeException("Chỉ được gửi đơn của mình");
         if (!"DRAFT".equals(r.getStatus())) throw new RuntimeException("Chỉ gửi duyệt được đơn nháp");
-        assertSubmitWindow(r);
-        if ("LEAVE".equals(r.getRequestType())) {
-            LeaveType lt = requireActiveLeaveType(r.getLeaveType() == null ? "AL" : r.getLeaveType());
-            LocalDate workDate = r.getWorkDate() == null ? LocalDate.now() : r.getWorkDate();
-            // Nháp lưu lúc ngày còn là ngày làm việc, nhưng có thể đã thành ngày lễ/cuối tuần
-            // trước lúc gửi — phải kiểm lại để không lọt đơn nửa ngày vào ngày không có buổi.
-            assertUnitAllowsHalfDay(lt, r.getPayload());
-            assertHalfDayOnWorkday(workDate, r.getPayload());
-            leaveQuotaService.assertBookableWindow(lt, r.getWorkDate(), r.getEndDate(),
-                    ruleService.getInt("leave_request", "max_advance_days", 180));
-            assertEnoughLeaveBalance(r.getUserId(), lt, r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
+        // Nháp gửi lần đầu → kiểm tra đầy đủ điều kiện lúc gửi (hạn gửi, quỹ phép, giấy tờ).
+        assertSendable(r, true);
+        // Nháp lưu được dù trùng ngày, nên lúc GỬI phải kiểm lại — không tự huỷ đơn cũ
+        // (người dùng cần tự xác nhận trước khi huỷ đơn đang có hiệu lực).
+        List<Map<String, Object>> conflicts = findDayConflicts(r.getUserId(), r.getRequestType(),
+                r.getWorkDate(), r.getEndDate(), r.getPayload(), r.getId());
+        if (!conflicts.isEmpty()) {
+            throw new RuntimeException("Đơn nháp trùng ngày với " + conflicts.size()
+                    + " đơn đã có. Sửa ngày của đơn nháp hoặc huỷ đơn cũ trước khi gửi.");
         }
         r.setStatus("PENDING_APPROVAL");
         r.setUpdatedAt(LocalDateTime.now());
@@ -1009,6 +1074,32 @@ public class RequestController {
             if (isWorkday(d)) days += half ? 0.5 : 1;
         }
         return days;
+    }
+
+    /**
+     * Quota WFH theo tuần: tối đa N ngày làm việc mỗi tuần, tính cả đơn đang chờ duyệt
+     * và đã duyệt. Dùng chung cho tạo mới và sửa đơn để không lệch nhau.
+     *
+     * @param excludeId đơn đang sửa (nếu có) — không tính chính nó vào quota.
+     */
+    private void assertWfhQuota(UUID userId, LocalDate workDate, LocalDate rangeEnd,
+                               String payload, UUID excludeId) {
+        int max = ruleService.getInt("wfh", "max_count", 2);
+        boolean half = payload != null && payload.contains("half_day_period");
+        for (LocalDate ws = workDate.with(DayOfWeek.MONDAY); !ws.isAfter(rangeEnd); ws = ws.plusDays(7)) {
+            LocalDate we = ws.plusDays(6);
+            double existing = 0;
+            for (RequestEntity r : requestRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
+                if (!"WFH".equals(r.getRequestType())) continue;
+                if (!("PENDING_APPROVAL".equals(r.getStatus()) || "APPROVED".equals(r.getStatus()))) continue;
+                if (excludeId != null && excludeId.equals(r.getId())) continue;
+                existing += wfhDaysInRange(r, ws, we);
+            }
+            double adding = wfhDaysInRange(workDate, rangeEnd, half, ws, we);
+            if (existing + adding > max) {
+                throw new RuntimeException("Vượt quota WFH " + max + " ngày/tuần (tuần " + ws + ": đã " + existing + ", thêm " + adding + ")");
+            }
+        }
     }
 
     private double leaveDayCount(RequestEntity r) {
