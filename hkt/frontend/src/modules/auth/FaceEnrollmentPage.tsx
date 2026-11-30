@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   Trash2,
   ShieldCheck,
-  UserCheck,
   Users,
 } from 'lucide-react';
 
@@ -22,28 +21,13 @@ interface FaceEnrollmentStatus {
   rejectReason?: string | null;
 }
 
-interface VerifyResult {
-  is_matched: boolean;
-  similarity_score: number;
-  matched_employee?: {
-    employee_code: string;
-    full_name: string;
-    department: string;
-    confidence_score: number;
-    is_liveness_verified: boolean;
-  } | null;
-  is_liveness_verified: boolean;
-  is_proxy_punch_detected?: boolean;
-  message: string;
-}
-
 export const FaceEnrollmentPage: React.FC = () => {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
 
-  // 'enroll' (đăng ký) | 'verify' (thử xác thực) | 'mine' (chỉ hồ sơ của chính mình)
-  const [activeTab, setActiveTab] = useState<'enroll' | 'verify' | 'mine'>('enroll');
+  // 'enroll' (đăng ký) | 'mine' (chỉ hồ sơ của chính mình)
+  const [activeTab, setActiveTab] = useState<'enroll' | 'mine'>('enroll');
 
   // Multi-angle mode (B0 support)
   const [enrollMode, setEnrollMode] = useState<'single' | 'three'>('single');
@@ -59,6 +43,8 @@ export const FaceEnrollmentPage: React.FC = () => {
   // Camera & Media stream state
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef<boolean>(true);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
 
@@ -67,12 +53,6 @@ export const FaceEnrollmentPage: React.FC = () => {
   const [consent, setConsent] = useState(false);
   const [enrollStatus, setEnrollStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
   const [enrollMessage, setEnrollMessage] = useState<string | null>(null);
-
-  // Verification tab state
-  const [verifyImage, setVerifyImage] = useState<string | null>(null);
-  const [expectedCode, setExpectedCode] = useState<string>(user?.employeeCode || '');
-  const [verifyStatus, setVerifyStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
-  const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
 
   // Trạng thái yêu cầu gần nhất — để hiển thị lý do HR từ chối.
   const [lastRequest, setLastRequest] = useState<FaceEnrollmentStatus | null>(null);
@@ -83,7 +63,6 @@ export const FaceEnrollmentPage: React.FC = () => {
     if (user?.employeeCode) setEmployeeCode(user.employeeCode);
     if (user?.fullName) setFullName(user.fullName);
     if (user?.department) setDepartment(user.department);
-    if (user?.employeeCode && !expectedCode) setExpectedCode(user.employeeCode);
   }, [user]);
 
   // Tải trạng thái yêu cầu gần nhất (chờ duyệt / bị từ chối kèm lý do).
@@ -122,13 +101,19 @@ export const FaceEnrollmentPage: React.FC = () => {
   // Start webcam
   const startCamera = async () => {
     try {
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
       }
       const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
         audio: false,
       });
+      if (!isMountedRef.current) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = s;
       setStream(s);
       setIsCameraActive(true);
       if (videoRef.current) {
@@ -143,29 +128,47 @@ export const FaceEnrollmentPage: React.FC = () => {
 
   // Stop webcam
   const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
-      setStream(null);
     }
+    setStream(null);
     setIsCameraActive(false);
   };
 
   /** Stream còn thật sự chạy không — sau lỗi camera, track có thể đã chết. */
   const hasLiveStream = () =>
-    !!stream && stream.getVideoTracks().some((t) => t.readyState === 'live');
+    !!streamRef.current && streamRef.current.getVideoTracks().some((t) => t.readyState === 'live');
 
   /** "Chụp lại": bỏ ảnh đã chụp và bảo đảm camera đang chạy (không để khung đen). */
-  const handleRetake = (target: 'enroll' | 'verify') => {
-    if (target === 'enroll') setCapturedImage(null);
-    else setVerifyImage(null);
-    if (!isCameraActive || !hasLiveStream()) {
-      startCamera();
-    }
+  const handleRetake = () => {
+    setCapturedImage(null);
+    setCapturedLeft(null);
+    setCapturedRight(null);
+    setAngleStep('frontal');
+    setEnrollStatus('idle');
+    setEnrollMessage(null);
+    startCamera();
   };
 
-  // Auto initialize camera when on enroll or verify tab
+  // Track component lifecycle to prevent stream leaks on unmount
   useEffect(() => {
-    if (activeTab === 'enroll' || activeTab === 'verify') {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
+  // Auto initialize camera when on enroll tab
+  useEffect(() => {
+    if (activeTab === 'enroll' && !capturedImage && enrollStatus !== 'success') {
       startCamera();
     } else {
       stopCamera();
@@ -182,7 +185,7 @@ export const FaceEnrollmentPage: React.FC = () => {
       videoRef.current.srcObject = stream;
       videoRef.current.play().catch(() => undefined);
     }
-  }, [stream, activeTab, capturedImage, verifyImage]);
+  }, [stream, activeTab, capturedImage]);
 
   // Capture single photo from webcam
   const handleCapturePhoto = () => {
@@ -191,12 +194,8 @@ export const FaceEnrollmentPage: React.FC = () => {
     const canvas = canvasRef.current;
     if (!video.videoWidth || !video.videoHeight) {
       const msg = 'Camera chưa sẵn sàng — đợi khung hình trực tiếp hiện ra rồi hãy chụp.';
-      if (activeTab === 'enroll') {
-        setEnrollStatus('error');
-        setEnrollMessage(msg);
-      } else {
-        alert(msg);
-      }
+      setEnrollStatus('error');
+      setEnrollMessage(msg);
       return;
     }
     canvas.width = video.videoWidth;
@@ -221,15 +220,14 @@ export const FaceEnrollmentPage: React.FC = () => {
         } else {
           setCapturedRight(dataUrl);
           setAngleStep('frontal');
+          stopCamera();
         }
       } else {
         setCapturedImage(dataUrl);
+        stopCamera();
       }
       setEnrollStatus('idle');
       setEnrollMessage(null);
-    } else if (activeTab === 'verify') {
-      setVerifyImage(dataUrl);
-      setVerifyResult(null);
     }
   };
 
@@ -310,54 +308,10 @@ export const FaceEnrollmentPage: React.FC = () => {
         enrollJson.message ||
           `Đã gửi yêu cầu đăng ký khuôn mặt cho ${isSelf ? user.fullName || targetCode : targetCode} (${targetCode}). Vui lòng chờ HR duyệt.`
       );
+      stopCamera();
     } catch (err: any) {
       setEnrollStatus('error');
       setEnrollMessage(err?.message || 'Đăng ký khuôn mặt thất bại. Vui lòng căn chỉnh lại góc mặt và thử lại.');
-    }
-  };
-
-  // Run Verification (1:N or 1:1)
-  const handleVerifySubmit = async () => {
-    const targetImage = verifyImage || capturedImage;
-    if (!targetImage) {
-      alert('Vui lòng chụp ảnh khuôn mặt từ camera để kiểm tra xác thực.');
-      return;
-    }
-
-    setVerifyStatus('processing');
-    setVerifyResult(null);
-
-    try {
-      // Kiểm tra khuôn mặt gọi AI service; AI BẮT BUỘC access token hợp lệ để
-      // chống dò danh tính. Thiếu token → AI trả 401.
-      const coreHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (user?.accessToken) {
-        coreHeaders['Authorization'] = `Bearer ${user.accessToken}`;
-      }
-      const res = await fetch('/ai-face/api/v1/face/verify-json', {
-        method: 'POST',
-        headers: coreHeaders,
-        body: JSON.stringify({
-          image: targetImage,
-          expected_employee_code: expectedCode.trim() || undefined,
-        }),
-      });
-
-      const data: VerifyResult = await res.json();
-      setVerifyResult(data);
-      if (data.is_matched) {
-        setVerifyStatus('success');
-      } else {
-        setVerifyStatus('error');
-      }
-    } catch (err: any) {
-      setVerifyStatus('error');
-      setVerifyResult({
-        is_matched: false,
-        similarity_score: 0.0,
-        is_liveness_verified: false,
-        message: err?.message || 'Lỗi kết nối tới AI Face Service',
-      });
     }
   };
 
@@ -463,7 +417,6 @@ export const FaceEnrollmentPage: React.FC = () => {
       <div className="-mb-2 flex gap-1 overflow-x-auto border-b border-line text-xs font-semibold">
         {([
           { id: 'enroll', icon: Camera, label: 'Đăng ký 1 góc (chính diện)' },
-          { id: 'verify', icon: UserCheck, label: 'Thử nghiệm xác thực (1:N)' },
           { id: 'mine', icon: Users, label: 'Hồ sơ của tôi' },
         ] as const).map(t => (
           <button
@@ -560,7 +513,7 @@ export const FaceEnrollmentPage: React.FC = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => handleRetake('enroll')}
+                    onClick={handleRetake}
                     className="text-xs flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -577,15 +530,6 @@ export const FaceEnrollmentPage: React.FC = () => {
                     Chụp ảnh
                   </Button>
                 )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => (isCameraActive ? stopCamera() : startCamera())}
-                  className="text-xs flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Bật/tắt camera
-                </Button>
                 <span className="ml-auto text-[11px] text-ink-muted">Độ phân giải tối ưu 640×640</span>
               </div>
 
@@ -741,178 +685,7 @@ export const FaceEnrollmentPage: React.FC = () => {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: VERIFICATION (TEST 1:N & 1:1 FACE IDENTIFICATION)                  */}
-      {/* ========================================================================= */}
-      {activeTab === 'verify' && (
-        <div className="grid md:grid-cols-12 gap-6">
-          {/* Left: Camera / Test Image */}
-          <div className="md:col-span-7 space-y-4">
-            <Card className="p-4 border border-line bg-canvas">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                  <UserCheck className="w-4 h-4 text-accent" />
-                  Camera Nhận Diện Thử Nghiệm
-                </span>
-                <span className="text-[11px] text-ink-muted">Chụp ảnh từ camera để test matching</span>
-              </div>
 
-              <div className="relative h-[220px] sm:h-[290px] rounded-xl overflow-hidden bg-black border border-line flex items-center justify-center">
-                {verifyImage ? (
-                  <img
-                    src={verifyImage}
-                    alt="Verify Frame"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <video
-                    ref={videoRef}
-                    className="w-full h-full object-cover -scale-x-100"
-                    muted
-                    playsInline
-                  />
-                )}
-
-                <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                  <div className="w-52 h-64 border-2 border-accent/60 rounded-[48%] flex items-center justify-center">
-                    <div className="w-full h-0.5 bg-accent/20" />
-                  </div>
-                </div>
-
-                <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-xs text-white text-[11px] px-2.5 py-1 rounded-md font-mono flex items-center gap-1.5">
-                  <div className="w-2 h-2 rounded-full bg-status-info animate-pulse" />
-                  {verifyImage ? 'Ảnh Đã Chọn' : 'Webcam Live (Verify)'}
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap gap-2 justify-between items-center">
-                <div className="flex gap-2">
-                  {verifyImage ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleRetake('verify')}
-                      className="text-xs flex items-center gap-1.5"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Chụp Lại
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={handleCapturePhoto}
-                      className="text-xs font-semibold flex items-center gap-1.5"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      Chụp Ảnh Thử Nghiệm
-                    </Button>
-                  )}
-                </div>
-
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleVerifySubmit}
-                  disabled={verifyStatus === 'processing'}
-                  className="text-xs font-bold"
-                >
-                  {verifyStatus === 'processing' ? 'Đang Đối Soát...' : '🔍 Xác Thực Khuôn Mặt Ngay'}
-                </Button>
-              </div>
-            </Card>
-          </div>
-
-          {/* Right: Verification Settings & Matching Result */}
-          <div className="md:col-span-5 space-y-4">
-            <Card className="p-5 border border-line bg-canvas space-y-4">
-              <h2 className="text-sm font-bold text-ink border-b border-line pb-2.5">
-                Cấu Hình Đối Soát Sinh Trắc Học
-              </h2>
-
-              <div>
-                <label className="block text-xs font-medium text-ink-muted mb-1">
-                  Mã nhân viên dự kiến (Kiểm tra 1:1, để trống để tìm kiếm 1:N toàn hệ thống):
-                </label>
-                <input
-                  type="text"
-                  value={expectedCode}
-                  onChange={(e) => setExpectedCode(e.target.value.toUpperCase())}
-                  placeholder="Để trống = Tìm tự động 1:N"
-                  className="w-full text-xs font-mono px-3 py-2 bg-canvas border border-line rounded-lg text-ink focus:border-accent outline-hidden"
-                />
-              </div>
-
-              {/* Result Card */}
-              {verifyResult ? (
-                <div
-                  className={`p-4 rounded-xl border space-y-3 ${
-                    verifyResult.is_matched
-                      ? 'border-status-ok/40 bg-status-ok/5'
-                      : 'border-status-danger/40 bg-status-danger/5'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-                      {verifyResult.is_matched ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 text-status-ok" />
-                          <span className="text-status-ok">Xác Thực Thành Công</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertTriangle className="w-4 h-4 text-status-danger" />
-                          <span className="text-status-danger">Không Trùng Khớp</span>
-                        </>
-                      )}
-                    </span>
-                    <Badge variant={verifyResult.is_matched ? 'ok' : 'danger'} className="text-[11px] font-mono font-bold">
-                      {(verifyResult.similarity_score * 100).toFixed(1)}% Score
-                    </Badge>
-                  </div>
-
-                  {verifyResult.matched_employee ? (
-                    <div className="p-3 bg-canvas border border-line rounded-lg space-y-1.5 text-xs text-ink">
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Nhân viên:</span>
-                        <span className="font-bold">{verifyResult.matched_employee.full_name}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Mã nhân viên:</span>
-                        <span className="font-mono font-bold">{verifyResult.matched_employee.employee_code}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Phòng ban:</span>
-                        <span>{verifyResult.matched_employee.department}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-ink-muted">Liveness:</span>
-                        <span className="text-status-ok font-semibold">✓ Đã vượt qua</span>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {verifyResult.is_proxy_punch_detected && (
-                    <div className="p-2.5 bg-status-danger/10 border border-status-danger/30 rounded-lg text-xs text-status-danger font-medium">
-                      🚨 CẢNH BÁO CHẤM CÔNG HỘ: Khuôn mặt đối soát khác với mã nhân viên dự kiến!
-                    </div>
-                  )}
-
-                  <div className="text-xs text-ink-muted leading-relaxed">
-                    {verifyResult.message}
-                  </div>
-                </div>
-              ) : (
-                <div className="p-8 border border-dashed border-line rounded-xl text-center text-xs text-ink-muted space-y-2">
-                  <UserCheck className="w-8 h-8 text-ink-muted mx-auto opacity-50" />
-                  <div>Chưa có kết quả kiểm tra</div>
-                  <div className="text-[11px]">Chụp ảnh từ camera và bấm "Xác Thực Khuôn Mặt Ngay"</div>
-                </div>
-              )}
-            </Card>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================================= */}
       {/* TAB 3: HỒ SƠ CỦA TÔI — không lộ danh sách hồ sơ của người khác             */}

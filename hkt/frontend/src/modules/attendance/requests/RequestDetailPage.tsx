@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useLocation } from 'react-router-dom';
+import { useAuth } from '../../../context/AuthContext';
 import { Badge } from '../../../components/common/Badge';
 import {
   ArrowLeft,
@@ -37,6 +38,8 @@ const TIMELINE_TONE: Record<string, 'ok' | 'wait'> = {
 
 export const RequestDetailPage: React.FC = () => {
   const { id } = useParams();
+  const location = useLocation();
+  const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<any[]>([]);
@@ -140,12 +143,26 @@ export const RequestDetailPage: React.FC = () => {
     { k: 'Xử lý lúc', v: req?.decidedAt ? shownDateTime(req.decidedAt) : '—', muted: !req?.decidedAt },
   ];
 
+  const searchParams = new URLSearchParams(location.search);
+  const isFromApprovals =
+    searchParams.get('from') === 'approvals' ||
+    location.state?.from === '/attendance/approvals' ||
+    (
+      (user?.role === 'MANAGER' || user?.role === 'HR_ADMIN' || user?.role === 'ADMIN') &&
+      data?.employeeCode &&
+      user?.employeeCode &&
+      data.employeeCode.toUpperCase() !== user.employeeCode.toUpperCase()
+    );
+
+  const backTo = location.state?.from || (isFromApprovals ? '/attendance/approvals' : '/attendance/requests');
+  const backLabel = location.state?.fromLabel || (isFromApprovals ? 'Về danh sách duyệt đơn' : 'Về danh sách đơn');
+
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
       {/* Back link */}
-      <Link to="/attendance/requests" className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-ink">
+      <Link to={backTo} className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary hover:text-ink">
         <ArrowLeft className="h-3.5 w-3.5" />
-        Về danh sách đơn
+        {backLabel}
       </Link>
 
       {/* Header — mockup `.phead` */}

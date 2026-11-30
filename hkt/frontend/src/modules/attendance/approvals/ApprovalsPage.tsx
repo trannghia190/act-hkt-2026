@@ -349,7 +349,7 @@ export const ApprovalsPage: React.FC = () => {
                     </td>
                   )}
                   <td className="px-3 py-2.5">
-                    <Link to={`/attendance/requests/${item.id}`} className="font-mono font-medium text-ink hover:text-accent hover:underline" title="Xem chi tiết đơn">
+                    <Link to={`/attendance/requests/${item.id}?from=approvals`} state={{ from: '/attendance/approvals', fromLabel: 'Về danh sách duyệt đơn' }} className="font-mono font-medium text-ink hover:text-accent hover:underline" title="Xem chi tiết đơn">
                       {item.id.slice(0, 8)}
                     </Link>
                     {item.status === 'PENDING' && item.createdAt && Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000) >= 2 && (
@@ -393,7 +393,7 @@ export const ApprovalsPage: React.FC = () => {
                   <td className="max-w-xs px-3 py-2.5 text-ink-secondary">
                     <div className="truncate">{item.reason}</div>
                     {!!item.attachmentCount && (
-                      <Link to={`/attendance/requests/${item.id}`} className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-accent-dark">
+                      <Link to={`/attendance/requests/${item.id}?from=approvals`} state={{ from: '/attendance/approvals', fromLabel: 'Về danh sách duyệt đơn' }} className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-accent-dark">
                         <Paperclip className="h-3 w-3" />
                         {item.attachmentCount} giấy tờ đính kèm
                       </Link>
@@ -407,7 +407,7 @@ export const ApprovalsPage: React.FC = () => {
                   </td>
                   <td className="px-3 py-2.5 font-mono text-ink-muted">{item.createdAt}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                    <Link to={`/attendance/requests/${item.id}`}
+                    <Link to={`/attendance/requests/${item.id}?from=approvals`} state={{ from: '/attendance/approvals', fromLabel: 'Về danh sách duyệt đơn' }}
                       className="mr-1 inline-flex h-7 items-center rounded-lg border border-line px-2 text-[11.5px] font-semibold text-accent-dark hover:bg-accent-soft">
                       Chi tiết
                     </Link>
@@ -522,7 +522,7 @@ export const ApprovalsPage: React.FC = () => {
                       </Button>
                     </>
                   ) : null}
-                  <Link to={`/attendance/requests/${item.id}`}
+                  <Link to={`/attendance/requests/${item.id}?from=approvals`} state={{ from: '/attendance/approvals', fromLabel: 'Về danh sách duyệt đơn' }}
                     className="ml-auto inline-flex h-7 items-center rounded-lg border border-line px-2.5 text-[11.5px] font-semibold text-accent-dark">
                     Chi tiết
                   </Link>

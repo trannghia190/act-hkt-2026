@@ -918,7 +918,7 @@ export const RequestsPage: React.FC = () => {
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                    <Link to={`/attendance/requests/${req.id}`} className="mr-1.5 inline-flex h-7 items-center rounded-lg border border-line px-2 text-[11px] font-semibold text-accent-dark hover:bg-accent-soft">
+                    <Link to={`/attendance/requests/${req.id}`} state={{ from: '/attendance/requests', fromLabel: 'Về danh sách đơn' }} className="mr-1.5 inline-flex h-7 items-center rounded-lg border border-line px-2 text-[11px] font-semibold text-accent-dark hover:bg-accent-soft">
                       Xem chi tiết
                     </Link>
                     {req.status === 'DRAFT' ? (
@@ -972,7 +972,7 @@ export const RequestsPage: React.FC = () => {
                   {req.approverComment ? ` · Phản hồi: ${req.approverComment}` : ''}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <Link to={`/attendance/requests/${req.id}`} className="inline-flex h-7 items-center rounded-lg border border-line px-2.5 text-[11.5px] font-semibold text-accent-dark">
+                  <Link to={`/attendance/requests/${req.id}`} state={{ from: '/attendance/requests', fromLabel: 'Về danh sách đơn' }} className="inline-flex h-7 items-center rounded-lg border border-line px-2.5 text-[11.5px] font-semibold text-accent-dark">
                     Xem chi tiết
                   </Link>
                   {req.status === 'DRAFT' && (
