@@ -292,6 +292,16 @@ export const ForgotPasswordPage: React.FC = () => {
           ) : (
             /* BƯỚC 2: NHẬP OTP & ĐỔI MẬT KHẨU */
             <form onSubmit={handleConfirmReset} className="space-y-4">
+              {/* Ô username ẩn: giúp trình quản lý mật khẩu hiểu đây là form ĐỔI mật khẩu cho tài khoản này,
+                  thay vì coi ô OTP là ô username rồi tự điền tài khoản/mật khẩu cũ đã lưu. */}
+              <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                value={emailOrCode}
+                readOnly
+                hidden
+              />
               {/* Account Identifier Badge */}
               <div className="flex items-center justify-between p-2.5 rounded-lg bg-canvas border border-line text-xs">
                 <div>
@@ -339,6 +349,10 @@ export const ForgotPasswordPage: React.FC = () => {
                 </div>
                 <input
                   type="text"
+                  name="otp"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   required
                   maxLength={6}
                   value={otp}
@@ -360,6 +374,8 @@ export const ForgotPasswordPage: React.FC = () => {
                 <div className="relative">
                   <input
                     type={showNewPassword ? 'text' : 'password'}
+                    name="new-password"
+                    autoComplete="new-password"
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -414,6 +430,8 @@ export const ForgotPasswordPage: React.FC = () => {
                 <div className="relative">
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
+                    name="confirm-new-password"
+                    autoComplete="new-password"
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
