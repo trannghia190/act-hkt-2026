@@ -167,7 +167,7 @@ export const TodoInboxPage: React.FC = () => {
           setPersonalTasks(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     if (canApprove) fetch('/api/v1/todos/approvals')
       .then((res) => res.json())
@@ -192,7 +192,7 @@ export const TodoInboxPage: React.FC = () => {
           setApprovals(mapped);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     fetch('/api/v1/todos/leave-summary')
       .then((res) => res.json())
@@ -201,7 +201,7 @@ export const TodoInboxPage: React.FC = () => {
           setLeaveSummary(data.data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     fetch('/api/v1/todos/completed')
       .then((res) => res.json())
@@ -216,7 +216,7 @@ export const TodoInboxPage: React.FC = () => {
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [canApprove]);
 
   useEffect(() => {
@@ -303,7 +303,7 @@ export const TodoInboxPage: React.FC = () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requestIds: greenItems.map((g) => g.id) }),
-    }).catch(() => {});
+    }).catch(() => { });
 
     setApprovals((prev) => prev.filter((a) => a.priority !== 'green'));
     setCompletedList((prev) => [
@@ -548,14 +548,12 @@ export const TodoInboxPage: React.FC = () => {
   };
 
   const tabChipClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 h-[31px] px-3 rounded-full border text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-      active
-        ? 'bg-accent-soft border-accent-line text-accent-dark'
-        : 'bg-surface border-line text-ink-secondary hover:border-line-hover'
+    `inline-flex items-center gap-1.5 h-[31px] px-3 rounded-full border text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${active
+      ? 'bg-accent-soft border-accent-line text-accent-dark'
+      : 'bg-surface border-line text-ink-secondary hover:border-line-hover'
     }`;
   const tabCountClass = (active: boolean) =>
-    `text-[10.5px] font-mono font-semibold leading-none ${
-      active ? 'bg-accent border border-accent text-on-accent px-1.5 py-0.5 rounded-md' : 'bg-canvas border border-line text-ink-muted px-1.5 py-0.5 rounded-md'
+    `text-[10.5px] font-mono font-semibold leading-none ${active ? 'bg-accent border border-accent text-on-accent px-1.5 py-0.5 rounded-md' : 'bg-canvas border border-line text-ink-muted px-1.5 py-0.5 rounded-md'
     }`;
 
   const formatDays = (n: number) =>
@@ -570,7 +568,7 @@ export const TodoInboxPage: React.FC = () => {
       Math.round(
         ((leaveSummary.annualUsed ?? 0) /
           Math.max(1, leaveSummary.annualEntitlement || leaveSummary.granted || 1)) *
-          100,
+        100,
       ),
     ),
   );
@@ -648,9 +646,8 @@ export const TodoInboxPage: React.FC = () => {
           </div>
           <div className="text-right shrink-0">
             <b
-              className={`block font-mono text-[14px] font-bold ${
-                leaveSummary.totalRemaining < 0 ? 'text-status-danger' : 'text-status-ok'
-              }`}
+              className={`block font-mono text-[14px] font-bold ${leaveSummary.totalRemaining < 0 ? 'text-status-danger' : 'text-status-ok'
+                }`}
             >
               {formatDays(leaveSummary.totalRemaining)}
             </b>
@@ -854,11 +851,10 @@ export const TodoInboxPage: React.FC = () => {
                         setFilterPriority(p.key);
                         setVisibleApprovals(20);
                       }}
-                      className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
-                        active
+                      className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${active
                           ? 'bg-accent-soft border-accent shadow-xs'
                           : 'bg-surface border-line hover:border-line-hover'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className={`text-[11px] font-semibold ${active ? 'text-accent-dark' : 'text-ink-secondary'}`}>

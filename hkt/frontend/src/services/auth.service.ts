@@ -18,6 +18,10 @@ export const authService = {
     return apiClient.post('/auth/config-smtp', payload);
   },
 
+  resetSmtp: async (): Promise<ApiResponse<boolean>> => {
+    return apiClient.post('/auth/reset-smtp');
+  },
+
   testEmail: async (targetEmail: string, message: string): Promise<ApiResponse<boolean>> => {
     return apiClient.post('/auth/test-email', { targetEmail, message });
   },

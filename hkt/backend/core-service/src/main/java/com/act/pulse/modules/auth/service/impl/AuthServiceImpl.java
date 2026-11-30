@@ -485,6 +485,12 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    public boolean resetSmtpConfig() {
+        String actor = CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : CurrentUser.role();
+        return emailService.resetSmtpConfig(actor != null ? actor : "HR_ADMIN");
+    }
+
+    @Override
     public Map<String, Object> getSmtpStatus() {
         Map<String, Object> status = new HashMap<>();
         status.put("configured", emailService.isSmtpConfigured());

@@ -41,6 +41,8 @@ public interface AuthService {
 
     boolean configureSmtp(String host, int port, String username, String password);
 
+    boolean resetSmtpConfig();
+
     Map<String, Object> getSmtpStatus();
 
     void sendNotification(String toEmail, String fullName, String requestId, String requestType,
