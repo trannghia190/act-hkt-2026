@@ -1160,8 +1160,12 @@ export const CheckInPage: React.FC = () => {
                 </div>
               )}
 
-              {/* General retry */}
-              {errorType !== 'GPS_GEOFENCE' && errorType !== 'FACE_NOT_ENROLLED' && !isLockedByAttempts && (
+              {/* General retry — bỏ qua các loại lỗi đã có nút thử lại riêng ở trên (tránh 2 nút trùng) */}
+              {errorType !== 'GPS_GEOFENCE' &&
+                errorType !== 'NETWORK' &&
+                errorType !== 'GPS_ACCURACY' &&
+                errorType !== 'FACE_NOT_ENROLLED' &&
+                !isLockedByAttempts && (
                 <div className="pt-2 border-t border-status-danger-line">
                   <Button variant="outline" size="sm" onClick={handleReset}>
                     Thử lại lượt khác
