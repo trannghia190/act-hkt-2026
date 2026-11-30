@@ -739,11 +739,58 @@ public class RequestController {
             double days = wfhDaysInRange(start, end, false, start, end);
             return String.format(java.util.Locale.US, "%.1f ngày làm việc", days);
         }
+        if ("LATE_EARLY".equals(r.getRequestType())) return lateEarlyDuration(r);
         if (r.getMinutes() != null) return r.getMinutes() + " phút";
         try {
             Map<?, ?> p = objectMapper.readValue(r.getPayload() == null ? "{}" : r.getPayload(), Map.class);
             return p.get("duration") == null ? null : String.valueOf(p.get("duration"));
         } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Đi muộn/về sớm phải nói rõ LOẠI + GIỜ thực tế, không chỉ "N phút" — nếu thiếu, người
+     * duyệt và chủ đơn nhìn chi tiết không biết là muộn hay sớm và vào/ra lúc mấy giờ.
+     * Payload mới lưu late_early (LATE|EARLY), time, shift_start/shift_end; đơn cũ có thể thiếu
+     * nên suy luận loại từ duration/lý do.
+     */
+    private String lateEarlyDuration(RequestEntity r) {
+        String kind = null, time = null, threshold = null;
+        try {
+            Map<?, ?> p = objectMapper.readValue(r.getPayload() == null ? "{}" : r.getPayload(), Map.class);
+            kind = p.get("late_early") == null ? null : String.valueOf(p.get("late_early")).toUpperCase(java.util.Locale.ROOT);
+            time = p.get("time") == null ? null : String.valueOf(p.get("time"));
+            if ("EARLY".equals(kind)) {
+                threshold = p.get("shift_end") == null ? null : String.valueOf(p.get("shift_end"));
+            } else {
+                threshold = p.get("shift_start") == null ? null : String.valueOf(p.get("shift_start"));
+            }
+            if (kind == null) {
+                String probe = (p.get("duration") == null ? "" : String.valueOf(p.get("duration")))
+                        + " " + (r.getReason() == null ? "" : r.getReason());
+                if (probe.toLowerCase(java.util.Locale.ROOT).contains("về sớm")) kind = "EARLY";
+                else if (probe.toLowerCase(java.util.Locale.ROOT).contains("muộn")) kind = "LATE";
+            }
+        } catch (Exception ignored) { }
+        boolean early = "EARLY".equals(kind);
+        String label = early ? "Về sớm" : "Đi muộn";
+        int minutes = r.getMinutes() == null ? 0 : r.getMinutes();
+        StringBuilder sb = new StringBuilder(label);
+        if (minutes > 0) sb.append(' ').append(minutes).append(" phút");
+        if (time != null && !time.isBlank()) {
+            sb.append(" — ").append(early ? "ra lúc " : "vào lúc ").append(clockOf(time));
+        }
+        if (threshold != null && !threshold.isBlank()) {
+            sb.append(" (mốc ca ").append(clockOf(threshold)).append(')');
+        }
+        return sb.toString();
+    }
+
+    /** Rút "HH:mm" từ chuỗi giờ (có thể là "08:55", "08:55:00" hoặc ISO có dấu T). */
+    private String clockOf(String raw) {
+        String t = raw;
+        int ti = t.indexOf('T');
+        if (ti >= 0) t = t.substring(ti + 1);
+        return t.length() >= 5 ? t.substring(0, 5) : t;
     }
 
     private String requestSnapshot(RequestEntity r) {

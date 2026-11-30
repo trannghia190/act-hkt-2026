@@ -138,7 +138,49 @@ export const RequestDetailPage: React.FC = () => {
   try { payload = JSON.parse(req?.payload || '{}'); } catch { payload = {}; }
   const typeName = req ? `${TYPE_NAMES[req.requestType] || req.requestType}${req.leaveType ? ` — ${data.leaveTypeName || req.leaveType}` : ''}` : '—';
   const statusMeta = req ? (STATUS_META[req.status] || { variant: 'gray' as const, label: req.status }) : null;
-  const durationText = data?.durationText || payload.duration || (req?.minutes ? `${req.minutes} phút` : '—');
+
+  /**
+   * Đi muộn/về sớm: nêu rõ LOẠI và GIỜ thực tế thay vì chỉ "N phút" — người xem chi tiết
+   * (chủ đơn lẫn người duyệt) phải biết đây là đi muộn hay về sớm, vào/ra lúc mấy giờ, so
+   * với mốc ca nào. Payload mới lưu late_early/time/shift_start/shift_end; đơn cũ có thể thiếu
+   * nên suy luận loại từ duration hoặc lý do.
+   */
+  const lateEarly = (() => {
+    if (req?.requestType !== 'LATE_EARLY') return null;
+    const clock = (raw?: string) => {
+      if (!raw) return '';
+      const s = String(raw);
+      const at = s.includes('T') ? s.split('T')[1] : s;
+      return at.slice(0, 5);
+    };
+    const probe = `${payload.duration || ''} ${req?.reason || ''}`;
+    const kindCode = String(payload.late_early || '').toUpperCase();
+    const kind = kindCode === 'EARLY' ? 'EARLY'
+      : kindCode === 'LATE' ? 'LATE'
+      : (/về sớm/i.test(probe) ? 'EARLY' : 'LATE');
+    const isLate = kind === 'LATE';
+    const minutesNum = Number(req?.minutes);
+    return {
+      isLate,
+      label: isLate ? 'Đi muộn' : 'Về sớm',
+      time: clock(payload.time),
+      threshold: clock(isLate ? payload.shift_start : payload.shift_end),
+      minutes: Number.isFinite(minutesNum) && minutesNum > 0 ? minutesNum : null,
+    };
+  })();
+
+  const durationText = lateEarly
+    ? `${lateEarly.label}${lateEarly.minutes ? ` ${lateEarly.minutes} phút` : ''}${lateEarly.time ? ` — ${lateEarly.isLate ? 'vào lúc' : 'ra lúc'} ${lateEarly.time}` : ''}`
+    : (data?.durationText || payload.duration || (req?.minutes ? `${req.minutes} phút` : '—'));
+
+  // Dòng thời gian thực tế: "08:55 · muộn 25 phút so với mốc vào ca 09:30".
+  const lateEarlyTimeText = (() => {
+    if (!lateEarly) return '';
+    const delta = lateEarly.minutes ? `${lateEarly.isLate ? 'muộn' : 'sớm'} ${lateEarly.minutes} phút` : '';
+    const ref = lateEarly.threshold ? `so với mốc ${lateEarly.isLate ? 'vào ca' : 'hết ca'} ${lateEarly.threshold}` : '';
+    const clockText = lateEarly.time || 'Chưa ghi giờ thực tế';
+    return [clockText, [delta, ref].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  })();
   const timeline: any[] = Array.isArray(data?.timeline) ? data.timeline : [];
   const editHistory: any[] = Array.isArray(data?.editHistory) ? data.editHistory : [];
 
@@ -167,6 +209,10 @@ export const RequestDetailPage: React.FC = () => {
         : '—',
     },
     { k: 'Thời lượng', v: durationText },
+    ...(lateEarly ? [
+      { k: 'Hình thức', v: lateEarly.label },
+      { k: lateEarly.isLate ? 'Giờ vào thực tế' : 'Giờ ra thực tế', v: lateEarlyTimeText },
+    ] : []),
     { k: 'Người xử lý', v: data?.approverName || 'Chưa có', muted: !data?.approverName },
     { k: 'Xử lý lúc', v: req?.decidedAt ? shownDateTime(req.decidedAt) : '—', muted: !req?.decidedAt },
   ];
