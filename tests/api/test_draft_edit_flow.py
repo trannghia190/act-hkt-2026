@@ -33,14 +33,19 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+import uuid
 
 B = os.environ.get('PULSE_API_BASE', 'http://localhost:8080/api/v1')
 EMP = 'ZZDRAFT01'
 EMP_UID = 'f1000000-0000-4000-8000-000000000777'
 OTHER_UID = 'f1000000-0000-4000-8000-000000000778'
 HR = '01HR'
+# Quản lý trực tiếp của nhân viên test (05ACT) — người sẽ nhận thông báo duyệt.
+MGR_UID = 'd0000000-0000-0000-0000-000000000002'
 PREFIX = 'ZZ draft edit'
 FAILED = []
+# Thông báo phát sinh cho quản lý trong lúc test — dọn ở cleanup().
+TEST_NOTIF_IDS = []
 
 
 def call(method, path, token=None, body=None):
@@ -73,6 +78,28 @@ def psql(sql):
         capture_output=True, text=True, check=True).stdout.strip()
 
 
+def upload_attachment(token, req_id, filename, content, content_type):
+    """POST multipart một file minh chứng cho đơn."""
+    boundary = '----zzdraft' + uuid.uuid4().hex
+    body = ((f'--{boundary}\r\n'
+             f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+             f'Content-Type: {content_type}\r\n\r\n').encode()
+            + content + f'\r\n--{boundary}--\r\n'.encode())
+    req = urllib.request.Request(B + f'/requests/{req_id}/attachments', method='POST', data=body)
+    req.add_header('Authorization', 'Bearer ' + token)
+    req.add_header('Content-Type', f'multipart/form-data; boundary={boundary}')
+    try:
+        r = urllib.request.urlopen(req, timeout=20)
+        return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+def manager_attachment_notif_count():
+    return int(psql(f"select count(*) from notifications where user_id='{MGR_UID}' "
+                    f"and event_key='REQUEST_ATTACHMENT_ADDED'"))
+
+
 def check(name, cond, extra=''):
     print(('PASS ' if cond else 'FAIL ') + name + (f' — {str(extra)[:400]}' if extra and not cond else ''))
     if not cond:
@@ -81,10 +108,8 @@ def check(name, cond, extra=''):
 
 def seed_employee():
     """Tạo nhân viên test + cấp quỹ phép năm sạch (không đụng dữ liệu demo)."""
+    cleanup()  # lần chạy trước có thể chết giữa chừng, để lại FK rows
     psql(f"delete from refresh_tokens where user_id in ('{EMP_UID}','{OTHER_UID}')")
-    psql(f"delete from leave_ledger where user_id in ('{EMP_UID}','{OTHER_UID}')")
-    psql(f"delete from requests where user_id in ('{EMP_UID}','{OTHER_UID}')")
-    psql(f"delete from users where id in ('{EMP_UID}','{OTHER_UID}')")
     psql(f"""insert into users (id, employee_code, full_name, email, password_hash, role, team_id,
               manager_id, shift_id, joined_date, status, position_name)
               select '{EMP_UID}','{EMP}','Nguyễn Test Draft', 'zzdraft01@test.local', password_hash,
@@ -109,6 +134,10 @@ def seed_employee():
 
 
 def cleanup():
+    if TEST_NOTIF_IDS:
+        ids = "','".join(TEST_NOTIF_IDS)
+        psql(f"delete from notification_deliveries where notification_id in ('{ids}')")
+        psql(f"delete from notifications where id in ('{ids}')")
     psql(f"delete from refresh_tokens where user_id in ('{EMP_UID}','{OTHER_UID}')")
     psql(f"delete from notifications where user_id in ('{EMP_UID}','{OTHER_UID}')")
     psql(f"delete from notification_deliveries where user_id in ('{EMP_UID}','{OTHER_UID}')")
@@ -118,6 +147,13 @@ def cleanup():
          f"(select id::text from requests where user_id in ('{EMP_UID}','{OTHER_UID}'))")
     psql(f"delete from leave_ledger where user_id in ('{EMP_UID}','{OTHER_UID}')")
     psql(f"delete from requests where user_id in ('{EMP_UID}','{OTHER_UID}')")
+    # Các bảng dữ liệu phát sinh trong lúc test (timesheets sinh khi tính công ngày nghỉ…)
+    # phải xoá trước users, nếu không lần chạy sau vấp FK.
+    for table in ('timesheets', 'attendance_logs', 'audit_logs', 'todo_completions',
+                  'todo_custom_tasks', 'okr_reviews', 'okr_checkins',
+                  'face_profiles', 'devices', 'passkey_credentials', 'push_subscriptions',
+                  'notification_preferences', 'timesheet_disputes', 'leave_balance_snapshot'):
+        psql(f"delete from {table} where user_id in ('{EMP_UID}','{OTHER_UID}')")
     psql(f"delete from users where id in ('{EMP_UID}','{OTHER_UID}')")
 
 
@@ -184,6 +220,16 @@ c, j = call('GET', '/requests/inbox', hr)
 inbox_ids = [r.get('id') for r in (j.get('data') or [])]
 check('đơn nháp KHÔNG xuất hiện trong hộp thư duyệt của quản lý', did not in inbox_ids, did)
 
+# ── 1b. Đính kèm file vào đơn NHÁP → quản lý KHÔNG được báo ────────────────────
+base_notif = manager_attachment_notif_count()
+c, att = upload_attachment(emp, did, 'minh-chung.pdf', b'%PDF-1.4 test draft', 'application/pdf')
+check('đính kèm file vào đơn nháp → HTTP 200', c == 200, f'{c} {str(att)[:300]}')
+check('đính kèm vào đơn nháp → file được lưu',
+      int(psql(f"select count(*) from request_attachments where request_id='{did}'")) == 1)
+check('đính kèm vào đơn nháp → KHÔNG báo quản lý',
+      manager_attachment_notif_count() == base_notif,
+      f'{base_notif} -> {manager_attachment_notif_count()}')
+
 # ── 2. Sửa nháp rồi bấm "Gửi duyệt" → PENDING_APPROVAL ─────────────────────────
 c, j = call('POST', f'/requests/{did}/submit', emp)
 sent = (j.get('data') or {})
@@ -194,6 +240,18 @@ check('gửi duyệt đơn nháp → đã gán người duyệt', sent.get('deci
 c, j = call('GET', '/requests/inbox', hr)
 inbox_ids = [r.get('id') for r in (j.get('data') or [])]
 check('sau khi gửi, đơn CÓ xuất hiện trong hộp thư duyệt', did in inbox_ids, did)
+
+# ── 2b. Đơn ĐÃ GỬI: đính kèm thêm → quản lý ĐƯỢC báo ──────────────────────────
+base_notif = manager_attachment_notif_count()
+c, att = upload_attachment(emp, did, 'bo-sung.pdf', b'%PDF-1.4 test pending', 'application/pdf')
+check('đính kèm file vào đơn đã gửi → HTTP 200', c == 200, f'{c} {str(att)[:300]}')
+check('đính kèm vào đơn đã gửi → quản lý nhận thông báo',
+      manager_attachment_notif_count() == base_notif + 1,
+      f'{base_notif} -> {manager_attachment_notif_count()}')
+new_nid = psql(f"select id from notifications where user_id='{MGR_UID}' "
+               f"and event_key='REQUEST_ATTACHMENT_ADDED' order by created_at desc limit 1")
+if new_nid:
+    TEST_NOTIF_IDS.append(new_nid)
 
 # ── 3. Nháp ngoài hạn gửi: sửa được nháp, GỬI thì bị chặn (không lách hạn) ──────
 c, old_draft, j = create_draft(emp, past, f'{PREFIX} quá hạn')

@@ -608,23 +608,26 @@ public class RequestController {
         }
         requestAttachmentRepository.save(att);
 
-        // Thông báo cho người duyệt khi đơn có tài liệu minh chứng mới
-        try {
-            User employee = userRepository.findById(r.getUserId()).orElse(null);
-            User approver = resolveActiveApprover(employee);
-            if (approver != null) {
-                notificationDispatcher.dispatch(
-                        "REQUEST_ATTACHMENT_ADDED",
-                        approver.getId(),
-                        "Tài liệu minh chứng mới đính kèm đơn",
-                        (employee == null ? "Nhân viên" : employee.getFullName() + " (" + employee.getEmployeeCode() + ")")
-                                + " đã tải lên file minh chứng (" + name + ") cho đơn " + r.getRequestType() + " ngày " + r.getWorkDate() + ".",
-                        "REQUEST",
-                        "MEDIUM",
-                        "/attendance/approvals",
-                        "att-added:" + att.getId());
-            }
-        } catch (Exception ignored) {}
+        // Chỉ báo người duyệt khi đơn ĐÃ gửi — đơn nháp là việc riêng của nhân viên,
+        // quản lý chưa nhận đơn nên không được biết về file minh chứng đính kèm.
+        if ("PENDING_APPROVAL".equals(r.getStatus())) {
+            try {
+                User employee = userRepository.findById(r.getUserId()).orElse(null);
+                User approver = resolveActiveApprover(employee);
+                if (approver != null) {
+                    notificationDispatcher.dispatch(
+                            "REQUEST_ATTACHMENT_ADDED",
+                            approver.getId(),
+                            "Tài liệu minh chứng mới đính kèm đơn",
+                            (employee == null ? "Nhân viên" : employee.getFullName() + " (" + employee.getEmployeeCode() + ")")
+                                    + " đã tải lên file minh chứng (" + name + ") cho đơn " + r.getRequestType() + " ngày " + r.getWorkDate() + ".",
+                            "REQUEST",
+                            "MEDIUM",
+                            "/attendance/approvals",
+                            "att-added:" + att.getId());
+                }
+            } catch (Exception ignored) {}
+        }
 
         Map<String, Object> out = new HashMap<>();
         out.put("id", att.getId().toString());
