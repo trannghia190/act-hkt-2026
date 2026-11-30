@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { Badge } from './Badge';
 import { Eye, EyeOff, ShieldAlert, Clock, UserCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { isHrLike, roleLabel } from '../../utils/roles';
 
 interface EnterpriseGmailModalProps {
   isOpen: boolean;
@@ -12,7 +13,7 @@ interface EnterpriseGmailModalProps {
 
 export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOpen, onClose }) => {
   const { user } = useAuth();
-  const isHrOrAdmin = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+  const isHrOrAdmin = isHrLike(user?.role);
 
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState(587);
@@ -143,7 +144,7 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
           <div className="flex items-center gap-2 p-3 bg-status-danger-soft border border-status-danger-line text-status-danger rounded-xl">
             <ShieldAlert size={18} className="shrink-0" />
             <div>
-              <strong>Quyền hạn hạn chế:</strong> Bạn đang đăng nhập với vai trò <code className="font-semibold">{user?.role || 'Nhân viên'}</code>. Chỉ nhân sự (HR_ADMIN) hoặc Quản trị viên (ADMIN) mới có quyền lưu cấu hình Gmail.
+              <strong>Quyền hạn hạn chế:</strong> Bạn đang đăng nhập với vai trò <code className="font-semibold">{roleLabel(user?.role)}</code>. Chỉ nhân sự (HR / HR_MANAGER) hoặc Quản trị viên (ADMIN) mới có quyền lưu cấu hình Gmail.
             </div>
           </div>
         )}

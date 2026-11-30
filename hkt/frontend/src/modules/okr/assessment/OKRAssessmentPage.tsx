@@ -11,6 +11,7 @@ import { useForm4Box } from './useForm4Box';
 import { statusLabel, TeamRow } from './types';
 import { NoActiveCycleNotice } from '../components/NoActiveCycleNotice';
 import { useActiveCycle } from '../../../hooks/useActiveCycle';
+import { hasManagerMenu, isAdmin, isManagerRole } from '../../../utils/roles';
 
 /**
  * Màn Quản lý/HR chấm điểm nhân viên khác.
@@ -22,7 +23,7 @@ export const OKRAssessmentPage: React.FC = () => {
   // Có phạm vi quản lý thật (suy ra từ cây quản lý) cũng được chấm điểm cho cấp dưới —
   // không chỉ `role === 'MANAGER'`.
   const isManager =
-    ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || '')) || !!user?.managerScope;
+    hasManagerMenu(user?.role, user?.managerScope) || isManagerRole(user?.role) || isAdmin(user?.role);
   const [teamRows, setTeamRows] = useState<TeamRow[]>([]);
   const [selectedCode, setSelectedCode] = useState(searchParams.get('employeeCode') || user?.employeeCode || '');
   const [toast, setToast] = useState<string | null>(null);
@@ -193,7 +194,7 @@ export const AssessmentPageRoute: React.FC = () => {
   const [searchParams] = useSearchParams();
   // Có phạm vi quản lý thật (suy ra từ cây quản lý) cũng được chấm điểm cho cấp dưới.
   const isManager =
-    ['MANAGER', 'HR_ADMIN', 'ADMIN'].includes(String(user?.role || '')) || !!user?.managerScope;
+    hasManagerMenu(user?.role, user?.managerScope) || isManagerRole(user?.role) || isAdmin(user?.role);
   const code = searchParams.get('employeeCode') || '';
 
   if (!isManager || !code || code === user?.employeeCode) {

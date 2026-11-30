@@ -1,5 +1,6 @@
 package com.act.pulse.modules.auth.controller;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.entity.AuditLog;
@@ -164,7 +165,7 @@ public class AuthController {
     @Operation(summary = "Cấu hình tài khoản Gmail Doanh Nghiệp (Google App Password) trực tiếp")
     public ApiResponse<Boolean> configureSmtp(@RequestBody ConfigureSmtpRequest request) {
         String role = CurrentUser.role();
-        boolean isHrOrAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        boolean isHrOrAdmin = Roles.isHrLike(role);
         if (!isHrOrAdmin) {
             throw new org.springframework.security.access.AccessDeniedException("Chỉ HR/Admin mới có quyền cấu hình Gmail Doanh Nghiệp.");
         }
@@ -206,7 +207,7 @@ public class AuthController {
     public ApiResponse<EnrollFaceResponse> enrollFace(@RequestBody EnrollFaceRequest request) {
         String loggedInCode = CurrentUser.employeeCode();
         String role = CurrentUser.role();
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        boolean isAdmin = Roles.isHrLike(role);
         if (!isAdmin && loggedInCode != null && !loggedInCode.equalsIgnoreCase(request.getEmployeeCode())) {
             throw new IllegalArgumentException("Không được đăng ký khuôn mặt cho nhân viên khác. Mã nhân viên phải khớp với tài khoản đăng nhập.");
         }
@@ -231,7 +232,7 @@ public class AuthController {
         // Chống IDOR: chỉ Admin/HR mới được đổi hộ người khác; còn lại luôn đổi
         // mật khẩu của CHÍNH tài khoản đang đăng nhập, bỏ qua employeeCode client gửi.
         String role = CurrentUser.role();
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        boolean isAdmin = Roles.isHrLike(role);
         String targetCode = (isAdmin && request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank())
                 ? request.getEmployeeCode()
                 : CurrentUser.employeeCode();
@@ -306,7 +307,7 @@ public class AuthController {
     @Operation(summary = "Xoá / Đặt lại hồ sơ khuôn mặt (chính mình, hoặc HR/ADMIN)")
     public ApiResponse<Boolean> deleteFaceProfile(@PathVariable String employeeCode) {
         String role = CurrentUser.role();
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        boolean isAdmin = Roles.isHrLike(role);
         String loggedInCode = CurrentUser.employeeCode();
         if (!isAdmin && loggedInCode != null && !loggedInCode.equalsIgnoreCase(employeeCode)) {
             throw new IllegalArgumentException("Không được xoá hồ sơ khuôn mặt của nhân viên khác.");

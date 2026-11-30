@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { isHrLike } from '../../utils/roles';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -61,9 +62,9 @@ export function fuzzyMatchText(text: string, query: string): boolean {
   return tokens.length > 1 && tokens.every((token) => t.includes(token));
 }
 
-const HR_ROLES = ['ADMIN', 'HR_ADMIN'];
-const MANAGER_ROLES = ['ADMIN', 'HR_ADMIN', 'MANAGER'];
-const ALL_ROLES = ['ADMIN', 'HR_ADMIN', 'MANAGER', 'EMPLOYEE'];
+const HR_ROLES = ['ADMIN', 'HR', 'HR_MANAGER', 'HR_ADMIN'];
+const MANAGER_ROLES = [...HR_ROLES, 'MANAGER'];
+const ALL_ROLES = [...MANAGER_ROLES, 'EMPLOYEE'];
 
 /**
  * Khi chưa gõ từ khóa chỉ hiện vài thao tác hay dùng nhất — danh sách đầy đủ
@@ -161,10 +162,10 @@ const HR_ONLY_URLS = new Set([
 ]);
 const MANAGER_URLS = new Set(['/okr/team-approvals', '/okr/mid-year-review', '/okr/team-review']);
 
-function canAccessUrl(url: string, role: string): boolean {
-  if (HR_ROLES.includes(role)) return true;
+function canAccessUrl(url: string, roles: Set<string>): boolean {
+  if ([...roles].some((r) => HR_ROLES.includes(r))) return true;
   if (HR_ONLY_URLS.has(url)) return false;
-  if (MANAGER_URLS.has(url)) return MANAGER_ROLES.includes(role);
+  if (MANAGER_URLS.has(url)) return [...roles].some((r) => MANAGER_ROLES.includes(r));
   return true;
 }
 
@@ -200,19 +201,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const panelRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
 
-  const role = useMemo(() => (user?.role || 'EMPLOYEE').toUpperCase(), [user?.role]);
   /**
-   * Role HIỆU DỤNG cho việc lọc mục: nếu người dùng có phạmvi quản lý thật
-   * (suy ra từ cây quản lý) thì coi như MANAGER — để HR vừa là trưởng phòng
-   * vẫn thấy các mục Duyệt đơn / Duyệt OKR của nhóm mình trong Command Palette.
+   * Tập vai trò hiệu dụng để lọc mục — phải GỘP chứ không chọn một:
+   *  - role thật (HR_MANAGER / HR / MANAGER / EMPLOYEE...),
+   *  - HR-like quy về nhãn HR_ADMIN mà danh mục đang dùng,
+   *  - có phạm vi quản lý thật (suy ra từ cây) thì thêm MANAGER.
+   * Nhờ vậy HR vừa là trưởng phòng thấy được cả mục Nhân sự lẫn mục Quản lý.
    */
-  const effectiveRole = useMemo(() => {
-    if (user?.managerScope) return 'MANAGER';
-    return role;
-  }, [role, user?.managerScope]);
+  const effectiveRoles = useMemo(() => {
+    const role = (user?.role || 'EMPLOYEE').toUpperCase();
+    const set = new Set<string>([role]);
+    if (isHrLike(role)) set.add('HR_ADMIN');
+    if (user?.managerScope) set.add('MANAGER');
+    return set;
+  }, [user?.role, user?.managerScope]);
   const visibleCatalog = useMemo(
-    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.includes(effectiveRole) : true)),
-    [effectiveRole]
+    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.some((r) => effectiveRoles.has(r)) : true)),
+    [effectiveRoles]
   );
 
   const defaultResults = useMemo(() => {
@@ -299,7 +304,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                 kind: item.kind || 'page',
                 url: item.url,
               }))
-              .filter((item: SearchResultItem) => canAccessUrl(item.url, effectiveRole))
+              .filter((item: SearchResultItem) => canAccessUrl(item.url, effectiveRoles))
             : [];
 
           setSearchResults(dedupeResults([...actionMatches, ...apiItems, ...localMatches]).slice(0, 15));
@@ -318,7 +323,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, isOpen, visibleCatalog, quickActions, role, defaultResults]);
+  }, [query, isOpen, visibleCatalog, quickActions, effectiveRoles, defaultResults]);
 
   // Giữ mục đang chọn trong vùng nhìn khi dùng phím mũi tên.
   useEffect(() => {

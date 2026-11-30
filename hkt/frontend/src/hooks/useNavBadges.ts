@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { isHrLike } from '../utils/roles';
 import { DEFAULT_BADGES } from '../config/sidebar.config';
 
 export function useNavBadges() {
@@ -98,7 +99,7 @@ export function useNavBadges() {
     }
 
     // Badge menu HR "Duyệt khuôn mặt" — endpoint đếm nhẹ, chỉ gọi khi có quyền HR/ADMIN.
-    const isHr = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+    const isHr = isHrLike(user?.role);
     async function fetchFaceBadge() {
       if (!isHr) return;
       try {

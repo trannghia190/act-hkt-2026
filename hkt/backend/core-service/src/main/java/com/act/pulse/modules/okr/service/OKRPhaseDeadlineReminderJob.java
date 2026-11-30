@@ -1,5 +1,6 @@
 package com.act.pulse.modules.okr.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.repository.NotificationRepository;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
@@ -116,7 +117,7 @@ public class OKRPhaseDeadlineReminderJob {
                     }
                     // HR cần biết khối lượng còn tồn để kịp nghiệm thu/chốt chu kỳ.
                     if (pendingTotal > 0) {
-                        for (User hr : userRepository.findByRoleIn(List.of("ADMIN", "HR_ADMIN"))) {
+                        for (User hr : userRepository.findByRoleIn(Roles.HR_LIKE)) {
                             if (!isWorking(hr)) continue;
                             sent += send(hr.getId(), "OKR_DEADLINE_SUMMARY", daysLeft, "Sắp hết hạn tổng hợp OKR cuối năm",
                                     when + " — còn " + pendingTotal + " hồ sơ chưa hoàn tất đánh giá cuối năm.", "/okr/cycles");

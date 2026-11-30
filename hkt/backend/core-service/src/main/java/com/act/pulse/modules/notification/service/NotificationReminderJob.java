@@ -1,5 +1,6 @@
 package com.act.pulse.modules.notification.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
 import com.act.pulse.modules.attendance.entity.Holiday;
 import com.act.pulse.modules.attendance.entity.RequestEntity;
@@ -374,7 +375,7 @@ public class NotificationReminderJob {
     }
 
     private List<User> hrUsers() {
-        return userRepository.findByRoleIn(List.of("ADMIN", "HR_ADMIN")).stream()
+        return userRepository.findByRoleIn(Roles.HR_LIKE).stream()
                 .filter(u -> u.getStatus() == null || "ACTIVE".equalsIgnoreCase(u.getStatus()))
                 .toList();
     }

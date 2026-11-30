@@ -71,26 +71,26 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/admin/shifts", "/admin/holidays", "/admin/system-config/public-domain").authenticated()
 
                 // 2. Toàn bộ quản trị hệ thống, nhân sự, audit log, phân nhóm... chỉ dành cho ADMIN và HR_ADMIN
-                .requestMatchers("/admin/**").hasAnyRole("ADMIN", "HR_ADMIN")
+                .requestMatchers("/admin/**").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 2. Cấu hình bảo mật email / SMTP server chỉ dành riêng cho Quản trị viên
-                .requestMatchers("/auth/config-smtp", "/auth/smtp-status", "/auth/test-email").hasAnyRole("ADMIN", "HR_ADMIN")
+                .requestMatchers("/auth/config-smtp", "/auth/smtp-status", "/auth/test-email").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 3. Kích hoạt tác vụ cron ngầm định kỳ
-                .requestMatchers("/cron/**").hasAnyRole("ADMIN", "HR_ADMIN")
+                .requestMatchers("/cron/**").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 4. Chốt/khoá kỳ công và các job chốt-khoá chỉ dành cho ADMIN/HR_ADMIN
                 .requestMatchers("/timesheets/publish", "/timesheets/lock",
                         "/timesheets/auto-close", "/timesheets/auto-publish", "/timesheets/auto-lock")
-                    .hasAnyRole("ADMIN", "HR_ADMIN")
+                    .hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 5. Điều chỉnh tay / nhập CSV số dư phép chỉ dành cho ADMIN/HR_ADMIN.
                 .requestMatchers("/leaves/adjust", "/leaves/import-template", "/leaves/import-balances")
-                    .hasAnyRole("ADMIN", "HR_ADMIN")
+                    .hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 6. Gửi email thông báo quyết định đơn: chỉ Admin/HR — tránh dùng hệ
                 //    thống làm nơi phát tán email phishing mang thương hiệu tổ chức.
-                .requestMatchers("/auth/send-notification").hasAnyRole("ADMIN", "HR_ADMIN")
+                .requestMatchers("/auth/send-notification").hasAnyRole("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN")
 
                 // 7. Mọi API nghiệp vụ khác bắt buộc phải đăng nhập có JWT hợp lệ
                 .anyRequest().authenticated()

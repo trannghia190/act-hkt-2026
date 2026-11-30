@@ -1,5 +1,6 @@
 package com.act.pulse.modules.auth.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.entity.Team;
@@ -415,7 +416,7 @@ public class FaceEnrollmentService {
         String title = "Yêu cầu đăng ký khuôn mặt chờ duyệt";
         String content = owner.getFullName() + " (" + owner.getEmployeeCode()
                 + ") vừa gửi ảnh đăng ký khuôn mặt. Vào mục Duyệt khuôn mặt để đối chiếu trước khi duyệt.";
-        userRepository.findByRoleIn(List.of("HR_ADMIN", "ADMIN")).stream()
+        userRepository.findByRoleIn(Roles.HR_LIKE).stream()
                 .filter(u -> !"INACTIVE".equalsIgnoreCase(u.getStatus())
                         && !"LOCKED".equalsIgnoreCase(u.getStatus()))
                 .filter(u -> !u.getId().equals(owner.getId()))

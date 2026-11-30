@@ -28,13 +28,7 @@ import type { MyProfile } from '../../utils/profile';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { DEFAULT_THEME, useTheme } from '../../theme/ThemeContext';
 import type { ThemeMeta } from '../../theme/ThemeContext';
-
-const ROLE_LABELS: Record<string, string> = {
-  ADMIN: 'Quản trị viên',
-  HR_ADMIN: 'Nhân sự',
-  MANAGER: 'Quản lý',
-  EMPLOYEE: 'Nhân viên',
-};
+import { roleLabel } from '../../utils/roles';
 
 const STATUS_LABELS: Record<string, { label: string; variant: 'ok' | 'warn' | 'danger' | 'gray' }> = {
   ACTIVE: { label: 'Đang hoạt động', variant: 'ok' },
@@ -217,7 +211,7 @@ export const ProfilePage: React.FC = () => {
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <span className="font-mono text-[11.5px] text-ink-muted">{profile?.employeeCode}</span>
-              {profile?.role && <Badge variant="accent">{ROLE_LABELS[profile.role] || profile.role}</Badge>}
+              {profile?.role && <Badge variant="accent">{roleLabel(profile.role)}</Badge>}
               <Badge variant={status.variant}>{status.label}</Badge>
             </div>
             <div className="mt-1.5 text-xs text-ink-secondary">
@@ -376,7 +370,7 @@ export const ProfilePage: React.FC = () => {
             <InfoRow
               icon={<Shield className="h-4 w-4" />}
               label="Vai trò"
-              value={ROLE_LABELS[profile?.role || ''] || profile?.role || '—'}
+              value={roleLabel(profile?.role)}
             />
           </div>
         </Panel>

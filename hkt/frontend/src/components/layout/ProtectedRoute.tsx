@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types/auth.types';
+import { isHrLike, roleLabel } from '../../utils/roles';
 import { Button } from '../common/Button';
 
 interface ProtectedRouteProps {
@@ -12,17 +13,20 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   const { user } = useAuth();
 
   /**
-   * Route yêu cầu quyền Quản lý được mở cho bất kỳ ai CÓ phạm vi quản lý thật
-   * (suy ra từ cây quản lý: có cấp dưới trực tiếp hoặc dẫn nhóm) — không chỉ
-   * `role === 'MANAGER'`. Một HR vừa là trưởng phòng (`role=HR_ADMIN`) vẫn phải
-   * vào được màn Duyệt đơn / Duyệt OKR của nhóm mình.
+   * Hai trục quyền độc lập nên phải xét riêng:
+   *  - Màn Quản lý mở cho ai CÓ phạm vi quản lý thật (suy ra từ cây quản lý),
+   *    không chỉ `role === 'MANAGER'`.
+   *  - Màn Nhân sự (route cũ khai báo `HR_ADMIN`) mở cho mọi role HR-like
+   *    (HR, HR_MANAGER và token cũ HR_ADMIN).
    */
   const hasManagerScope = !!user?.managerScope;
+  const roles = allowedRoles || [];
   const allowed =
     !allowedRoles ||
     !user ||
-    allowedRoles.includes(user.role) ||
-    (hasManagerScope && allowedRoles.includes('MANAGER'));
+    roles.includes(user.role) ||
+    (hasManagerScope && roles.includes('MANAGER')) ||
+    (roles.includes('HR_ADMIN') && isHrLike(user.role));
 
   if (allowedRoles && user && !allowed) {
     return (
@@ -31,7 +35,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
         <h2 className="text-lg font-bold text-ink">Quyền Truy Cập Bị Giới Hạn</h2>
         <p className="text-xs text-ink-muted leading-relaxed">
           Tính năng này yêu cầu quyền <strong>{allowedRoles.join(' hoặc ')}</strong>.
-          Vai trò hiện tại của bạn là <strong>{user.role}</strong>.
+          Vai trò hiện tại của bạn là <strong>{roleLabel(user.role)}</strong>.
         </p>
         <div className="p-3 bg-canvas rounded-lg text-xs text-ink-secondary text-left space-y-1">
           <div>• Tài khoản: <strong>{user.fullName}</strong> ({user.employeeCode})</div>

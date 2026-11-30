@@ -15,6 +15,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+import { isHrLike } from '../../../utils/roles';
 import { Button } from '../../../components/common/Button';
 import { Badge } from '../../../components/common/Badge';
 import { Panel } from '../../../components/common/Panel';
@@ -31,7 +32,7 @@ interface DomainConfigData {
 
 export const SystemDomainConfigPage: React.FC = () => {
   const { user } = useAuth();
-  const isHrOrAdmin = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+  const isHrOrAdmin = isHrLike(user?.role);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -466,7 +467,7 @@ export const SystemDomainConfigPage: React.FC = () => {
               <li className="flex items-start gap-2">
                 <span className="text-accent font-bold">•</span>
                 <span>
-                  <strong>Phân quyền truy cập:</strong> Chỉ người dùng có vai trò <strong>Admin</strong> hoặc <strong>HR_ADMIN</strong> mới được phép thay đổi tên miền hệ thống.
+                  <strong>Phân quyền truy cập:</strong> Chỉ người dùng có vai trò <strong>Admin</strong> hoặc <strong>Nhân sự (HR / HR_MANAGER)</strong> mới được phép thay đổi tên miền hệ thống.
                 </span>
               </li>
               <li className="flex items-start gap-2">

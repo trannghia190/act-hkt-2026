@@ -93,9 +93,11 @@ H = login('01HR')
 E = login('ACT0042')
 
 holidays = {h.get('holidayDate') for h in ok('GET', '/admin/holidays', H)['data']}
-day1 = future_workday(holidays, 30)
-day2 = future_workday(holidays, 33)
-huge_end = day1 + datetime.timedelta(days=400)
+day1 = future_workday(holidays, 3)
+day2 = future_workday(holidays, 4)
+# Khoảng vượt quỹ phải nằm TRONG năm phép hiện tại: đơn phép năm vắt qua
+# năm khác bị chặn bởi kiểm tra năm trước cả kiểm tra quỹ.
+huge_end = datetime.date(datetime.date.today().year, 12, 31)
 
 # ── 1. my-balance công bố số phép khả dụng để gửi đơn ─────────────────
 b = balance(E)

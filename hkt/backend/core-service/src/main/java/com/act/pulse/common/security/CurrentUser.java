@@ -33,8 +33,8 @@ public final class CurrentUser {
         return get().map(AuthPrincipal::role).orElse(null);
     }
 
+    /** Thuộc khu vực nhân sự (HR, HR_MANAGER, ADMIN) — xem {@link Roles#isHrLike}. */
     public static boolean isHr() {
-        String role = role();
-        return "HR_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role);
+        return Roles.isHrLike(role());
     }
 }

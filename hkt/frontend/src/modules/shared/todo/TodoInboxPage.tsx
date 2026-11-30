@@ -20,6 +20,7 @@ import {
   Search,
   MoreHorizontal
 } from 'lucide-react';
+import { hasManagerMenu, isAdmin, isHrLike } from '../../../utils/roles';
 
 export interface PersonalTask {
   id: string;
@@ -119,12 +120,11 @@ export const TodoInboxPage: React.FC = () => {
   /**
    * Chỉ người có quyền duyệt mới thấy tab phê duyệt (khớp ProtectedRoute của
    * /attendance/approvals). Người có phạm vi quản lý thật (suy ra từ cây quản lý)
-   * cũng được — kể cả khi `role` là HR_ADMIN (HR vừa là trưởng phòng).
+   * cũng được — kể cả khi `role` là HR_MANAGER (HR vừa là trưởng phòng).
    */
-  const canApprove =
-    !!user && (['ADMIN', 'HR_ADMIN', 'MANAGER'].includes(user.role) || !!user.managerScope);
+  const canApprove = !!user && (hasManagerMenu(user.role, user.managerScope) || isAdmin(user.role));
   /** HR/Admin mới xem được nguồn đơn "toàn công ty" (bộ phận NH làm fallback/escalation). */
-  const isHr = !!user && ['ADMIN', 'HR_ADMIN'].includes(user.role);
+  const isHr = !!user && isHrLike(user.role);
 
   const [activeTab, setActiveTab] = useState<'PERSONAL' | 'APPROVALS' | 'DONE'>('PERSONAL');
   /**

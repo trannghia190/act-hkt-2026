@@ -3,6 +3,8 @@
 // song song (HR không kiêm duyệt đơn của quản lý), Admin = Manager + HR.
 // Nhóm trùng tên được gộp tự động (mergeGroups) để không lặp header (vd. OKR).
 
+import { hasManagerMenu, isAdmin, isHrLike } from '../utils/roles';
+
 export interface NavChildItem {
   label: string;
   path: string;
@@ -175,26 +177,21 @@ export const DEFAULT_BADGES: Record<string, number> = {
  * `managerScope` = có phạm vi quản lý thật hay không (suy ra từ cây quản lý:
  * có cấp dưới trực tiếp hoặc dẫn nhóm).
  *
- * Hai chiều độc lập nên phải GỘP: một HR vừa là trưởng phòng (`role=HR_ADMIN` +
+ * Hai chiều độc lập nên phải GỘP: một HR vừa là trưởng phòng (`role=HR_MANAGER` +
  * `managerScope=true`) cần CẢ nhóm menu Quản lý lẫn nhóm menu HR — trước đây chỉ chọn
  * 1 variant theo role nên nhóm Quản lý bị mất.
  */
 export function getNavForRole(role?: string, managerScope?: boolean): NavGroup[] {
-  const norm = (role || '').toUpperCase();
-  const isAdmin = norm === 'ADMIN';
-  const isHr = isAdmin || norm === 'HR_ADMIN' || norm === 'HR';
-
   // Admin vốn đã gộp sẵn cả 2 nhóm — không cần gộp thêm.
-  if (isAdmin) return VARIANTS.admin;
+  if (isAdmin(role)) return VARIANTS.admin;
 
-  // Cờ "có phạm vi quản lý" suy ra từ cây quản lý. NHƯNG role=MANAGER vẫn giữ
-  // nhóm menu Quản lý như trước: đây là quyền hệ thống HR đã gán, không nên mất
-  // đi chỉ vì cây quản lý chưa có cấp dưới (mới được gán). Nội dung bên trong
-  // (danh sách đơn cần duyệt) vẫn lọc theo cây ở backend.
-  const hasManagerScope = !!managerScope || norm === 'MANAGER';
+  // Khu vực Nhân sự mở theo role; nhóm Quản lý mở theo cây quản lý. Một HR vừa
+  // là trưởng phòng cần CẢ hai nhóm nên phải gộp, không chọn 1 variant theo role.
+  const hr = isHrLike(role);
+  const manager = hasManagerMenu(role, managerScope);
 
-  if (isHr && hasManagerScope) return mergeGroups(COMMON_GROUPS, MANAGER_GROUPS, HR_GROUPS);
-  if (isHr) return VARIANTS.hr;
-  if (hasManagerScope) return VARIANTS.manager;
+  if (hr && manager) return mergeGroups(COMMON_GROUPS, MANAGER_GROUPS, HR_GROUPS);
+  if (hr) return VARIANTS.hr;
+  if (manager) return VARIANTS.manager;
   return VARIANTS.employee;
 }

@@ -1,12 +1,12 @@
 package com.act.pulse.modules.attendance.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.entity.LeaveBalanceSnapshot;
 import com.act.pulse.modules.attendance.entity.LeaveLedgerEntry;
 import com.act.pulse.modules.attendance.entity.LeaveType;
 import com.act.pulse.modules.attendance.repository.LeaveBalanceSnapshotRepository;
 import com.act.pulse.modules.attendance.repository.LeaveLedgerRepository;
 import com.act.pulse.modules.attendance.repository.LeaveTypeRepository;
-import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -41,14 +41,6 @@ public class LeaveBalanceService {
     private final LeaveCarryService leaveCarryService;
     private final LeaveBalanceSnapshotRepository snapshotRepository;
     private final UserRepository userRepository;
-
-    /**
-     * Từ khoá nhận diện chức danh quản lý khi rule chưa cấu hình. "lead" cố ý không nằm trong
-     * danh sách: "Team Lead" chỉ là nhãn tổ chức, không phải chức danh được hưởng phép quản lý
-     * (khớp với "leader" thì vẫn bắt được "Software Development Leader").
-     */
-    private static final List<String> DEFAULT_MANAGER_TITLE_KEYWORDS = List.of(
-            "manager", "leader", "head", "trưởng", "giám đốc", "director", "chief");
 
     private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -136,15 +128,18 @@ public class LeaveBalanceService {
 
         // Phép chức vụ là một KHOẢN RIÊNG trong tổng phép năm đã cấp (không cộng thêm lần nữa).
         //
-        // Cơ sở tính là CHỨC DANH (position_name), không phải cây quản lý và không phải `role`:
-        //  - Cây quản lý quyết định QUYỀN duyệt/menu. Ai được giao quản lý tạm thời thì duyệt
-        //    đơn, nhưng không vì thế mà tự nhiên được thưởng phép chức vụ.
-        //  - `role` là quyền hệ thống (HR vẫn có thể mang chức danh trưởng phòng) nên cũng không
-        //    dùng để tính phúc lợi.
+        // Cơ sở tính là ROLE do HR khai báo trong Hồ sơ nhân viên — role vừa là quyền hệ
+        // thống vừa là chức vụ chính thức, HR chịu trách nhiệm giữ đúng:
+        //  - MANAGER, HR_MANAGER: quản lý con người → hưởng phép chức vụ.
+        //  - HR: nghiệp vụ nhân sự, không quản lý con người → không hưởng.
+        //  - EMPLOYEE / ADMIN: không hưởng. ADMIN là vai trò vận hành hệ thống.
+        // Cây quản lý chỉ quyết định QUYỀN duyệt/menu, nên người được giao quản lý tạm
+        // thời vẫn không tự động được thưởng phép.
         Map<String, Object> positionRule = ruleService.get("leave_position_bonus");
-        String positionName = userRepository.findById(userId).map(User::getPositionName).orElse(null);
-        boolean managerTitle = hasManagerTitle(positionName, positionRule.get("manager_title_keywords"));
-        Object bonusRaw = managerTitle
+        boolean peopleManager = userRepository.findById(userId)
+                .map(u -> Roles.isPeopleManager(u.getRole()))
+                .orElse(false);
+        Object bonusRaw = peopleManager
                 ? positionRule.get("manager_bonus_days") : positionRule.get("position_bonus_days");
         BigDecimal positionBonus = parseDecimal(bonusRaw).max(BigDecimal.ZERO)
                 .min(annualGrant.max(BigDecimal.ZERO));
@@ -303,23 +298,4 @@ public class LeaveBalanceService {
         }
     }
 
-    /**
-     * Chức danh có phải cấp quản lý không — so khớp không phân biệt hoa/thường với danh sách
-     * từ khoá của rule (HR sửa được ở màn Bộ quy tắc), mặc định dùng
-     * {@link #DEFAULT_MANAGER_TITLE_KEYWORDS}.
-     */
-    private static boolean hasManagerTitle(String positionName, Object keywordsRaw) {
-        if (positionName == null || positionName.isBlank()) return false;
-        List<String> keywords = DEFAULT_MANAGER_TITLE_KEYWORDS;
-        if (keywordsRaw instanceof List<?> configured && !configured.isEmpty()) {
-            keywords = configured.stream()
-                    .filter(k -> k != null && !String.valueOf(k).isBlank())
-                    .map(String::valueOf)
-                    .toList();
-        }
-        String name = positionName.toLowerCase(Locale.ROOT);
-        return keywords.stream()
-                .map(k -> k.toLowerCase(Locale.ROOT))
-                .anyMatch(name::contains);
-    }
 }

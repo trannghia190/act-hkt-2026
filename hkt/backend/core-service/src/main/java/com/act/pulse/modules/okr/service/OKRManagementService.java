@@ -1,5 +1,6 @@
 package com.act.pulse.modules.okr.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.entity.Team;
 import com.act.pulse.modules.attendance.repository.TeamRepository;
@@ -244,7 +245,7 @@ public class OKRManagementService {
         for (User u : userRepository.findAll()) {
             if (approved.contains(u.getId())) continue;
             if (!"ACTIVE".equalsIgnoreCase(u.getStatus())) continue;
-            if ("ADMIN".equalsIgnoreCase(u.getRole()) || "HR_ADMIN".equalsIgnoreCase(u.getRole())) continue;
+            if (Roles.isHrLike(u.getRole())) continue;
             count++;
         }
         return count;

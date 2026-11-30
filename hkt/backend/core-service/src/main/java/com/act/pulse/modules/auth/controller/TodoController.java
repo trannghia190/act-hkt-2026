@@ -1,5 +1,6 @@
 package com.act.pulse.modules.auth.controller;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.controller.RequestController;
@@ -408,7 +409,7 @@ public class TodoController {
     private List<RequestEntity> pendingApprovalsFor(UUID approverId) {
         User me = userRepository.findById(approverId).orElse(null);
         if (me == null) return List.of();
-        boolean hr = "HR_ADMIN".equals(me.getRole()) || "ADMIN".equals(me.getRole());
+        boolean hr = Roles.isHrLike(me.getRole());
         if (hr) {
             return requestRepository.findAll().stream()
                     .filter(r -> "PENDING_APPROVAL".equalsIgnoreCase(r.getStatus()))
@@ -449,7 +450,7 @@ public class TodoController {
     private List<RequestEntity> pendingApprovalsCompanyWide(UUID approverId) {
         User me = userRepository.findById(approverId).orElse(null);
         if (me == null) return List.of();
-        boolean hr = "HR_ADMIN".equals(me.getRole()) || "ADMIN".equals(me.getRole());
+        boolean hr = Roles.isHrLike(me.getRole());
         if (!hr) return List.of();
         java.util.Set<UUID> myTeam = new java.util.HashSet<>(userRepository.findAll().stream()
                 .filter(u -> approverId.equals(u.getManagerId()))

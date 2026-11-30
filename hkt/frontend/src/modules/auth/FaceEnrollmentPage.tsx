@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { isHrLike } from '../../utils/roles';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -24,7 +25,7 @@ interface FaceEnrollmentStatus {
 export const FaceEnrollmentPage: React.FC = () => {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+  const isAdmin = isHrLike(user?.role);
 
   // 'enroll' (đăng ký) | 'mine' (chỉ hồ sơ của chính mình)
   const [activeTab, setActiveTab] = useState<'enroll' | 'mine'>('enroll');

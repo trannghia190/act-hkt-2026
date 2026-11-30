@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { isHrLike } from '../../utils/roles';
 import { Button } from '../common/Button';
 import { Menu, Search, Camera, LogOut, Mail } from 'lucide-react';
 import { NotificationDropdown } from './NotificationDropdown';
@@ -108,7 +109,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Enterprise Gmail Setup Button — chỉ hiển thị cho HR và ADMIN */}
-        {user && (user.role === 'ADMIN' || user.role === 'HR_ADMIN') && (
+        {user && (isHrLike(user.role)) && (
           <div className="hidden md:block">
             <Button
               variant="outline"

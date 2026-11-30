@@ -1,5 +1,6 @@
 package com.act.pulse.modules.attendance.controller;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
@@ -118,7 +119,7 @@ public class BusinessGapController {
             String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
             boolean allowed = target.getId().equals(viewerId)
                     || viewerId.equals(target.getManagerId())
-                    || "HR_ADMIN".equals(role) || "ADMIN".equals(role);
+                    || Roles.isHrLike(role);
             if (!allowed) throw new RuntimeException("Không có quyền xem bảng công của nhân viên này");
         }
         UUID userId = target.getId();
@@ -550,7 +551,7 @@ public class BusinessGapController {
         String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
         List<User> visible;
         String scopeLabel;
-        if ("HR_ADMIN".equals(role) || "ADMIN".equals(role)) {
+        if (Roles.isHrLike(role)) {
             visible = userRepository.findAll();
             scopeLabel = "HR — toàn công ty";
         } else {
@@ -931,7 +932,7 @@ public class BusinessGapController {
 
     private boolean canManageDispute(TimesheetDispute d) {
         String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
-        if ("HR_ADMIN".equals(role) || "ADMIN".equals(role)) return true;
+        if (Roles.isHrLike(role)) return true;
         UUID me = CurrentUser.userId();
         return userRepository.findById(d.getUserId()).map(u -> me.equals(u.getManagerId())).orElse(false);
     }
@@ -1287,7 +1288,7 @@ public class BusinessGapController {
         // Báo cho người có trách nhiệm xử lý khiếu nại (trước đây KHÔNG ai được báo).
         User disputer = userRepository.findById(userId).orElse(null);
         for (User hr : userRepository.findAll()) {
-            if (!"HR_ADMIN".equalsIgnoreCase(hr.getRole()) && !"ADMIN".equalsIgnoreCase(hr.getRole())) continue;
+            if (!Roles.isHrLike(hr.getRole())) continue;
             notificationDispatcher.dispatch(
                     "DISPUTE_RAISED",
                     hr.getId(),
@@ -1340,7 +1341,7 @@ public class BusinessGapController {
     public ApiResponse<List<Map<String, Object>>> disputes(@RequestParam(required = false) String status) {
         UUID me = CurrentUser.userId();
         String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
-        boolean hr = "HR_ADMIN".equals(role) || "ADMIN".equals(role);
+        boolean hr = Roles.isHrLike(role);
         List<TimesheetDispute> all = timesheetDisputeRepository.findAllByOrderByCreatedAtDesc();
         List<Map<String, Object>> list = new ArrayList<>();
         for (TimesheetDispute d : all) {

@@ -2,6 +2,7 @@ package com.act.pulse.modules.auth.controller;
 
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.entity.Holiday;
 import com.act.pulse.modules.attendance.entity.Notification;
@@ -804,6 +805,12 @@ public class OrgStructureController {
                 ? req.getPassword().trim()
                 : generateSecureRandomPassword();
 
+        String newRole = req.getRole() != null && !req.getRole().isBlank()
+                ? Roles.normalize(req.getRole()) : Roles.EMPLOYEE;
+        if (Roles.HR_LEGACY.equals(newRole)) newRole = Roles.HR;
+        if (!Roles.ASSIGNABLE.contains(newRole)) {
+            throw new RuntimeException("Vai trò không hợp lệ: " + newRole);
+        }
         userToSave = User.builder()
                 .employeeCode(code)
                 .fullName(fullName)
@@ -811,8 +818,7 @@ public class OrgStructureController {
                         : code.toLowerCase() + "@act.vn")
                 .phone(req.getPhone() != null && !req.getPhone().isBlank() ? req.getPhone().trim() : null)
                 .passwordHash(passwordEncoder.encode(rawPassword))
-                .role(req.getRole() != null && !req.getRole().isBlank() ? req.getRole().toUpperCase().trim()
-                        : "EMPLOYEE")
+                .role(newRole)
                 .positionName(req.getPositionName() != null && !req.getPositionName().isBlank()
                         ? req.getPositionName().trim()
                         : "Chuyên viên")
@@ -887,7 +893,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(userToSave.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .newValue("Tạo nhân viên " + userToSave.getFullName()
                         + " (" + userToSave.getEmployeeCode() + ") - Nhóm: " + teamName)
@@ -1011,7 +1017,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(user.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .newValue("Chuyển sang nhóm: " + resolvedTeamName
                         + (newManagerName != null ? " — sếp mới: " + newManagerName : " — nhóm chưa có trưởng, chuyển HR duyệt"))
@@ -1037,7 +1043,7 @@ public class OrgStructureController {
         if (CurrentUser.userId() != null) {
             return userRepository.findById(CurrentUser.userId())
                     .map(User::getFullName)
-                    .orElse(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN");
+                    .orElse(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM");
         }
         return CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN";
     }
@@ -1137,7 +1143,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(user.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue("Mật khẩu cũ (đã mã hóa)")
                 .newValue("Cấp lại mật khẩu mới: " + tempPass)
@@ -1202,7 +1208,7 @@ public class OrgStructureController {
             // Fallback 3: Bất kỳ HR_ADMIN hoặc ADMIN nào đang hoạt động
             if (replacementManager == null) {
                 replacementManager = userRepository.findAll().stream()
-                        .filter(a -> ("HR_ADMIN".equalsIgnoreCase(a.getRole()) || "ADMIN".equalsIgnoreCase(a.getRole()))
+                        .filter(a -> (Roles.isHrLike(a.getRole()))
                                 && !"INACTIVE".equalsIgnoreCase(a.getStatus()) && !"LOCKED".equalsIgnoreCase(a.getStatus()) && !a.getId().equals(u.getId()))
                         .findFirst().orElse(null);
             }
@@ -1297,7 +1303,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: " + oldStatus)
                 .newValue("Trạng thái: INACTIVE")
@@ -1339,7 +1345,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: " + oldStatus)
                 .newValue("Trạng thái: LOCKED")
@@ -1370,7 +1376,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: LOCKED")
                 .newValue("Trạng thái: ACTIVE")
@@ -1411,7 +1417,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(userIdStr)
                 .userId(actorId)
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue("Trạng thái: " + oldStatus + ", Mã: " + employeeCode + ", Tên: " + fullName)
                 .newValue("XÓA VĨNH VIỄN khỏi hệ thống")
@@ -1472,7 +1478,7 @@ public class OrgStructureController {
                 .action("BULK_ASSIGN_TEAM")
                 .entityName("USER")
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .newValue("Điều chuyển " + updatedCount + " nhân viên sang nhóm: " + teamName)
                 .reason(reason)
@@ -1505,11 +1511,14 @@ public class OrgStructureController {
             u.setPositionName(String.valueOf(req.get("positionName")).trim());
         }
         if (req.containsKey("role") && req.get("role") != null) {
-            String newRole = String.valueOf(req.get("role")).toUpperCase().trim();
-            if (!java.util.Set.of("EMPLOYEE", "MANAGER", "HR_ADMIN", "EXECUTIVE", "ADMIN").contains(newRole)) {
+            String newRole = Roles.normalize(String.valueOf(req.get("role")));
+            // Giá trị cũ trước khi tách HR: quy về nhân sự nghiệp vụ; HR bật
+            // HR_MANAGER một cách tường minh cho trưởng/phó phòng nhân sự.
+            if (Roles.HR_LEGACY.equals(newRole)) newRole = Roles.HR;
+            if (!Roles.ASSIGNABLE.contains(newRole)) {
                 throw new RuntimeException("Vai trò không hợp lệ: " + newRole);
             }
-            // HR_ADMIN không được tự nâng quyền thành ADMIN hoặc đổi vai trò người khác.
+            // Chỉ ADMIN được đổi vai trò của tài khoản khác.
             if (!newRole.equals(u.getRole()) && !"ADMIN".equalsIgnoreCase(CurrentUser.role())) {
                 throw new RuntimeException("Chỉ ADMIN được phép thay đổi vai trò tài khoản");
             }
@@ -1564,7 +1573,7 @@ public class OrgStructureController {
                 .entityName("USER")
                 .entityId(u.getId().toString())
                 .userId(CurrentUser.userId())
-                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "HR_ADMIN")
+                .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "SYSTEM")
                 .userName(resolveActorName())
                 .oldValue(oldSnapshot)
                 .newValue(newSnapshot)
@@ -1577,21 +1586,25 @@ public class OrgStructureController {
     }
 
     @GetMapping("/admin/roles/matrix")
-    @Operation(summary = "Ma trận phân quyền RBAC 4 vai trò (S15)")
+    @Operation(summary = "Ma trận phân quyền RBAC 5 vai trò (S15)")
     public ApiResponse<Map<String, Object>> getRolesMatrix() {
+        // HR và HR_MANAGER ngang quyền nhau ở mọi nghiệp vụ; khác nhau duy nhất ở
+        // phép chức vụ (hrManager=true). Không dựng cột riêng để tránh 2 cột y hệt.
         Map<String, Object> matrix = Map.of(
-                "roles", List.of("EMPLOYEE", "MANAGER", "HR_ADMIN", "ADMIN"),
+                "roles", List.of("EMPLOYEE", "MANAGER", "HR", "HR_MANAGER", "ADMIN"),
                 "permissions", List.of(
-                        Map.of("resource", "ATTENDANCE_CHECKIN", "EMPLOYEE", true, "MANAGER", true, "HR_ADMIN", true,
-                                "ADMIN", true),
-                        Map.of("resource", "ATTENDANCE_APPROVALS", "EMPLOYEE", false, "MANAGER", true, "HR_ADMIN", true,
-                                "ADMIN", true),
-                        Map.of("resource", "TIMESHEET_EDIT_CELL", "EMPLOYEE", false, "MANAGER", false, "HR_ADMIN", true,
-                                "ADMIN", true),
-                        Map.of("resource", "RULE_ENGINE_MANAGE", "EMPLOYEE", false, "MANAGER", false, "HR_ADMIN", false,
-                                "ADMIN", true),
-                        Map.of("resource", "USER_LIFECYCLE_MANAGE", "EMPLOYEE", false, "MANAGER", false, "HR_ADMIN",
-                                true, "ADMIN", true)));
+                        Map.of("resource", "ATTENDANCE_CHECKIN", "EMPLOYEE", true, "MANAGER", true, "HR", true,
+                                "HR_MANAGER", true, "ADMIN", true),
+                        Map.of("resource", "ATTENDANCE_APPROVALS", "EMPLOYEE", false, "MANAGER", true, "HR", true,
+                                "HR_MANAGER", true, "ADMIN", true),
+                        Map.of("resource", "TIMESHEET_EDIT_CELL", "EMPLOYEE", false, "MANAGER", false, "HR", true,
+                                "HR_MANAGER", true, "ADMIN", true),
+                        Map.of("resource", "RULE_ENGINE_MANAGE", "EMPLOYEE", false, "MANAGER", false, "HR", false,
+                                "HR_MANAGER", false, "ADMIN", true),
+                        Map.of("resource", "USER_LIFECYCLE_MANAGE", "EMPLOYEE", false, "MANAGER", false, "HR", true,
+                                "HR_MANAGER", true, "ADMIN", true),
+                        Map.of("resource", "LEAVE_POSITION_BONUS", "EMPLOYEE", false, "MANAGER", true, "HR", false,
+                                "HR_MANAGER", true, "ADMIN", false)));
         return ApiResponse.ok(matrix, "Lấy ma trận phân quyền RBAC thành công");
     }
 

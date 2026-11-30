@@ -1,5 +1,6 @@
 package com.act.pulse.modules.attendance.controller;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.attendance.entity.AttendanceLog;
@@ -96,7 +97,7 @@ public class RequestController {
             }
         }
         // Fallback: HR_ADMIN hoặc ADMIN
-        List<User> hrUsers = userRepository.findByRoleIn(List.of("HR_ADMIN", "ADMIN")).stream()
+        List<User> hrUsers = userRepository.findByRoleIn(Roles.HR_LIKE).stream()
                 .filter(u -> !"INACTIVE".equalsIgnoreCase(u.getStatus()) && !"LOCKED".equalsIgnoreCase(u.getStatus())
                         && !u.getId().equals(employee.getId()))
                 .toList();
@@ -445,7 +446,7 @@ public class RequestController {
         String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
         java.util.Set<UUID> managed = new java.util.HashSet<>();
         for (User u : userRepository.findAll()) if (me.equals(u.getManagerId())) managed.add(u.getId());
-        boolean allCompany = "HR_ADMIN".equals(role) || "ADMIN".equals(role);
+        boolean allCompany = Roles.isHrLike(role);
         List<RequestEntity> list = new ArrayList<>();
         for (RequestEntity r : requestRepository.findAll()) {
             boolean decidedStatus = "APPROVED".equals(r.getStatus()) || "REJECTED".equals(r.getStatus());
@@ -674,7 +675,7 @@ public class RequestController {
         UUID me = CurrentUser.userId();
         String role = CurrentUser.role();
         boolean allowed = me.equals(r.getUserId()) || me.equals(r.getDecidedBy())
-                || "HR_ADMIN".equals(role) || "ADMIN".equals(role)
+                || Roles.isHrLike(role)
                 || userRepository.findById(r.getUserId()).map(u -> me.equals(u.getManagerId())).orElse(false);
         if (!allowed) throw new RuntimeException("Không có quyền xem giấy tờ của đơn này");
         return r;
@@ -1066,7 +1067,7 @@ public class RequestController {
         UUID me = CurrentUser.userId();
         boolean selfApprove = me.equals(owner.getId()) && canSelfApprove(owner);
         boolean isManager = me.equals(owner.getManagerId())
-                || userRepository.findById(me).map(u -> "HR_ADMIN".equals(u.getRole()) || "ADMIN".equals(u.getRole())).orElse(false)
+                || userRepository.findById(me).map(u -> Roles.isHrLike(u.getRole())).orElse(false)
                 || selfApprove;
         if (!isManager) {
             throw new RuntimeException("Chỉ quản lý trực tiếp (hoặc HR) được duyệt — đơn của chính bạn chỉ được tự duyệt khi quy định cho phép");
@@ -1205,7 +1206,7 @@ public class RequestController {
     }
 
     /** Thứ bậc vai trò — dùng cho cấu hình "cấp manager trở lên" được tự duyệt đơn của mình. */
-    private static final List<String> ROLE_RANK = List.of("EMPLOYEE", "MANAGER", "EXECUTIVE", "HR_ADMIN", "ADMIN");
+    private static final List<String> ROLE_RANK = List.of("EMPLOYEE", "MANAGER", "EXECUTIVE", "HR", "HR_MANAGER", "ADMIN");
 
     /**
      * Quy định {@code approval_flow}: quản lý có được tự duyệt đơn của chính mình không.
@@ -1226,7 +1227,12 @@ public class RequestController {
     }
 
     private int roleRank(String role) {
-        int idx = ROLE_RANK.indexOf(role == null ? "EMPLOYEE" : role.toUpperCase(Locale.ROOT));
+        // Role cũ trong dữ liệu/rule ("HR_ADMIN") quy về HR trước khi so hạng.
+        String normalized = com.act.pulse.common.security.Roles.normalize(role);
+        if (com.act.pulse.common.security.Roles.HR_LEGACY.equals(normalized)) {
+            normalized = com.act.pulse.common.security.Roles.HR;
+        }
+        int idx = ROLE_RANK.indexOf(normalized);
         return idx < 0 ? 0 : idx;
     }
 

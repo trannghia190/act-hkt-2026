@@ -1,5 +1,6 @@
 package com.act.pulse.modules.attendance.service;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.entity.LeaveBalanceSnapshot;
 import com.act.pulse.modules.attendance.entity.LeaveLedgerEntry;
 import com.act.pulse.modules.attendance.entity.LeaveType;
@@ -53,7 +54,7 @@ class LeaveBalanceServiceTest {
         when(ruleService.get("leave_position_bonus")).thenReturn(Map.of());
         when(leaveCarryService.stateOf(anyList(), any())).thenReturn(emptyCarry());
         when(leaveCarryService.rule()).thenReturn(new LeaveCarryCalculator.Rule("01-01", "04-01", 0, true));
-        // Mặc định chưa có hồ sơ nhân viên -> không suy ra được chức danh -> không có phép chức vụ.
+        // Mặc định chưa có hồ sơ nhân viên -> không đọc được cờ quản lý -> không có phép chức vụ.
         // lenient: không phải test nào cũng chạm tới nhánh phép chức vụ.
         lenient().when(userRepository.findById(userId)).thenReturn(Optional.empty());
     }
@@ -175,13 +176,13 @@ class LeaveBalanceServiceTest {
                 balance.get("remaining"));
     }
 
-    /** Chức danh quản lý được cộng phép chức vụ — tính theo position_name, không theo role/cây. */
+    /** Role MANAGER -> cộng phép chức vụ, bất kể tên chức danh. */
     @Test
-    void managerTitleGetsPositionBonus() {
+    void managerRoleGetsPositionBonus() {
         when(ruleService.get("leave_position_bonus")).thenReturn(Map.of(
                 "manager_bonus_days", 3, "position_bonus_days", 0));
         when(userRepository.findById(userId)).thenReturn(Optional.of(
-                User.builder().positionName("Trưởng phòng Nhân sự").build()));
+                User.builder().positionName("Team Lead").role(Roles.MANAGER).build()));
         when(leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(List.of(
                 entry("GRANT", new BigDecimal("12.00"), "AL", null)));
 
@@ -191,13 +192,16 @@ class LeaveBalanceServiceTest {
         assertBig("9.00", balance.get("baseAnnual"));
     }
 
-    /** "Team Lead" chỉ là nhãn tổ chức, không phải chức danh quản lý -> không cộng phép. */
+    /**
+     * Nhân sự nghiệp vụ (role HR) mang chức danh "Trưởng phòng Nhân sự" nhưng KHÔNG phải
+     * quản lý con người -> chỉ hưởng phép chức vụ chung, không hưởng phép quản lý.
+     */
     @Test
-    void teamLeadLabelDoesNotGetPositionBonus() {
+    void hrStaffWithManagerTitleDoesNotGetPositionBonus() {
         when(ruleService.get("leave_position_bonus")).thenReturn(Map.of(
                 "manager_bonus_days", 3, "position_bonus_days", 0));
         when(userRepository.findById(userId)).thenReturn(Optional.of(
-                User.builder().positionName("Team Lead").build()));
+                User.builder().positionName("Trưởng phòng Nhân sự").role(Roles.HR).build()));
         when(leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(List.of(
                 entry("GRANT", new BigDecimal("12.00"), "AL", null)));
 

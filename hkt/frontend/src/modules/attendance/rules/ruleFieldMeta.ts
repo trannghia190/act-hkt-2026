@@ -43,7 +43,7 @@ export const FIELD_META: Record<string, Record<string, FieldMeta>> = {
       options: [
         { value: 'MANAGER', label: 'Manager trở lên' },
         { value: 'EXECUTIVE', label: 'Executive trở lên' },
-        { value: 'HR_ADMIN', label: 'HR Admin trở lên' },
+        { value: 'HR_MANAGER', label: 'Trưởng/phó phòng Nhân sự trở lên' },
         { value: 'ADMIN', label: 'Chỉ Admin' },
       ],
       hint: 'Nhân sự có vai trò thấp hơn vẫn phải qua quản lý trực tiếp',
@@ -102,13 +102,14 @@ export const FIELD_META: Record<string, Record<string, FieldMeta>> = {
     prioritize_carryover: { label: 'Ưu tiên trừ phép tồn trước', type: 'bool', hint: 'Khi nghỉ, trừ phép tồn năm cũ trước phép năm nay' },
   },
   leave_position_bonus: {
-    manager_bonus_days: { label: 'Phép thêm cho quản lý', unit: 'ngày', type: 'number', min: 0 },
-    position_bonus_days: { label: 'Phép thêm theo chức vụ', unit: 'ngày', type: 'number', min: 0 },
-    manager_title_keywords: {
-      label: 'Từ khoá chức danh quản lý',
-      type: 'tags',
-      hint: 'Chức danh chứa một trong các từ khoá này (không phân biệt hoa/thường) sẽ được cộng phép quản lý',
+    manager_bonus_days: {
+      label: 'Phép thêm cho quản lý',
+      unit: 'ngày',
+      type: 'number',
+      min: 0,
+      hint: 'Áp dụng cho nhân viên được bật cờ "Quản lý con người" trong Hồ sơ nhân viên',
     },
+    position_bonus_days: { label: 'Phép thêm theo chức vụ', unit: 'ngày', type: 'number', min: 0 },
   },
   leave_request: {
     submit_within_days: { label: 'Hạn nộp đơn sau khi nghỉ', unit: 'ngày', type: 'number', min: 0 },

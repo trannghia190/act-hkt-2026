@@ -26,11 +26,11 @@ EMP = "ZZMGR01"
 EMP_UID = "f0000000-0000-0000-0000-000000000901"
 SUB = "ZZMGR02"
 SUB_UID = "f0000000-0000-0000-0000-000000000902"
-# HR test: role=HR_ADMIN nhưng KHÔNG có cấp dưới → managerScope phải false.
+# HR test: role=HR nhưng KHÔNG có cấp dưới → managerScope phải false.
 HR_PLAIN = "ZZMGR03"
 HR_PLAIN_UID = "f0000000-0000-0000-0000-000000000903"
 # HR thật trong seed CÓ cấp dưới trực tiếp (01HR là sếp của 05ACT) → đây chính là
-# case "1 tài khoản vừa là HR vừa là sếp": role=HR_ADMIN nhưng managerScope=true.
+# case "1 tài khoản vừa là HR vừa là sếp": role=HR_MANAGER nhưng managerScope=true.
 HR_BOTH = "01HR"
 # bcrypt(123456) — cùng hash với 01ACT để login được.
 PWD_HASH = "$2a$12$UMqn2F09oOulQTzL4sTez.bMcCZxJFt5ZR.ig3xKDCOwu53MJTvju"
@@ -91,7 +91,7 @@ def seed():
         INSERT INTO users (id, employee_code, full_name, email, password_hash, role,
                            position_name, joined_date, status, must_change_password, face_enrolled)
         VALUES ('{hr}', '{hrcode}', 'ZZ HR No Scope', 'zz.mgr03@act.vn',
-                '{pwd}', 'HR_ADMIN',
+                '{pwd}', 'HR',
                 'Nhân sự', '2024-01-01', 'ACTIVE', FALSE, FALSE)
         ON CONFLICT (id) DO NOTHING;
     """.format(hr=HR_PLAIN_UID, hrcode=HR_PLAIN, pwd=PWD_HASH))
@@ -145,7 +145,7 @@ def main():
         # ── 2b. HR CÓ cấp dưới thì managerScope=true (case "vừa HR vừa sếp") ─
         hr_both_session = login(HR_BOTH)
         both_scope = hr_both_session.get("managerScope")
-        check("managerScope=true cho HR vừa là trưởng phòng (role=HR_ADMIN, có cấp dưới)",
+        check("managerScope=true cho HR vừa là trưởng phòng (role=HR_MANAGER, có cấp dưới)",
               both_scope is True, f"managerScope={both_scope}")
 
         # ── 3. Lịch nhóm: người có cấp dưới phải THẤY cấp dưới ───────────────
@@ -163,11 +163,21 @@ def main():
         check("Command Palette có hành động 'Xem lịch làm việc nhóm'",
               "/attendance/team-schedule" in urls, urls)
 
-        # ── 5. Phép thưởng chức vụ: người có phạmvi quản lý được 3 ngày ─────
+        # ── 5. Phép thưởng chức vụ tính theo ROLE, không theo cấp dưới ──────
+        # Cây quản lý chỉ quyết định QUYỀN duyệt/menu; phúc lợi đi theo role HR khai
+        # trong hồ sơ. Người được giao quản lý tạm thời mà role vẫn EMPLOYEE thì
+        # KHÔNG tự nhiên được thưởng phép chức vụ.
         st, js = call("GET", "/leaves/my-balance", emp_session["accessToken"])
         bonus = js.get("data", {}).get("positionBonus") if st == 200 else None
-        check("Phép thưởng chức vụ = 3 ngày cho người có cấp dưới",
-              bonus is not None and float(bonus) == 3.0, f"positionBonus={bonus} ({st})")
+        check("EMPLOYEE có cấp dưới KHÔNG được phép chức vụ (tính theo role)",
+              bonus is not None and float(bonus) == 0.0, f"positionBonus={bonus} ({st})")
+        # Ngược lại HR_MANAGER (vừa là HR vừa là trưởng phòng) vẫn được 3 ngày.
+        st, js = call("GET", "/leaves/my-balance", hr_both_session["accessToken"])
+        bonus = js.get("data", {}).get("positionBonus") if st == 200 else None
+        # Số ngày bị chặn trên bởi phép năm đã cấp, ở đây chỉ cần khác 0 để chứng
+        # minh nhánh tính theo role còn hiệu lực.
+        check("HR_MANAGER được hưởng phép chức vụ (theo role)",
+              bonus is not None and float(bonus) > 0.0, f"positionBonus={bonus} ({st})")
 
         # ── 6. Inbox duyệt: tách 2 nguồn ───────────────────────────────────
         st, js = call("GET", "/todos/approvals", emp_session["accessToken"])

@@ -11,6 +11,7 @@ import {
   Paperclip,
   Upload,
 } from 'lucide-react';
+import { hasManagerMenu, isAdmin } from '../../../utils/roles';
 
 const TYPE_NAMES: Record<string, string> = {
   LEAVE: 'Nghỉ phép',
@@ -148,7 +149,7 @@ export const RequestDetailPage: React.FC = () => {
     searchParams.get('from') === 'approvals' ||
     location.state?.from === '/attendance/approvals' ||
     (
-      (user?.role === 'MANAGER' || user?.role === 'HR_ADMIN' || user?.role === 'ADMIN') &&
+      (hasManagerMenu(user?.role, user?.managerScope) || isAdmin(user?.role)) &&
       data?.employeeCode &&
       user?.employeeCode &&
       data.employeeCode.toUpperCase() !== user.employeeCode.toUpperCase()

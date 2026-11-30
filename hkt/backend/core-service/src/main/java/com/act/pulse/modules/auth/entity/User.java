@@ -103,4 +103,5 @@ public class User extends BaseEntity {
     @Column(name = "face_enrolled")
     @Builder.Default
     private Boolean faceEnrolled = false;
+
 }

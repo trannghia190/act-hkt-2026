@@ -1,4 +1,8 @@
-export type UserRole = 'ADMIN' | 'HR_ADMIN' | 'MANAGER' | 'EMPLOYEE';
+/**
+ * `HR_ADMIN` là giá trị cũ còn trong token đã phát hành — không gán mới, chỉ đọc.
+ * Nhãn hiển thị và các nhóm quyền suy ra nằm ở `utils/roles.ts`.
+ */
+export type UserRole = 'ADMIN' | 'HR' | 'HR_MANAGER' | 'HR_ADMIN' | 'MANAGER' | 'EMPLOYEE' | 'EXECUTIVE';
 
 export interface AuthUser {
   employeeCode: string;

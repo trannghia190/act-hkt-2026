@@ -1,6 +1,7 @@
 package com.act.pulse.modules.auth.service.impl;
 
 import com.act.pulse.common.security.CurrentUser;
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.service.EmailService;
 import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.entity.Team;
@@ -113,8 +114,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             // Dữ liệu mẫu (3 dòng chuẩn phản ánh đúng cấu trúc Hồ sơ cá nhân)
             String[][] sampleData = {
                     {"ASC001", "Nguyễn Văn An", "0912345678", "an.nv@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Core", "Kỹ sư Phần mềm", "05ACT", "15/01/2026", "EMPLOYEE", ""},
-                    {"ASC002", "Trần Thị Bích", "0987654321", "bich.tt@ascendtech.vn", "Khối Nhân Sự", "Tuyển Dụng & Đào Tạo", "Chuyên viên Tuyển dụng", "01HR", "01/02/2026", "HR_ADMIN", ""},
-                    {"ASC003", "Lê Hoàng Long", "0909123456", "long.lh@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Backend", "Trưởng nhóm Kỹ thuật", "tung.nguyen@act-corp.internal", "10/02/2026", "MANAGER", "Act@Pass2026"}
+                    {"ASC002", "Trần Thị Bích", "0987654321", "bich.tt@ascendtech.vn", "Khối Nhân Sự", "Tuyển Dụng & Đào Tạo", "Chuyên viên Tuyển dụng", "01HR", "01/02/2026", "HR", ""},
+                    {"ASC003", "Lê Hoàng Long", "0909123456", "long.lh@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Backend", "Trưởng phòng Kỹ thuật", "tung.nguyen@act-corp.internal", "10/02/2026", "MANAGER", "Act@Pass2026"}
             };
 
             for (int r = 0; r < sampleData.length; r++) {
@@ -180,9 +181,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
             String[][] rolesRef = {
                     {"EMPLOYEE", "Nhân viên", "Tạo đơn, chấm công, nộp mục tiêu OKR, xem bảng công"},
-                    {"MANAGER", "Cấp Quản lý", "Duyệt đơn cấp dưới, đánh giá OKR nhóm, quản lý ca"},
-                    {"HR_ADMIN", "Quản trị Nhân sự", "Quản lý nhân viên, cấu hình ca/lễ, chốt công, thiết lập hệ thống"},
-                    {"ADMIN", "Quản trị Toàn quyền", "Toàn quyền quản trị kỹ thuật và phân quyền hệ thống"}
+                    {"MANAGER", "Cấp Quản lý", "Duyệt đơn cấp dưới, đánh giá OKR nhóm, quản lý ca. Hưởng phép chức vụ"},
+                    {"HR", "Nhân sự", "Quản lý nhân viên, ca/lễ, chốt công, duyệt đơn toàn công ty. KHÔNG hưởng phép chức vụ"},
+                    {"HR_MANAGER", "Trưởng/Phó phòng Nhân sự", "Như HR và hưởng phép chức vụ như cấp quản lý"},
+                    {"ADMIN", "Quản trị Toàn quyền", "Toàn quyền quản trị kỹ thuật và phân quyền hệ thống. KHÔNG hưởng phép chức vụ"}
             };
             for (String[] rf : rolesRef) {
                 Row r = sheet2.createRow(rowIdx++);
@@ -249,7 +251,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
             List<User> managers = userRepository.findAll().stream()
                     .filter(u -> !"INACTIVE".equalsIgnoreCase(u.getStatus()))
-                    .filter(u -> "MANAGER".equalsIgnoreCase(u.getRole()) || "HR_ADMIN".equalsIgnoreCase(u.getRole()) || "ADMIN".equalsIgnoreCase(u.getRole()))
+                    .filter(u -> "MANAGER".equalsIgnoreCase(u.getRole()) || Roles.isHrLike(u.getRole()))
                     .limit(20)
                     .toList();
 
@@ -486,8 +488,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
                 UUID teamId = resolvedTeam != null ? resolvedTeam.getId() : null;
 
-                // 5. Xác định Vai trò (Role)
+                // 5. Xác định Vai trò (Role). HR_ADMIN trong file cũ quy về HR — HR bật
+                // HR_MANAGER tường minh cho trưởng/phó phòng nhân sự.
                 String finalRole = normalizeRole(roleStr);
+                if (Roles.HR_LEGACY.equals(finalRole)) finalRole = Roles.HR;
 
                 // 6. Xác định Chức danh (Position)
                 String finalPosition = positionName.isBlank() ? "Chuyên viên" : positionName.trim();
@@ -818,56 +822,68 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
     /**
      * Chuẩn hóa cột "Vai trò" trong file Excel thành role hệ thống.
-     * <p>Chỉ nhận diện các giá trị role hợp lệ ({@code EMPLOYEE} / {@code MANAGER} /
-     * {@code HR_ADMIN} / {@code ADMIN}) và các tên tiếng Việt tương ứng.
-     * <p><b>Không suy đoán từ chức danh "Trưởng ..."</b>: trưởng nhóm / trưởng phòng là
-     * vị trí trong cây quản lý, KHÔNG phải quyền hệ thống — vai trò quản lý suy ra từ
-     * {@code manager_id} / {@code teams.leader_id} (xem {@code ManagerScopeService}).
-     * Trước đây "Trưởng phòng Nhân sự" bị map thành {@code MANAGER}, làm mất quyền
-     * {@code HR_ADMIN} của người đó; nay "Trưởng phòng Nhân sự" vẫn ra {@code HR_ADMIN}.
-     * <p>Cột trống -> {@code EMPLOYEE} (mức quyền thấp nhất, an toàn).
+     * <p>Nhận diện mã role và tên tiếng Việt tương ứng: {@code EMPLOYEE} / {@code MANAGER} /
+     * {@code HR} / {@code HR_MANAGER} / {@code ADMIN}.
+     * <p>Role là chức vụ chính thức HR khai báo — quyết định cả quyền/menu lẫn phép chức vụ
+     * (xem {@link com.act.pulse.common.security.Roles}), nên chỉ suy ra khi chuỗi nói rõ
+     * chức vụ: "Trưởng phòng / Phó phòng / Giám đốc" → {@code MANAGER}, còn "Trưởng nhóm"
+     * không phải quản lý. Cột trống → {@code EMPLOYEE}: HR muốn ai hưởng phép chức vụ thì
+     * phải ghi rõ MANAGER/HR_MANAGER, không để hệ thống tự đoán.
      */
     static String normalizeRole(String input) {
-        if (input == null || input.isBlank()) return "EMPLOYEE";
+        if (input == null || input.isBlank()) return Roles.EMPLOYEE;
         String upper = input.toUpperCase().trim();
-        // Nhận diện chính xác mã role trước — tránh "HR_ADMIN" bị bắt bởi "ADMIN".
+        // Nhận diện chính xác mã role trước — tránh "HR_MANAGER" bị bắt bởi "MANAGER",
+        // "HR_ADMIN" bị bắt bởi "ADMIN".
         switch (upper) {
             case "ADMIN":
             case "QUẢN TRỊ VIÊN":
             case "QUAN TRI VIEN":
-                return "ADMIN";
-            case "HR_ADMIN":
+                return Roles.ADMIN;
+            case "HR_ADMIN": // file mẫu/Excel cũ trước khi tách HR
+                return Roles.HR_LEGACY;
+            case "HR_MANAGER":
+            case "TRƯỞNG PHÒNG NHÂN SỰ":
+            case "PHÓ PHÒNG NHÂN SỰ":
+            case "TRUONG PHONG NHAN SU":
+            case "PHO PHONG NHAN SU":
+                return Roles.HR_MANAGER;
             case "HR":
             case "NHÂN SỰ":
             case "NHAN SU":
             case "QUẢN TRỊ NHÂN SỰ":
             case "QUAN TRI NHAN SU":
-                return "HR_ADMIN";
+                return Roles.HR;
             case "MANAGER":
             case "QUẢN LÝ":
             case "QUAN LY":
             case "CẤP QUẢN LÝ":
             case "CAP QUAN LY":
-                return "MANAGER";
+                return Roles.MANAGER;
             case "EMPLOYEE":
             case "NHÂN VIÊN":
             case "NHAN VIEN":
-                return "EMPLOYEE";
+                return Roles.EMPLOYEE;
             default:
                 break;
         }
-        // Chuỗi tự do — nhận diện theo từ khóa.
+        // Chuỗi tự do — nhận diện theo từ khoá.
         // THỨ TỰ QUAN TRỌNG: kiểm tra "NHÂN SỰ" TRƯỚC "QUẢN TRỊ", vì "Quản trị nhân sự"
         // chứa cả hai — trước đây bị map thành ADMIN (toàn quyền hệ thống) thay vì
-        // HR_ADMIN (quản trị nhân sự), làm lộ quyền vượt cấp.
-        if (upper.contains("HR") || upper.contains("NHÂN SỰ") || upper.contains("NHAN SU")) return "HR_ADMIN";
-        if (upper.contains("QUẢN TRỊ") || upper.contains("QUAN TRI")) return "ADMIN";
-        if (upper.contains("QUẢN LÝ") || upper.contains("QUAN LY")) return "MANAGER";
-        // Chức danh "Trưởng ..." — vị trí trong cây quản lý, KHÔNG phải quyền hệ thống.
-        // Vai trò quản lý suy ra từ manager_id / teams.leader_id (ManagerScopeService),
-        // nên cột Vai trò để trống vẫn an toàn: quyền sếp đến từ cây, không từ role.
-        if (upper.contains("TRƯỞNG") || upper.contains("TRUONG")) return "MANAGER";
-        return "EMPLOYEE";
+        // nhân sự, làm lộ quyền vượt cấp.
+        boolean headOfUnit = upper.contains("TRƯỞNG PHÒNG") || upper.contains("TRUONG PHONG")
+                || upper.contains("PHÓ PHÒNG") || upper.contains("PHO PHONG")
+                || upper.contains("TRƯỞNG BỘ PHẬN") || upper.contains("TRUONG BO PHAN")
+                || upper.contains("GIÁM ĐỐC") || upper.contains("GIAM DOC");
+        if (upper.contains("HR") || upper.contains("NHÂN SỰ") || upper.contains("NHAN SU")) {
+            return headOfUnit ? Roles.HR_MANAGER : Roles.HR;
+        }
+        if (upper.contains("QUẢN TRỊ") || upper.contains("QUAN TRI")) return Roles.ADMIN;
+        if (upper.contains("QUẢN LÝ") || upper.contains("QUAN LY")) return Roles.MANAGER;
+        // "Trưởng nhóm" là vị trí trong cây quản lý (quyền duyệt suy ra từ manager_id /
+        // teams.leader_id), không phải quản lý con người → không hưởng phép chức vụ.
+        if (headOfUnit) return Roles.MANAGER;
+        return Roles.EMPLOYEE;
     }
 
     private String generateUniqueCode(Set<String> batchCodes, Map<String, User> existingUsers) {

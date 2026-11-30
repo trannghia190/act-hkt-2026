@@ -1,5 +1,6 @@
 package com.act.pulse.modules.auth.controller;
 
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.common.entity.SystemConfig;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
@@ -58,7 +59,7 @@ public class SystemConfigController {
 
         String oldHost = systemConfigService.getDomainHost();
         String actor = CurrentUser.employeeCode() != null ? CurrentUser.employeeCode()
-                : (CurrentUser.role() != null ? CurrentUser.role() : "HR_ADMIN");
+                : (CurrentUser.role() != null ? CurrentUser.role() : "SYSTEM");
 
         SystemConfig saved = systemConfigService.updateDomainHost(request.getDomainHost(), actor);
 
@@ -102,7 +103,7 @@ public class SystemConfigController {
 
     private void checkAdminOrHr() {
         String role = CurrentUser.role();
-        boolean isHrOrAdmin = "ADMIN".equalsIgnoreCase(role) || "HR_ADMIN".equalsIgnoreCase(role);
+        boolean isHrOrAdmin = Roles.isHrLike(role);
         if (!isHrOrAdmin) {
             throw new AccessDeniedException("Chỉ HR hoặc Quản trị viên mới có quyền xem và cấu hình Domain Host hệ thống.");
         }

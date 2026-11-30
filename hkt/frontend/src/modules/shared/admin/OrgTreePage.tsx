@@ -38,6 +38,7 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react';
+import { isHrLike } from '../../../utils/roles';
 
 export interface EmployeeItem {
   id: string;
@@ -77,7 +78,7 @@ export interface OrgNode {
 
 export const OrgTreePage: React.FC = () => {
   const { user } = useAuth();
-  const canManage = user?.role === 'ADMIN' || user?.role === 'HR_ADMIN';
+  const canManage = isHrLike(user?.role);
 
   const [treeData, setTreeData] = useState<OrgNode[]>([]);
   const [loading, setLoading] = useState(false);

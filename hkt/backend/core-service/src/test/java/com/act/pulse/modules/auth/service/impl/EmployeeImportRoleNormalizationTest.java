@@ -32,7 +32,9 @@ class EmployeeImportRoleNormalizationTest {
     void exactRoleCodes_areMappedVerbatim() {
         assertEquals("EMPLOYEE", EmployeeImportServiceImpl.normalizeRole("EMPLOYEE"));
         assertEquals("MANAGER", EmployeeImportServiceImpl.normalizeRole("MANAGER"));
-        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("HR_ADMIN"));
+        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("HR_ADMIN")); // file Excel cũ
+        assertEquals("HR", EmployeeImportServiceImpl.normalizeRole("HR"));
+        assertEquals("HR_MANAGER", EmployeeImportServiceImpl.normalizeRole("HR_MANAGER"));
         assertEquals("ADMIN", EmployeeImportServiceImpl.normalizeRole("ADMIN"));
     }
 
@@ -46,29 +48,33 @@ class EmployeeImportRoleNormalizationTest {
     void vietnameseRoleNames_areMappedCorrectly() {
         assertEquals("EMPLOYEE", EmployeeImportServiceImpl.normalizeRole("Nhân viên"));
         assertEquals("MANAGER", EmployeeImportServiceImpl.normalizeRole("Cấp Quản lý"));
-        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("Nhân sự"));
+        assertEquals("HR", EmployeeImportServiceImpl.normalizeRole("Nhân sự"));
         assertEquals("ADMIN", EmployeeImportServiceImpl.normalizeRole("Quản trị viên"));
     }
 
     @Test
     void hrTitle_winsOverGenericAdminWord() {
-        // "Quản trị nhân sự" chứa CẢ "quản trị" lẫn "nhân sự" — phải ra HR_ADMIN
+        // "Quản trị nhân sự" chứa CẢ "quản trị" lẫn "nhân sự" — phải ra HR
         // (quản trị nhân sự), KHÔNG phải ADMIN (toàn quyền hệ thống).
-        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("Quản trị nhân sự"));
-        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("Quản trị Nhân Sự"));
-        assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("Trưởng phòng Nhân sự"));
+        assertEquals("HR", EmployeeImportServiceImpl.normalizeRole("Quản trị nhân sự"));
+        assertEquals("HR", EmployeeImportServiceImpl.normalizeRole("Quản trị Nhân Sự"));
+        // Trưởng/phó phòng là quản lý con người → hưởng phép chức vụ.
+        assertEquals("HR_MANAGER", EmployeeImportServiceImpl.normalizeRole("Trưởng phòng Nhân sự"));
+        assertEquals("HR_MANAGER", EmployeeImportServiceImpl.normalizeRole("Phó phòng Nhân sự"));
     }
 
     @Test
     void teamLeadTitle_doesNotGrantSystemManagerRole() {
         // "Trưởng nhóm" là vị trí trong cây quản lý, không phải quyền hệ thống —
         // quyền sếp đến từ manager_id / teams.leader_id.
-        assertEquals("MANAGER", EmployeeImportServiceImpl.normalizeRole("Trưởng nhóm"));
+        assertEquals("EMPLOYEE", EmployeeImportServiceImpl.normalizeRole("Trưởng nhóm"));
     }
 
     @Test
     void lowercaseAndMixedCase_areAccepted() {
         assertEquals("HR_ADMIN", EmployeeImportServiceImpl.normalizeRole("hr_admin"));
+        assertEquals("HR", EmployeeImportServiceImpl.normalizeRole("hr"));
+        assertEquals("HR_MANAGER", EmployeeImportServiceImpl.normalizeRole("hr_manager"));
         assertEquals("ADMIN", EmployeeImportServiceImpl.normalizeRole("admin"));
         assertEquals("MANAGER", EmployeeImportServiceImpl.normalizeRole("manager"));
     }
