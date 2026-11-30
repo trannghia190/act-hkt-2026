@@ -2,6 +2,7 @@ package com.act.pulse.modules.okr.controller;
 
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.modules.auth.entity.User;
+import com.act.pulse.modules.auth.repository.UserRepository;
 import com.act.pulse.modules.okr.entity.OKRItem;
 import com.act.pulse.modules.okr.entity.OKRMidYearReview;
 import com.act.pulse.modules.okr.entity.OKRReview;
@@ -29,6 +30,7 @@ public class OKRMidYearController {
 
     private final OKRManagementService management;
     private final OKRReviewRepository reviewRepository;
+    private final UserRepository userRepository;
     private final OKRItemRepository itemRepository;
     private final OKRMidYearReviewRepository midYearRepository;
     private final com.act.pulse.modules.okr.service.OKRPhaseService phaseService;
@@ -36,6 +38,10 @@ public class OKRMidYearController {
     /** Thao tác ghi của review giữa năm: chỉ khi phase giữa năm đang mở và OKR đã được duyệt. */
     private void requireMidYearWritable(OKRReview review) {
         phaseService.requireManagerWindow(management.cycleOf(review), com.act.pulse.modules.okr.service.OKRPhaseService.MIDYEAR);
+        if (management.isTopLevelReview(review)) {
+            throw com.act.pulse.modules.okr.service.OKRRuleException.conflict(
+                    "OKR của quản lý cấp cao được đánh giá ngoài hệ thống — không review giữa năm trong hệ thống.");
+        }
         if (!management.isApproved(review)) {
             throw com.act.pulse.modules.okr.service.OKRRuleException.conflict("OKR chưa được duyệt đầu năm — chưa review giữa năm được");
         }
@@ -48,12 +54,15 @@ public class OKRMidYearController {
         User actor = management.currentUser();
         if (actor == null) throw com.act.pulse.modules.okr.service.OKRRuleException.forbidden("Chưa đăng nhập");
 
-        List<OKRReview> reviews = management.isHrOrAdmin()
+        List<OKRReview> reviews = management.isGlobalOkrReviewer(actor)
                 ? reviewRepository.findByCycleYear(year)
                 : reviewRepository.findByManagerIdAndCycleYear(actor.getId(), year);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (OKRReview review : reviews) {
             if (!management.reachedManager(review)) continue;
+            User employee = userRepository.findById(review.getUserId()).orElse(null);
+            if (employee == null || employee.getId().equals(actor.getId())
+                    || management.isTopLevelOwner(employee)) continue;
             rows.add(management.teamRow(review));
         }
         rows.sort((a, b) -> Integer.compare(

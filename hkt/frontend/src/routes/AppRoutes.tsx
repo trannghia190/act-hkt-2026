@@ -47,6 +47,7 @@ import { AssessmentPageRoute } from '../modules/okr/assessment/OKRAssessmentPage
 import { MidYearReviewPage } from '../modules/okr/assessment/MidYearReviewPage';
 import { OKRApprovalsPage } from '../modules/okr/reports/OKRApprovalsPage';
 import { OKRReportsPage } from '../modules/okr/reports/OKRReportsPage';
+import { OKRTopLevelPage } from '../modules/okr/reports/OKRTopLevelPage';
 
 const RootRedirect: React.FC = () => {
   const isMobile = typeof window !== 'undefined' && (window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent));
@@ -231,6 +232,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}>
             <OKRReportsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/okr/top-level"
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}>
+            <OKRTopLevelPage />
           </ProtectedRoute>
         }
       />

@@ -337,7 +337,7 @@ public class NotificationReminderJob {
         boolean assessing = okrPhaseService.isOpen(cycle, OKRPhaseService.FINAL, today);
         if (assessing) {
             for (OKRReview r : okrReviewRepository.findByCycleYear(cycle.getCycleYear())) {
-                if (okrManagement.isCurrentlyApproved(r) && !okrManagement.selfAssessed(r)) {
+                if (okrManagement.isEffectivelyApproved(r) && !okrManagement.selfAssessed(r)) {
                     send(counts, "OKR_SELF_ASSESSMENT", r.getUserId(),
                             "Tự đánh giá OKR cuối năm",
                             "Kỳ đánh giá cuối năm đang mở. Vui lòng hoàn thành tự đánh giá OKR của bạn.",

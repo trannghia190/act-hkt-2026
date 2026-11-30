@@ -52,7 +52,7 @@ export const OkrAssessmentDetailModal: React.FC<Props> = ({ employeeCode, employ
         <div className="space-y-4">
           {/* Tổng quan */}
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={form.status === 'DA_HOAN_TAT' ? 'ok' : form.status === 'CHO_QL_CHAM' ? 'warn' : 'gray'}>
+            <Badge variant={form.status === 'DA_HOAN_TAT' ? 'ok' : form.status === 'CHO_QL_CHAM' || form.status === 'CHO_TRINH_CAP_CAO' ? 'warn' : 'gray'}>
               {statusLabel(form.status)}
             </Badge>
             <Badge variant="accent">Điểm TB chính thức: {officialAverage != null ? officialAverage.toFixed(1) : '—'}</Badge>

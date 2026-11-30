@@ -143,6 +143,7 @@ const BASE_CATALOG: CatalogItem[] = [
   { title: 'Đánh giá nhóm', subtitle: 'Team review kết quả OKR', kind: 'page', url: '/okr/team-review', keywords: 'danh gia nhom team review okr ket qua', roles: MANAGER_ROLES },
   { title: 'Chu kỳ OKR', subtitle: 'Cấu hình kỳ đánh giá', kind: 'page', url: '/okr/cycles', keywords: 'chu ky okr cycles ky danh gia', roles: HR_ROLES },
   { title: 'Báo cáo tổng hợp OKR', subtitle: 'Thống kê hiệu suất toàn công ty', kind: 'page', url: '/okr/summary-report', keywords: 'bao cao tong hop okr summary report hieu suat', roles: HR_ROLES },
+  { title: 'OKR cấp cao', subtitle: 'Theo dõi & xuất Excel trình cấp trên', kind: 'page', url: '/okr/top-level', keywords: 'okr cap cao quan ly cap cao trinh cap tren excel top level', roles: HR_ROLES },
 ];
 
 const HR_ONLY_URLS = new Set([
@@ -159,6 +160,7 @@ const HR_ONLY_URLS = new Set([
   '/admin/audit-logs',
   '/okr/cycles',
   '/okr/summary-report',
+  '/okr/top-level',
 ]);
 const MANAGER_URLS = new Set(['/okr/team-approvals', '/okr/mid-year-review', '/okr/team-review']);
 

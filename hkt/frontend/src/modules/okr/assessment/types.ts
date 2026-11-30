@@ -89,5 +89,6 @@ export const statusLabel = (status: string) => {
   if (status === 'DA_HOAN_TAT') return 'Đã chấm xong';
   if (status === 'CHO_QL_CHAM') return 'Chờ QL chấm';
   if (status === 'CHUA_CO_OKR') return 'Chưa có OKR được duyệt';
+  if (status === 'CHO_TRINH_CAP_CAO') return 'Chờ trình cấp cao';
   return 'Chưa tự đánh giá';
 };

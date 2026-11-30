@@ -47,7 +47,7 @@ public class OKRCheckInReminderJob {
             LocalDate deadline = phaseService.currentPeriodDeadline(cycle, review);
             long daysLeft = ChronoUnit.DAYS.between(today, deadline);
             if (daysLeft < 0 || daysLeft > REMIND_DAYS_BEFORE) continue;
-            if (!management.isCurrentlyApproved(review)) continue; // cùng điều kiện với API check-in
+            if (!management.isEffectivelyApproved(review)) continue; // cùng điều kiện với API check-in
             var items = okrItemRepository.findByReviewIdAndDeletedAtIsNullOrderById(review.getId());
             if (items.isEmpty()) continue;
             if (!checkInRepository.findByReviewIdAndPeriodOrderByCreatedAtDesc(review.getId(), period).isEmpty()) continue;

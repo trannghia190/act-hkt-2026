@@ -2,6 +2,7 @@ package com.act.pulse.modules.okr.controller;
 
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
+import com.act.pulse.common.security.Roles;
 import com.act.pulse.modules.attendance.repository.TeamRepository;
 import com.act.pulse.modules.auth.entity.User;
 import com.act.pulse.modules.auth.repository.UserRepository;
@@ -250,7 +251,7 @@ public class OKRController {
                     ? phaseService.employeeWindowBlockReason(cycle, OKRPhaseService.FINAL, review)
                     : "Chỉ tự chấm điểm trong phase Đánh giá cuối năm";
         }
-        if (!management.isCurrentlyApproved(review)) return "OKR chưa được duyệt hoặc đang mở sửa — cần Quản lý duyệt lại trước khi tự chấm";
+        if (!management.isEffectivelyApproved(review)) return "OKR chưa được duyệt hoặc đang mở sửa — cần Quản lý duyệt lại trước khi tự chấm";
         if (management.managerAssessed(review)) return "Quản lý đã chấm điểm — không sửa tự đánh giá được nữa";
         return null;
     }
@@ -318,7 +319,7 @@ public class OKRController {
         LocalDate checkinDeadline = cycle == null ? null : phaseService.currentPeriodDeadline(cycle, review);
         int pendingCheckin = 0;
         // Cùng điều kiện với API check-in: chỉ check-in khi OKR đang ở trạng thái đã duyệt (locked)
-        if (review != null && checkinOpen && management.isCurrentlyApproved(review)) {
+        if (review != null && checkinOpen && management.isEffectivelyApproved(review)) {
             Set<UUID> done = new HashSet<>();
             okrCheckInRepository.findByReviewIdAndPeriodOrderByCreatedAtDesc(review.getId(), period)
                     .forEach(ci -> done.add(ci.getItemId()));
@@ -345,7 +346,7 @@ public class OKRController {
         } else if (review == null || items.isEmpty()) {
             checkinState = "NO_ITEMS";
             checkinStateText = "Chưa có đầu việc OKR để check-in";
-        } else if (!management.isCurrentlyApproved(review)) {
+        } else if (!management.isEffectivelyApproved(review)) {
             checkinState = "NOT_APPROVED";
             checkinStateText = "submitted".equalsIgnoreCase(review.getStatus())
                     ? "OKR đang chờ Quản lý duyệt — check-in mở lại sau khi được duyệt"
@@ -560,19 +561,33 @@ public class OKRController {
         review.setBox4SubmittedAt(LocalDateTime.now());
 
         if (review.getManagerId() == null) review.setManagerId(user.getManagerId());
-        if (review.getManagerId() == null) {
-            throw OKRRuleException.conflict("Chưa xác định Quản lý trực tiếp để duyệt — liên hệ HR");
+        User effectiveManager = review.getManagerId() == null ? null
+                : userRepository.findById(review.getManagerId()).orElse(null);
+        boolean topLevel = management.isTopLevelOwner(user);
+        boolean managerOutsideFlow = effectiveManager == null || Roles.isAdmin(effectiveManager.getRole());
+        if (!topLevel && managerOutsideFlow) {
+            management.notifyHrUsers(user.getId(), "Cần gán Quản lý trực tiếp cho OKR",
+                    user.getFullName() + " (" + user.getEmployeeCode() + ") chưa có Quản lý trực tiếp trong cây tổ chức "
+                            + "nên chưa thể trình duyệt OKR.",
+                    "OKR", "/admin/org-tree");
+            throw OKRRuleException.conflict(
+                    "Chưa xác định được Quản lý trực tiếp để duyệt OKR. HR đã được thông báo để gán Quản lý trong cây tổ chức.");
         }
 
         String old = review.getStatus();
         review.setStatus("submitted");
         review.setSubmittedAt(LocalDateTime.now());
         okrReviewRepository.save(review);
-        management.notify(review.getManagerId(), "Có OKR mới chờ duyệt",
-                user.getFullName() + " đã gửi bộ mục tiêu OKR để duyệt.", "OKR_SUBMITTED", "/okr/team-approvals");
+        management.notifyOkrReviewers(review,
+                topLevel ? "OKR cấp cao đã được trình" : "Có OKR mới chờ duyệt",
+                user.getFullName() + " (" + user.getEmployeeCode() + ") đã gửi bộ mục tiêu OKR "
+                        + (topLevel ? "để trình đánh giá cấp cao." : "chờ duyệt."),
+                "OKR_SUBMITTED", topLevel ? "/okr/top-level" : "/okr/team-approvals");
         management.audit(review.getId(), review.getCycleId(), null, "SUBMIT", "status", old, "submitted",
-                "Nhân viên gửi OKR cho Quản lý duyệt");
-        return ResponseEntity.ok(ApiResponse.ok(true, "Đã gửi bộ mục tiêu OKR cho Quản lý trực tiếp phê duyệt!"));
+                topLevel ? "Nhân sự cấp cao gửi OKR để HR trình cấp trên" : "Nhân viên gửi OKR cho Quản lý duyệt");
+        return ResponseEntity.ok(ApiResponse.ok(true, topLevel
+                ? "Đã gửi bộ mục tiêu OKR — HR sẽ tổng hợp trình cấp cao."
+                : "Đã gửi bộ mục tiêu OKR cho Quản lý trực tiếp phê duyệt!"));
     }
 
     @PostMapping("/withdraw-setup")
@@ -600,9 +615,9 @@ public class OKRController {
         String reason = payload == null ? "" : str(payload.get("reason"));
         management.audit(review.getId(), review.getCycleId(), null, "WITHDRAW", "status", "submitted", restored,
                 reason.isEmpty() ? "Nhân viên rút lại OKR đang chờ duyệt" : reason);
-        management.notify(review.getManagerId(), "Nhân viên đã rút lại OKR",
+        management.notifyOkrReviewers(review, "Nhân viên đã rút lại OKR",
                 user.getFullName() + " đã rút lại bộ mục tiêu OKR đang chờ duyệt để chỉnh sửa.",
-                "OKR_WITHDRAWN", "/okr/team-approvals");
+                "OKR_WITHDRAWN", management.isTopLevelReview(review) ? "/okr/top-level" : "/okr/team-approvals");
 
         Map<String, Object> res = new HashMap<>();
         res.put("status", restored);
@@ -724,8 +739,8 @@ public class OKRController {
     public ApiResponse<List<Map<String, Object>>> getTeamApprovals(@RequestParam(required = false) Integer year) {
         User manager = management.requireCurrentUser();
         int y = phaseService.resolveYear(year);
-        boolean hr = management.isHrOrAdmin();
-        List<OKRReview> reviews = hr ? okrReviewRepository.findByCycleYear(y)
+        boolean global = management.isGlobalOkrReviewer(manager);
+        List<OKRReview> reviews = global ? okrReviewRepository.findByCycleYear(y)
                 : okrReviewRepository.findByManagerIdAndCycleYear(manager.getId(), y);
 
         List<Map<String, Object>> result = new ArrayList<>();
@@ -735,6 +750,8 @@ public class OKRController {
             // và hồ sơ chưa gửi lần nào (chưa có submitted_at / chưa từng duyệt — vd. vừa rút lại lần đầu)
             if (!management.reachedManager(r)) continue;
             User sub = userRepository.findById(r.getUserId()).orElse(null);
+            // Không ai tự duyệt hồ sơ của mình; OKR cấp cao đi luồng trình thủ công riêng.
+            if (sub == null || sub.getId().equals(manager.getId()) || management.isTopLevelOwner(sub)) continue;
             List<OKRItem> items = management.activeItems(r.getId());
 
             Map<String, Object> map = new HashMap<>(management.teamRow(r));
@@ -781,6 +798,10 @@ public class OKRController {
 
         OKRReview review = management.requireReview(id);
         management.requireManager(review, management.requireCurrentUser());
+        if (management.isTopLevelReview(review)) {
+            throw OKRRuleException.conflict(
+                    "OKR của quản lý cấp cao được đánh giá ngoài hệ thống — không duyệt/chấm trong hệ thống.");
+        }
         phaseService.requireManagerWindow(management.cycleOf(review), OKRPhaseService.SETUP);
         String oldStatus = review.getStatus() == null ? "draft" : review.getStatus().toLowerCase();
 
@@ -829,6 +850,10 @@ public class OKRController {
                                                              @RequestBody(required = false) Map<String, Object> body) {
         OKRReview review = management.requireReview(id);
         management.requireManager(review, management.requireCurrentUser());
+        if (management.isTopLevelReview(review)) {
+            throw OKRRuleException.conflict(
+                    "OKR của quản lý cấp cao được đánh giá ngoài hệ thống — không duyệt/chấm trong hệ thống.");
+        }
         phaseService.requireCycleOpen(management.cycleOf(review));
         reopen(review, body == null ? "" : str(body.get("reason")));
         return ResponseEntity.ok(ApiResponse.ok(true, "Đã mở lại quyền chỉnh sửa OKR cho nhân viên"));
@@ -854,11 +879,14 @@ public class OKRController {
     public ApiResponse<List<Map<String, Object>>> teamReview(@RequestParam(required = false) Integer year) {
         User actor = management.requireCurrentUser();
         int y = phaseService.resolveYear(year);
-        List<OKRReview> reviews = management.isHrOrAdmin() ? okrReviewRepository.findByCycleYear(y)
+        List<OKRReview> reviews = management.isGlobalOkrReviewer(actor) ? okrReviewRepository.findByCycleYear(y)
                 : okrReviewRepository.findByManagerIdAndCycleYear(actor.getId(), y);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (OKRReview review : reviews) {
             if (!management.reachedManager(review)) continue; // chưa gửi lần nào thì chưa tới tay Quản lý
+            User employee = userRepository.findById(review.getUserId()).orElse(null);
+            if (employee == null || employee.getId().equals(actor.getId())
+                    || management.isTopLevelOwner(employee)) continue;
             rows.add(management.teamRow(review));
         }
         rows.sort((a, b) -> Integer.compare(((Number) b.getOrDefault("riskScore", 0)).intValue(),
@@ -924,7 +952,7 @@ public class OKRController {
                 : userRepository.findByEmployeeCode(employeeCode).orElseThrow(() -> OKRRuleException.notFound("Không tìm thấy nhân viên"));
         boolean self = actor.getId().equals(employee.getId());
         OKRReview review = okrReviewRepository.findByUserIdAndCycleYear(employee.getId(), y).orElse(null);
-        if (!self && (review == null || !management.canManage(review, actor))) {
+        if (!self && (review == null || !(management.isHrOrAdmin() || management.canManage(review, actor)))) {
             throw OKRRuleException.forbidden("Bạn không có quyền xem form đánh giá của nhân viên này");
         }
         OKRCycle cycle = review != null ? management.cycleOf(review) : phaseService.cycle(y).orElse(null);
@@ -940,6 +968,23 @@ public class OKRController {
             }
         }
 
+        boolean topLevel = review != null && management.isTopLevelReview(review);
+        Map<String, Object> form = buildReviewDetail(employee, review, cycle, y);
+        form.put("isSelf", self);
+        form.put("canSelfEdit", self && selfLock == null);
+        String assessPhase = selfAssessPhase(review, cycle);
+        form.put("selfAssessPhase", assessPhase == null ? null : assessPhase.toUpperCase());
+        form.put("selfLockReason", selfLock);
+        form.put("canManage", review != null && !topLevel && management.canManage(review, actor));
+        form.put("canManagerAssess", review != null && !topLevel && management.canManage(review, actor) && !self && managerLock == null);
+        form.put("managerLockReason", managerLock);
+        form.put("finalUpdateOverride", review != null && Boolean.TRUE.equals(review.getFinalUpdateOverride()));
+        form.put("finalManagerWindowOpen", cycle != null && phaseService.managerWindowOpen(cycle, OKRPhaseService.FINAL));
+        return ApiResponse.ok(form, "Lấy dữ liệu đánh giá OKR thành công");
+    }
+
+    /** Nội dung form 4 Box dùng chung cho màn xem và Excel (không phụ thuộc người đang đăng nhập). */
+    private Map<String, Object> buildReviewDetail(User employee, OKRReview review, OKRCycle cycle, int y) {
         // Box 1 — Thông tin cá nhân: hệ thống tự điền từ hồ sơ nhân sự (không nhập tay)
         UUID managerId = review != null && review.getManagerId() != null ? review.getManagerId() : employee.getManagerId();
         User manager = managerId == null ? null : userRepository.findById(managerId).orElse(null);
@@ -990,20 +1035,11 @@ public class OKRController {
         form.put("reviewId", review != null ? review.getId().toString() : null);
         form.put("reviewStatus", review != null ? review.getStatus() : null);
         form.put("status", management.assessmentStatus(review));
-        form.put("isSelf", self);
-        form.put("canSelfEdit", self && selfLock == null);
+        form.put("topLevel", review != null && management.isTopLevelReview(review));
         int[] sc = management.scale(cycle);
         form.put("scaleMin", sc[0]);
         form.put("scaleMax", sc[1]);
-        String assessPhase = selfAssessPhase(review, cycle);
-        form.put("selfAssessPhase", assessPhase == null ? null : assessPhase.toUpperCase());
-        form.put("selfLockReason", selfLock);
-        form.put("canManage", review != null && management.canManage(review, actor));
-        form.put("canManagerAssess", review != null && management.canManage(review, actor) && !self && managerLock == null);
-        form.put("managerLockReason", managerLock);
-        form.put("finalUpdateOverride", review != null && Boolean.TRUE.equals(review.getFinalUpdateOverride()));
-        form.put("finalManagerWindowOpen", cycle != null && phaseService.managerWindowOpen(cycle, OKRPhaseService.FINAL));
-        return ApiResponse.ok(form, "Lấy dữ liệu đánh giá OKR thành công");
+        return form;
     }
 
     @GetMapping("/reviews/my-review")
@@ -1051,9 +1087,12 @@ public class OKRController {
         String label = "bản tự đánh giá cuối năm";
         management.audit(review.getId(), review.getCycleId(), null, "SELF_ASSESS",
                 "selfScores", oldScores, "Business=" + scoreB + ", People=" + scoreP, "Nhân viên nộp " + label);
-        management.notify(review.getManagerId(), "Có " + label + " mới",
+        management.notifyOkrReviewers(review, "Có " + label + " mới",
                 actor.getFullName() + " đã nộp " + label + " (TB " + avg + ").",
-                "OKR_SELF_ASSESSED", "/okr/assessment?employeeCode=" + actor.getEmployeeCode());
+                "OKR_SELF_ASSESSED",
+                management.isTopLevelReview(review)
+                        ? "/okr/top-level"
+                        : "/okr/assessment?employeeCode=" + actor.getEmployeeCode());
 
         Map<String, Object> res = new HashMap<>();
         res.put("reviewId", review.getId().toString());
@@ -1080,6 +1119,10 @@ public class OKRController {
         User actor = management.requireCurrentUser();
         management.requireManager(review, actor);
         if (actor.getId().equals(review.getUserId())) throw OKRRuleException.forbidden("Không tự chấm điểm quản lý cho chính mình");
+        if (management.isTopLevelReview(review)) {
+            throw OKRRuleException.conflict(
+                    "OKR của quản lý cấp cao được đánh giá ngoài hệ thống — không duyệt/chấm trong hệ thống.");
+        }
         int managerB = management.requireScore(req.getManagerBusinessScore(), "Điểm Business của Quản lý", review);
         int managerP = management.requireScore(req.getManagerPeopleScore(), "Điểm People của Quản lý", review);
         phaseService.requireManagerWindow(management.cycleOf(review), OKRPhaseService.FINAL);
@@ -1457,6 +1500,275 @@ public class OKRController {
         return rem == 0 ? years + " năm" : years + " năm " + rem + " tháng";
     }
 
+    // ============================================================ OKR cấp cao (trình cấp trên)
+
+    /** Review của quản lý cấp cao đã gửi — không có bước Quản lý duyệt trong hệ thống. */
+    private List<OKRReview> topLevelReviews(int year) {
+        List<OKRReview> result = new ArrayList<>();
+        for (OKRReview r : okrReviewRepository.findByCycleYear(year)) {
+            if (!management.reachedManager(r)) continue;
+            User owner = userRepository.findById(r.getUserId()).orElse(null);
+            if (owner == null || !management.isTopLevelOwner(owner)) continue;
+            result.add(r);
+        }
+        result.sort(Comparator.comparing(r -> {
+            User u = userRepository.findById(r.getUserId()).orElse(null);
+            return u == null || u.getEmployeeCode() == null ? "" : u.getEmployeeCode();
+        }));
+        return result;
+    }
+
+    @GetMapping("/admin/top-level")
+    @Operation(summary = "Danh sách OKR quản lý cấp cao đã gửi — HR xem & xuất Excel trình cấp trên")
+    public ApiResponse<Map<String, Object>> listTopLevel(@RequestParam(required = false) Integer year) {
+        requireHr();
+        int y = phaseService.resolveYear(year);
+        List<Map<String, Object>> records = new ArrayList<>();
+        for (OKRReview r : topLevelReviews(y)) {
+            User employee = userRepository.findById(r.getUserId()).orElse(null);
+            if (employee == null) continue;
+            Map<String, Object> detail = buildReviewDetail(employee, r, management.cycleOf(r), y);
+            Map<?, ?> box1 = (Map<?, ?>) detail.get("box1");
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("reviewId", r.getId().toString());
+            row.put("employeeCode", employee.getEmployeeCode());
+            row.put("fullName", employee.getFullName());
+            row.put("jobTitle", employee.getPositionName());
+            row.put("department", box1.get("department"));
+            row.put("managerName", box1.get("managerName"));
+            row.put("status", management.assessmentStatus(r));
+            row.put("submittedAt", r.getSubmittedAt());
+            row.put("selfBusinessScore", r.getBox2SelfScore());
+            row.put("selfPeopleScore", r.getBox3SelfScore());
+            row.put("selfAverageScore", management.selfAverage(r));
+            records.add(row);
+        }
+
+        List<Map<String, Object>> unassigned = new ArrayList<>();
+        for (User u : userRepository.findAll()) {
+            if (!"ACTIVE".equalsIgnoreCase(u.getStatus())) continue;
+            if (Roles.isAdmin(u.getRole()) || Roles.isPeopleManager(u.getRole())) continue;
+            if (u.getManagerId() != null && userRepository.findById(u.getManagerId()).isPresent()) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("employeeCode", u.getEmployeeCode());
+            row.put("fullName", u.getFullName());
+            row.put("jobTitle", u.getPositionName());
+            row.put("department", u.getTeamId() == null ? null
+                    : teamRepository.findById(u.getTeamId()).map(t -> t.getName()).orElse(null));
+            row.put("role", u.getRole());
+            unassigned.add(row);
+        }
+        unassigned.sort(Comparator.comparing(m -> String.valueOf(m.getOrDefault("employeeCode", ""))));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        OKRCycle cycle = phaseService.cycle(y).orElse(null);
+        body.put("year", y);
+        body.put("cycleId", cycle == null ? null : cycle.getId().toString());
+        body.put("records", records);
+        body.put("unassigned", unassigned);
+        return ApiResponse.ok(body, "Danh sách OKR cấp cao");
+    }
+
+    @GetMapping("/admin/top-level/export")
+    @Operation(summary = "Xuất Excel OKR quản lý cấp cao — 1 sheet tổng quan + mỗi người 1 sheet chi tiết")
+    public ResponseEntity<byte[]> exportTopLevel(@RequestParam(required = false) Integer year) {
+        requireHr();
+        int y = phaseService.resolveYear(year);
+        List<OKRReview> reviews = topLevelReviews(y);
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
+            var bold = wb.createFont();
+            bold.setBold(true);
+            var titleFont = wb.createFont();
+            titleFont.setBold(true);
+            titleFont.setFontHeightInPoints((short) 14);
+            var titleStyle = wb.createCellStyle();
+            titleStyle.setFont(titleFont);
+            var sectionStyle = wb.createCellStyle();
+            sectionStyle.setFont(bold);
+            var headerStyle = wb.createCellStyle();
+            headerStyle.setFont(bold);
+            headerStyle.setWrapText(true);
+            headerStyle.setFillForegroundColor(org.apache.poi.ss.usermodel.IndexedColors.GREY_25_PERCENT.getIndex());
+            headerStyle.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
+            for (var st : List.of(headerStyle)) {
+                st.setBorderBottom(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+                st.setBorderTop(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+                st.setBorderLeft(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+                st.setBorderRight(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+            }
+
+            var overview = wb.createSheet("Tổng quan");
+            overview.createRow(0).createCell(0).setCellValue("DANH SÁCH OKR QUẢN LÝ CẤP CAO — NĂM " + y);
+            overview.getRow(0).getCell(0).setCellStyle(titleStyle);
+            overview.createRow(1).createCell(0).setCellValue(
+                    "Các hồ sơ này không chấm điểm trong hệ thống — HR xuất file và trình cấp trên đánh giá.");
+            String[] headers = {"STT", "Họ và tên", "Code nhân viên", "Vị trí", "Phòng ban",
+                    "Trạng thái", "Tự chấm công việc", "Tự chấm con người", "TB tự chấm",
+                    "Ngày gửi", "Quản lý trên cây"};
+            var head = overview.createRow(3);
+            for (int i = 0; i < headers.length; i++) {
+                var c = head.createCell(i);
+                c.setCellValue(headers[i]);
+                c.setCellStyle(headerStyle);
+            }
+            int rowIndex = 4;
+            int stt = 1;
+            Set<String> usedSheetNames = new HashSet<>();
+            usedSheetNames.add("Tổng quan");
+            for (OKRReview r : reviews) {
+                User employee = userRepository.findById(r.getUserId()).orElse(null);
+                if (employee == null) continue;
+                Map<String, Object> detail = buildReviewDetail(employee, r, management.cycleOf(r), y);
+                Map<?, ?> box1 = (Map<?, ?>) detail.get("box1");
+                var row = overview.createRow(rowIndex++);
+                row.createCell(0).setCellValue(stt++);
+                row.createCell(1).setCellValue(employee.getFullName());
+                row.createCell(2).setCellValue(employee.getEmployeeCode());
+                row.createCell(3).setCellValue(employee.getPositionName() == null ? "" : employee.getPositionName());
+                row.createCell(4).setCellValue(strOf(box1.get("department")));
+                row.createCell(5).setCellValue(statusLabel(management.assessmentStatus(r)));
+                putScore(row, 6, r.getBox2SelfScore());
+                putScore(row, 7, r.getBox3SelfScore());
+                putScore(row, 8, management.selfAverage(r));
+                row.createCell(9).setCellValue(r.getSubmittedAt() == null ? "" : r.getSubmittedAt().format(VN_DATE));
+                row.createCell(10).setCellValue(strOf(box1.get("managerName")));
+
+                String sheetName = safeSheetName(employee.getEmployeeCode() + " - " + employee.getFullName(), usedSheetNames);
+                writeTopLevelDetailSheet(wb, sheetName, detail, sectionStyle);
+            }
+            for (int i = 0; i < headers.length; i++) {
+                overview.autoSizeColumn(i);
+                if (overview.getColumnWidth(i) > 50 * 256) overview.setColumnWidth(i, 50 * 256);
+            }
+            overview.createFreezePane(3, 4);
+            if (rowIndex > 4) {
+                overview.setAutoFilter(new org.apache.poi.ss.util.CellRangeAddress(3, rowIndex - 1, 0, headers.length - 1));
+            }
+
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            wb.write(out);
+            String fileName = "OKR_Cap_Cao_" + y + ".xlsx";
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                    .contentType(org.springframework.http.MediaType.parseMediaType(
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .body(out.toByteArray());
+        } catch (java.io.IOException e) {
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
+    private static String safeSheetName(String raw, Set<String> used) {
+        String base = org.apache.poi.ss.util.WorkbookUtil.createSafeSheetName(raw);
+        if (base.length() > 31) base = base.substring(0, 31);
+        String name = base;
+        int n = 2;
+        while (!used.add(name)) {
+            String suffix = " (" + n++ + ")";
+            name = base.substring(0, Math.min(base.length(), 31 - suffix.length())) + suffix;
+        }
+        return name;
+    }
+
+    private static String strOf(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static void putScore(org.apache.poi.ss.usermodel.Row row, int col, Number value) {
+        if (value != null) row.createCell(col).setCellValue(value.doubleValue());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void writeTopLevelDetailSheet(org.apache.poi.xssf.usermodel.XSSFWorkbook wb, String sheetName,
+                                          Map<String, Object> d, org.apache.poi.ss.usermodel.CellStyle sectionStyle) {
+        var sh = wb.createSheet(sheetName);
+        Map<?, ?> box1 = (Map<?, ?>) d.get("box1");
+        int r = 0;
+        var title = sh.createRow(r++);
+        title.createCell(0).setCellValue("PHIẾU ĐÁNH GIÁ OKR — " + strOf(d.get("employeeName")));
+        title.getCell(0).setCellStyle(sectionStyle);
+
+        r = sheetPair(sh, r, "Họ và tên", d.get("employeeName"));
+        r = sheetPair(sh, r, "Code nhân viên", d.get("employeeCode"));
+        r = sheetPair(sh, r, "Vị trí", d.get("jobTitle"));
+        r = sheetPair(sh, r, "Phòng ban", box1.get("department"));
+        r = sheetPair(sh, r, "Quản lý trên cây", box1.get("managerName"));
+        r = sheetPair(sh, r, "Thời gian công tác", box1.get("seniority"));
+        r = sheetPair(sh, r, "Trạng thái", statusLabel(strOf(d.get("status"))));
+        r++;
+
+        Map<String, Object> box2 = (Map<String, Object>) d.get("box2");
+        Map<String, Object> box3 = (Map<String, Object>) d.get("box3");
+        r = sheetSection(sh, r, "BOX 2 — KẾT QUẢ CÔNG VIỆC (BUSINESS)", sectionStyle);
+        r = sheetBoxItems(sh, r, (List<Map<String, Object>>) box2.get("items"));
+        r = sheetPair(sh, r, "Kết quả", box2.get("results"));
+        r = sheetPair(sh, r, "Điều chỉnh", box2.get("adjustments"));
+        r = sheetPair(sh, r, "Khó khăn", box2.get("difficulties"));
+        r = sheetPair(sh, r, "Bài học", box2.get("lessons"));
+        r = sheetPair(sh, r, "Tự chấm", d.get("box2BusinessScore"));
+        r = sheetPair(sh, r, "Quản lý chấm", d.get("managerBusinessScore"));
+        r++;
+
+        r = sheetSection(sh, r, "BOX 3 — KẾT QUẢ CON NGƯỜI (PEOPLE)", sectionStyle);
+        r = sheetBoxItems(sh, r, (List<Map<String, Object>>) box3.get("items"));
+        r = sheetPair(sh, r, "Kết quả", box3.get("results"));
+        r = sheetPair(sh, r, "Điều chỉnh", box3.get("adjustments"));
+        r = sheetPair(sh, r, "Khó khăn", box3.get("difficulties"));
+        r = sheetPair(sh, r, "Bài học", box3.get("lessons"));
+        r = sheetPair(sh, r, "Tự chấm", d.get("box3PeopleScore"));
+        r = sheetPair(sh, r, "Quản lý chấm", d.get("managerPeopleScore"));
+        r++;
+
+        r = sheetSection(sh, r, "BOX 4 — ĐỊNH HƯỚNG PHÁT TRIỂN", sectionStyle);
+        r = sheetPair(sh, r, "Định hướng", d.get("box4Direction"));
+        r = sheetPair(sh, r, "Đề xuất", d.get("box4SelfProposal"));
+        r = sheetPair(sh, r, "Cần cải thiện", d.get("box4ImprovementArea"));
+        r++;
+        r = sheetPair(sh, r, "TB tự chấm", d.get("selfAverageScore"));
+        r = sheetPair(sh, r, "TB quản lý chấm", d.get("managerAverageScore"));
+        r = sheetPair(sh, r, "Nhận xét của Quản lý", d.get("managerComment"));
+
+        sh.autoSizeColumn(0);
+        sh.setColumnWidth(0, 24 * 256);
+        sh.setColumnWidth(1, 70 * 256);
+        sh.createFreezePane(0, 8);
+    }
+
+    private static int sheetSection(org.apache.poi.ss.usermodel.Sheet sh, int r, String text,
+                                    org.apache.poi.ss.usermodel.CellStyle style) {
+        var row = sh.createRow(r);
+        var cell = row.createCell(0);
+        cell.setCellValue(text);
+        cell.setCellStyle(style);
+        return r + 1;
+    }
+
+    private static int sheetPair(org.apache.poi.ss.usermodel.Sheet sh, int r, String key, Object value) {
+        var row = sh.createRow(r);
+        row.createCell(0).setCellValue(key);
+        row.createCell(1).setCellValue(strOf(value));
+        return r + 1;
+    }
+
+    private static int sheetBoxItems(org.apache.poi.ss.usermodel.Sheet sh, int r,
+                                     List<Map<String, Object>> items) {
+        var head = sh.createRow(r++);
+        head.createCell(0).setCellValue("STT");
+        head.createCell(1).setCellValue("Mục tiêu");
+        head.createCell(2).setCellValue("Mô tả");
+        head.createCell(3).setCellValue("Tiến độ (%)");
+        int idx = 1;
+        for (Map<String, Object> item : items == null ? List.<Map<String, Object>>of() : items) {
+            var row = sh.createRow(r++);
+            row.createCell(0).setCellValue(idx++);
+            row.createCell(1).setCellValue(strOf(item.get("title")));
+            row.createCell(2).setCellValue(strOf(item.get("detail")));
+            if (item.get("progress") instanceof Number n) row.createCell(3).setCellValue(n.doubleValue());
+        }
+        if (sh.getColumnWidth(2) == 0) sh.setColumnWidth(2, 40 * 256);
+        return r;
+    }
+
     @GetMapping("/admin/export-excel-file")
     @Operation(summary = "Tải file Excel bảng tổng hợp OKR — 9 trường + Note theo doc/OKR_doc.md Bước 5 (S25)")
     public ResponseEntity<byte[]> exportOkrExcelFile(@RequestParam(required = false) Integer year,
@@ -1573,6 +1885,7 @@ public class OKRController {
             case "DA_HOAN_TAT" -> "Đã chấm xong";
             case "CHO_QL_CHAM" -> "Chờ QL chấm";
             case "CHUA_CO_OKR" -> "Chưa có OKR được duyệt";
+            case "CHO_TRINH_CAP_CAO" -> "Chờ trình cấp cao";
             default -> "Chưa tự đánh giá";
         };
     }

@@ -129,6 +129,7 @@ export const HR_GROUPS: NavGroup[] = [
     items: [
       { id: 'okrcycle', label: 'Chu kỳ OKR', path: '/okr/cycles', icon: 'CalendarRange', screenId: 'S44' },
       { id: 'okrrep', label: 'Báo cáo OKR', path: '/okr/summary-report', icon: 'BarChart2', screenId: 'S25' },
+      { id: 'okrtoplevel', label: 'OKR cấp cao', path: '/okr/top-level', icon: 'Award', screenId: 'S49' },
     ],
   },
 ];
