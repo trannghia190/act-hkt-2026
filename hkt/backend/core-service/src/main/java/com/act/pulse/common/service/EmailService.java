@@ -22,6 +22,7 @@ public interface EmailService {
     boolean sendTestEmail(String toEmail, String message);
     boolean configureSmtp(String host, int port, String username, String password);
     boolean configureSmtp(String host, int port, String username, String password, String configuredBy);
+    boolean resetSmtpConfig(String resetBy);
     boolean isSmtpConfigured();
     /**
      * Có gửi được thư không: SMTP đã cấu hình, hoặc đang bật chế độ dev-log
