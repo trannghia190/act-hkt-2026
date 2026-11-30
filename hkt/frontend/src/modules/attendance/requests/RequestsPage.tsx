@@ -72,12 +72,17 @@ export const RequestsPage: React.FC = () => {
   const [lateEarlyTime, setLateEarlyTime] = useState('08:45');
   const [myShift, setMyShift] = useState<any>(null);
   const [rulesCfg, setRulesCfg] = useState<Record<string, any>>({});
+  /** Nhân viên thử việc chưa có phép năm → ẩn/khóa đơn nghỉ phép ở UI (backend cũng chặn). */
+  const [isProbation, setIsProbation] = useState(false);
 
   useEffect(() => {
     const token = (() => { try { return JSON.parse(localStorage.getItem('pulse_auth_user') || '{}')?.accessToken; } catch { return ''; } })();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     fetch('/api/v1/leave-types', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setLeaveTypes(j.data); }).catch(() => undefined);
     fetch('/api/v1/leaves/my-balance', { headers }).then(r => r.json()).then(j => { if (j?.data) setLeaveBalance(j.data); }).catch(() => undefined);
+    fetch('/api/v1/auth/profile', { headers }).then(r => r.json())
+      .then(j => { if (j?.data) setIsProbation(j.data.employmentType === 'PROBATION'); })
+      .catch(() => undefined);
     fetch('/api/v1/attendance/my-timesheet', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setPunchLogs(j.data); }).catch(() => undefined);
     fetch('/api/v1/admin/holidays', { headers }).then(r => r.json()).then(j => { if (Array.isArray(j?.data)) setHolidays(expandHolidayDates(j.data)); }).catch(() => undefined);
     fetch('/api/v1/rules', { headers }).then(r => r.json()).then(j => {
@@ -104,6 +109,13 @@ export const RequestsPage: React.FC = () => {
     leaveType: 'AL',
     reason: 'Việc cá nhân',
   });
+
+  // Hồ sơ trả về muộn hơn lần mở form đầu tiên (deep-link ?create=LEAVE):
+  // thử việc chưa có phép năm → chuyển form mới sang WFH, tránh màn hình bị khóa.
+  useEffect(() => {
+    if (!isProbation || editingId) return;
+    setNewReq(prev => (prev.type === 'LEAVE' ? { ...prev, type: 'WFH' } : prev));
+  }, [isProbation, editingId]);
 
   // Command Palette: mở sẵn form tạo đơn đúng loại (CORE-CMD-02).
   // Todo Inbox: /attendance/requests?create=ADJUST&date=YYYY-MM-DD mở form bổ sung công đúng ngày.
@@ -236,6 +248,8 @@ export const RequestsPage: React.FC = () => {
 
   // Nửa ngày chỉ có nghĩa vào ngày làm việc; chọn trúng lễ/cuối tuần = 0 ngày.
   const halfDayCount = isWorkingDay(newReq.startDate) ? 0.5 : 0;
+  /** Thử việc: chưa có phép năm → khóa đơn nghỉ phép ngay trên form. */
+  const leaveBlockedByProbation = isProbation && newReq.type === 'LEAVE';
   const leaveDays = newReq.type === 'LEAVE' ? (leaveUnit === 'HALF_DAY' ? halfDayCount : workingDays(newReq.startDate, newReq.endDate)) : 0;
   const wfhDaysCount = newReq.type === 'WFH'
     ? (leaveUnit === 'HALF_DAY' ? halfDayCount : workingDays(newReq.startDate, newReq.endDate))
@@ -733,6 +747,12 @@ export const RequestsPage: React.FC = () => {
           <p className="mt-1 text-xs text-ink-muted">
             Theo dõi tiến độ duyệt · WFH tối đa {quota.wfhMax} ngày/tuần · hạn nộp theo ngày
           </p>
+          {isProbation && (
+            <div className="mt-2 inline-flex items-start gap-2 rounded-lg border border-status-warn-line bg-status-warn-soft px-2.5 py-2 text-[11px] font-medium text-status-warn">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>Bạn đang trong thời gian thử việc — chưa được cộng phép năm nên chưa thể tạo đơn nghỉ phép. Vui lòng hoàn tất chuyển chính thức.</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="primary" size="md" onClick={() => { setEditingId(null); setEditingAttachmentCount(0); setAttachments([]); setIsCreateOpen(true); }}
@@ -1087,10 +1107,18 @@ export const RequestsPage: React.FC = () => {
               className="w-full p-2 border border-line rounded-lg bg-surface font-medium text-ink"
             >
               <option value="LATE_EARLY">Đi muộn / Về sớm</option>
-              <option value="LEAVE">Nghỉ phép</option>
+              <option value="LEAVE" disabled={isProbation}>
+                {isProbation ? 'Nghỉ phép — chưa khả dụng khi thử việc' : 'Nghỉ phép'}
+              </option>
               <option value="WFH">Làm việc từ xa (WFH)</option>
               <option value="ADJUST">Bổ sung chấm công</option>
             </select>
+            {leaveBlockedByProbation && (
+              <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warn-line bg-status-warn-soft px-2.5 py-2 text-[11px] font-medium text-status-warn">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>Nhân viên thử việc chưa được hưởng phép năm nên chưa thể gửi đơn nghỉ phép. Vui lòng hoàn tất chuyển chính thức.</span>
+              </div>
+            )}
             {newReq.type === 'LEAVE' && (
               <div className="mt-2">
                 <label className="block font-medium text-ink mb-1">Loại nghỉ</label>
@@ -1434,16 +1462,21 @@ export const RequestsPage: React.FC = () => {
               Hủy
             </Button>
             <Button variant="outline" size="sm" type="button" onClick={(ev) => handleCreate(ev as any, true)}
-              title={editingIsDraft
-                ? 'Lưu thay đổi vào đơn nháp — đơn vẫn chưa gửi quản lý'
-                : 'Lưu lại đơn mà chưa gửi quản lý — không trừ quota'}>
+              disabled={leaveBlockedByProbation}
+              title={leaveBlockedByProbation
+                ? 'Nhân viên thử việc chưa được tạo đơn nghỉ phép'
+                : editingIsDraft
+                  ? 'Lưu thay đổi vào đơn nháp — đơn vẫn chưa gửi quản lý'
+                  : 'Lưu lại đơn mà chưa gửi quản lý — không trừ quota'}>
               {editingIsDraft ? 'Lưu nháp' : 'Lưu nháp (chưa gửi)'}
             </Button>
             <Button variant="primary" size="sm" type="submit"
-              disabled={(newReq.type === 'LEAVE' && leaveDays <= 0) || leaveShortfall || (leaveNeedsAttachment && attachments.length === 0) || (newReq.type === 'WFH' && leaveUnit === 'DAY' && wfhDaysCount <= 0) || (newReq.type === 'LATE_EARLY' && !lateEarlyValid)}
-              title={leaveShortfall
-                ? (leaveExhausted ? 'Đã hết ngày phép — không thể gửi đơn nghỉ phép năm' : `Chỉ còn ${leaveAvailable} ngày phép khả dụng, đơn cần ${leaveDays} ngày`)
-                : (editingIsDraft ? 'Gửi đơn nháp này tới quản lý để duyệt' : undefined)}>
+              disabled={leaveBlockedByProbation || (newReq.type === 'LEAVE' && leaveDays <= 0) || leaveShortfall || (leaveNeedsAttachment && attachments.length === 0) || (newReq.type === 'WFH' && leaveUnit === 'DAY' && wfhDaysCount <= 0) || (newReq.type === 'LATE_EARLY' && !lateEarlyValid)}
+              title={leaveBlockedByProbation
+                ? 'Nhân viên thử việc chưa được hưởng phép năm — chưa thể gửi đơn nghỉ phép'
+                : leaveShortfall
+                  ? (leaveExhausted ? 'Đã hết ngày phép — không thể gửi đơn nghỉ phép năm' : `Chỉ còn ${leaveAvailable} ngày phép khả dụng, đơn cần ${leaveDays} ngày`)
+                  : (editingIsDraft ? 'Gửi đơn nháp này tới quản lý để duyệt' : undefined)}>
               {editingId ? (editingIsDraft ? 'Gửi duyệt' : 'Cập nhật & Gửi Lại') : 'Gửi Đơn Phê Duyệt'}
             </Button>
           </div>

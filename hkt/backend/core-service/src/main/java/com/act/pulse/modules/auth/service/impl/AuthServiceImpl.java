@@ -626,6 +626,8 @@ public class AuthServiceImpl implements AuthService {
                 .managerCode(manager != null ? manager.getEmployeeCode() : null)
                 .managerName(manager != null ? manager.getFullName() : null)
                 .hireDate(hireDate != null ? hireDate.toString() : null)
+                .employmentType(user.getEmploymentType() != null ? user.getEmploymentType() : "OFFICIAL")
+                .officialDate(user.getOfficialDate() != null ? user.getOfficialDate().toString() : null)
                 .status(user.getStatus())
                 // face_profiles là nguồn sự thật: chỉ hồ sơ đã được HR duyệt mới có
                 // status='active'; yêu cầu đang chờ được tách riêng ở facePending.

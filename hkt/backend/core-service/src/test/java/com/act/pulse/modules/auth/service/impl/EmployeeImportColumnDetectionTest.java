@@ -42,11 +42,19 @@ class EmployeeImportColumnDetectionTest {
                 "Quản lý trực tiếp (Mã NV hoặc Email)",
                 "Ngày vào làm (dd/MM/yyyy)",
                 "Vai trò (*)",
-                "Mật khẩu khởi tạo"
+                "Mật khẩu khởi tạo",
+                "Loại nhân viên (Chính thức/Thử việc)"
         );
 
         // mã NV phải là cột 0, quản lý trực tiếp phải là cột 7 — không được lẫn nhau.
-        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, cols);
+        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, cols);
+    }
+
+    @Test
+    void employmentTypeColumn_isDetected() throws IOException {
+        int[] cols = detect("Họ và tên", "Loại nhân viên (Chính thức/Thử việc)");
+
+        assertEquals(1, cols[11], "Cột Loại nhân viên phải được nhận đúng");
     }
 
     @Test

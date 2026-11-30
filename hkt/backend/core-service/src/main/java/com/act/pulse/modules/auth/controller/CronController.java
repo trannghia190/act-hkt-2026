@@ -174,7 +174,8 @@ public class CronController {
         int granted = 0, monthsBackfilled = 0;
         BigDecimal totalDays = BigDecimal.ZERO;
         for (User user : userRepository.findAll()) {
-            if (!active(user)) continue;
+            // Nhân viên thử việc chưa được cộng phép năm cơ bản hàng tháng.
+            if (!active(user) || user.isProbation()) continue;
             var entries = leaveLedgerRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
             // Đã cấp phép năm trọn gói cho năm nay → không cộng thêm theo tháng (tránh cộng đôi).
             String annualTag = "Cấp phép năm " + today.getYear();

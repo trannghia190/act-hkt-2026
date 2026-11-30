@@ -190,6 +190,9 @@ public class OKRController {
 
     /** Lấy hoặc tạo hồ sơ OKR của chính mình — chỉ dùng cho thao tác ghi, luôn gắn đúng chu kỳ. */
     private OKRReview getOrCreateMyReview(User user, int year) {
+        if (user.isProbation()) {
+            throw new RuntimeException("Nhân viên thử việc chưa tham gia OKR — hồ sơ chỉ được tạo khi đã chuyển sang chính thức");
+        }
         return okrReviewRepository.findByUserIdAndCycleYear(user.getId(), year).orElseGet(() -> {
             OKRCycle cycle = requireCycle(year);
             phaseService.requireCycleOpen(cycle);

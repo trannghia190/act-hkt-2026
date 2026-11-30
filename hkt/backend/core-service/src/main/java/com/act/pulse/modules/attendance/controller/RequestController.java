@@ -271,6 +271,7 @@ public class RequestController {
 
         // ── NGHỈ PHÉP: loại nghỉ phải đang bật + hạn gửi + đơn vị theo cấu hình S32 ──
         if ("LEAVE".equals(body.getType())) {
+            assertNotProbationForLeave(CurrentUser.userId());
             LeaveType lt = requireActiveLeaveType(body.getLeaveType() == null ? "AL" : body.getLeaveType());
             assertUnitAllowsHalfDay(lt, body.getPayload());
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
@@ -870,6 +871,17 @@ public class RequestController {
         }
     }
 
+    /** Nhân viên thử việc chưa có phép năm nên chưa được tạo/gửi đơn nghỉ phép. */
+    private void assertNotProbationForLeave(UUID userId) {
+        if (userId == null) return;
+        userRepository.findById(userId).ifPresent(u -> {
+            if (u.isProbation()) {
+                throw new RuntimeException("Nhân viên thử việc chưa được hưởng phép năm — chưa thể tạo đơn nghỉ phép. "
+                        + "Vui lòng chuyển sang chính thức trước.");
+            }
+        });
+    }
+
     /**
      * Toàn bộ điều kiện chỉ áp dụng khi ĐƠN ĐI TỚI QUẢN LÝ — dùng chung cho
      * sửa-gửi (PUT) và gửi duyệt đơn nháp (POST /submit) để hai luồng không lệch nhau.
@@ -881,6 +893,8 @@ public class RequestController {
         if (fromDraft) assertSubmitWindow(r);
         String type = r.getRequestType();
         if ("LEAVE".equals(type)) {
+            // Thử việc không có phép năm → chuẩn bị gửi/duyệt lại vẫn phải chặn.
+            assertNotProbationForLeave(r.getUserId());
             // Nháp gửi lần đầu: loại nghỉ phải còn hiệu lực.
             // Đơn đã tạo trước đó (chờ duyệt/từ chối) vẫn duyệt được kể cả khi loại nghỉ
             // đã bị tắt — chỉ áp cấu hình đơn vị/giấy tờ còn hiệu lực tại thời điểm duyệt.

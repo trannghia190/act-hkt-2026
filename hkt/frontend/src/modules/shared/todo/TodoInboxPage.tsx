@@ -163,11 +163,19 @@ export const TodoInboxPage: React.FC = () => {
     annualYear: new Date().getFullYear(),
   });
 
+  /** Nhân viên thử việc chưa có phép năm → khóa nút tạo đơn nghỉ phép (backend cũng chặn). */
+  const [isProbation, setIsProbation] = useState(false);
+
   // 1. Personal Action Items (Theo hợp đồng C1 / S02 trong docs/04-convenience-features.md)
   const [personalTasks, setPersonalTasks] = useState<PersonalTask[]>([]);
 
   // Load from real backend APIs on mount
   useEffect(() => {
+    fetch('/api/v1/auth/profile')
+      .then((res) => res.json())
+      .then((j) => { if (j?.data) setIsProbation(j.data.employmentType === 'PROBATION'); })
+      .catch(() => { });
+
     fetch('/api/v1/todos/my-inbox')
       .then((res) => res.json())
       .then((data) => {
@@ -695,6 +703,11 @@ export const TodoInboxPage: React.FC = () => {
             {leaveSummary.policyNotice}
           </p>
         )}
+        {isProbation && (
+          <p className="text-[10.5px] font-semibold leading-relaxed text-status-warn mt-1">
+            Đang thử việc — chưa được cộng phép năm, chưa thể xin nghỉ phép.
+          </p>
+        )}
       </div>
 
       <div className="flex gap-2 px-3.5 py-3 border-t border-line-soft">
@@ -705,6 +718,8 @@ export const TodoInboxPage: React.FC = () => {
           variant="primary"
           size="sm"
           className="flex-1 h-8 text-[12px]"
+          disabled={isProbation}
+          title={isProbation ? 'Nhân viên thử việc chưa được hưởng phép năm — chưa thể xin nghỉ phép' : undefined}
           onClick={() => navigate('/attendance/requests', { state: { openCreate: 'LEAVE' } })}
         >
           + Tạo Đơn
@@ -801,6 +816,8 @@ export const TodoInboxPage: React.FC = () => {
             variant="primary"
             size="sm"
             className="h-9 text-[12px]"
+            disabled={isProbation}
+            title={isProbation ? 'Nhân viên thử việc chưa được hưởng phép năm — chưa thể xin nghỉ phép' : undefined}
             onClick={() => navigate('/attendance/requests', { state: { openCreate: 'LEAVE' } })}
           >
             + Tạo đơn

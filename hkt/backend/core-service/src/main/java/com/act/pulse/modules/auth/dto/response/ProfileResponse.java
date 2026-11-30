@@ -24,6 +24,9 @@ public class ProfileResponse {
     private String managerCode;
     private String managerName;
     private String hireDate;
+    /** OFFICIAL | PROBATION — nhân viên thử việc chưa có phép năm & chưa tham gia OKR. */
+    private String employmentType;
+    private String officialDate;
     private String status;
     private Boolean faceEnrolled;
     /** Có yêu cầu đăng ký khuôn mặt đang chờ HR duyệt (khác với faceEnrolled = đã active). */

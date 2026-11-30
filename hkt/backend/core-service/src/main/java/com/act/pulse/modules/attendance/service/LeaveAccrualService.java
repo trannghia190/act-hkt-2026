@@ -147,6 +147,14 @@ public class LeaveAccrualService {
      * thâm niên, phép thâm niên, phép năm cơ bản tích lũy và tổng phép năm.
      */
     public Map<String, Object> preview(LocalDate joined, String role) {
+        return preview(joined, role, false);
+    }
+
+    /**
+     * Như {@link #preview(LocalDate, String)} nhưng nhân viên thử việc chưa được cộng phép năm cơ bản
+     * (quỹ phép năm = 0); phép thâm niên vẫn tính vì thời gian thử việc được tính vào thâm niên.
+     */
+    public Map<String, Object> preview(LocalDate joined, String role, boolean probation) {
         LocalDate today = LocalDate.now();
         Map<String, Object> out = new HashMap<>();
         if (joined == null) joined = today;
@@ -156,7 +164,7 @@ public class LeaveAccrualService {
         int months = Math.max(0, p.getMonths());
         int intervals = completedIntervals(joined, today);
         BigDecimal seniorityDays = eligibleSeniorityDays(joined, today);
-        BigDecimal baseAccruedDays = theoreticalBaseAccrual(joined, today);
+        BigDecimal baseAccruedDays = probation ? BigDecimal.ZERO : theoreticalBaseAccrual(joined, today);
         BigDecimal totalAnnualDays = baseAccruedDays.add(seniorityDays);
 
         // Mốc thâm niên kế tiếp (để HR biết khi nào cộng thêm phép).
@@ -171,6 +179,7 @@ public class LeaveAccrualService {
         out.put("totalAnnualDays", totalAnnualDays);
         out.put("nextSeniorityDate", nextMilestone.toString());
         out.put("isFuture", joined.isAfter(today));
+        out.put("probation", probation);
         return out;
     }
 
@@ -201,7 +210,8 @@ public class LeaveAccrualService {
                 && e.getReason() != null
                 && (e.getReason().contains(annualTag) || e.getReason().contains(annualTagPeriodic)));
 
-        if (!hasAnnualGrant) {
+        // Nhân viên thử việc chưa được cộng phép năm cơ bản; phép thâm niên vẫn reconcile bên dưới.
+        if (!user.isProbation() && !hasAnnualGrant) {
             BigDecimal days = monthlyDays();
             for (YearMonth ym : eligibleAccrualMonths(joined, today)) {
                 String tag = MONTH_TAG + ym.getMonthValue() + "/" + ym.getYear();

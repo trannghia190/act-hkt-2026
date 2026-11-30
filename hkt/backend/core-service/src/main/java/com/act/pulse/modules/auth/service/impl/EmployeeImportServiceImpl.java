@@ -100,7 +100,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     "Quản lý trực tiếp (Mã NV hoặc Email)",
                     "Ngày vào làm (dd/MM/yyyy)",
                     "Vai trò (*)",
-                    "Mật khẩu khởi tạo"
+                    "Mật khẩu khởi tạo",
+                    "Loại nhân viên (Chính thức/Thử việc)"
             };
 
             Row headerRow = sheet1.createRow(0);
@@ -113,9 +114,9 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
 
             // Dữ liệu mẫu (3 dòng chuẩn phản ánh đúng cấu trúc Hồ sơ cá nhân)
             String[][] sampleData = {
-                    {"ASC001", "Nguyễn Văn An", "0912345678", "an.nv@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Core", "Kỹ sư Phần mềm", "05ACT", "15/01/2026", "EMPLOYEE", ""},
-                    {"ASC002", "Trần Thị Bích", "0987654321", "bich.tt@ascendtech.vn", "Khối Nhân Sự", "Tuyển Dụng & Đào Tạo", "Chuyên viên Tuyển dụng", "01HR", "01/02/2026", "HR", ""},
-                    {"ASC003", "Lê Hoàng Long", "0909123456", "long.lh@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Backend", "Trưởng phòng Kỹ thuật", "tung.nguyen@act-corp.internal", "10/02/2026", "MANAGER", "Act@Pass2026"}
+                    {"ASC001", "Nguyễn Văn An", "0912345678", "an.nv@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Core", "Kỹ sư Phần mềm", "05ACT", "15/01/2026", "EMPLOYEE", "", "Chính thức"},
+                    {"ASC002", "Trần Thị Bích", "0987654321", "bich.tt@ascendtech.vn", "Khối Nhân Sự", "Tuyển Dụng & Đào Tạo", "Chuyên viên Tuyển dụng", "01HR", "01/02/2026", "HR", "", "Chính thức"},
+                    {"ASC003", "Lê Hoàng Long", "0909123456", "long.lh@ascendtech.vn", "Khối Kỹ Thuật", "Sirius Backend", "Trưởng phòng Kỹ thuật", "tung.nguyen@act-corp.internal", "10/02/2026", "MANAGER", "Act@Pass2026", "Thử việc"}
             };
 
             for (int r = 0; r < sampleData.length; r++) {
@@ -326,11 +327,11 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
             int[] columns = detectColumnIndexes(headerRow);
             int colCode = columns[0], colName = columns[1], colPhone = columns[2], colEmail = columns[3],
                     colDept = columns[4], colTeam = columns[5], colPos = columns[6], colMgr = columns[7],
-                    colDate = columns[8], colRole = columns[9], colPass = columns[10];
+                    colDate = columns[8], colRole = columns[9], colPass = columns[10], colEmpType = columns[11];
 
             // Fallback nếu không có dòng header chuẩn
             if (colName < 0 && colEmail < 0) {
-                colCode = 0; colName = 1; colPhone = 2; colEmail = 3; colDept = 4; colTeam = 5; colPos = 6; colMgr = 7; colDate = 8; colRole = 9; colPass = 10;
+                colCode = 0; colName = 1; colPhone = 2; colEmail = 3; colDept = 4; colTeam = 5; colPos = 6; colMgr = 7; colDate = 8; colRole = 9; colPass = 10; colEmpType = 11;
             }
 
             for (int r = 1; r <= lastRowNum; r++) {
@@ -360,6 +361,10 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 }
                 String roleStr = colRole >= 0 ? getCellString(row.getCell(colRole)) : "";
                 String rawPassword = colPass >= 0 ? getCellString(row.getCell(colPass)) : "";
+                String rawEmpType = colEmpType >= 0 ? getCellString(row.getCell(colEmpType)) : "";
+                String empTypeLower = rawEmpType.toLowerCase().trim();
+                boolean probation = empTypeLower.contains("thử") || empTypeLower.contains("thu viec")
+                        || empTypeLower.contains("probation") || empTypeLower.contains("intern");
 
                 // 1. Kiểm tra Họ và Tên
                 if (fullName.isBlank()) {
@@ -581,6 +586,8 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                         .faceEnrolled(false)
                         .hireDate(joinedDate)
                         .joinedDate(joinedDate)
+                        .employmentType(probation ? "PROBATION" : "OFFICIAL")
+                        .officialDate(probation ? null : joinedDate)
                         .build();
 
                 User savedUser;
@@ -700,7 +707,7 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
      */
     static int[] detectColumnIndexes(Row headerRow) {
         int colCode = -1, colName = -1, colPhone = -1, colEmail = -1, colDept = -1, colTeam = -1,
-                colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1;
+                colPos = -1, colMgr = -1, colDate = -1, colRole = -1, colPass = -1, colEmpType = -1;
         if (headerRow != null) {
             for (int c = Math.max(headerRow.getFirstCellNum(), 0); c < headerRow.getLastCellNum(); c++) {
                 String h = getCellString(headerRow.getCell(c)).toLowerCase().trim();
@@ -722,9 +729,11 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                 else if (h.contains("ngày vào") || h.contains("ngày gia nhập") || h.contains("join") || h.contains("hire") || h.contains("bắt đầu")) colDate = c;
                 else if (h.contains("vai trò") || h.contains("role") || h.contains("quyền")) colRole = c;
                 else if (h.contains("mật khẩu") || h.contains("password") || h.contains("pass")) colPass = c;
+                else if (h.contains("loại nhân viên") || h.contains("loại lao động")
+                        || h.contains("employment type") || h.contains("employment_type")) colEmpType = c;
             }
         }
-        return new int[]{colCode, colName, colPhone, colEmail, colDept, colTeam, colPos, colMgr, colDate, colRole, colPass};
+        return new int[]{colCode, colName, colPhone, colEmail, colDept, colTeam, colPos, colMgr, colDate, colRole, colPass, colEmpType};
     }
 
     private static boolean isManagerHeader(String h) {

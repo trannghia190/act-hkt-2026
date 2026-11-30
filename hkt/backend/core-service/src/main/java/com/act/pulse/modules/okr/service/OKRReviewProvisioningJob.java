@@ -63,7 +63,9 @@ public class OKRReviewProvisioningJob {
 
     public static boolean isWorkingEmployee(User u) {
         return u != null && !"RESIGNED".equalsIgnoreCase(u.getStatus()) && !"SUSPENDED".equalsIgnoreCase(u.getStatus())
-                && !"ADMIN".equalsIgnoreCase(u.getRole());
+                && !"ADMIN".equalsIgnoreCase(u.getRole())
+                // Thử việc chưa tham gia OKR — chỉ tạo hồ sơ khi đã chính thức.
+                && !u.isProbation();
     }
 
     /** Tạo hồ sơ cho 1 nhân viên nếu chưa có. Trả về hồ sơ (mới hoặc sẵn có), null nếu chưa tới đầu kỳ. */

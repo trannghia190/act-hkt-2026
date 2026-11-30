@@ -149,6 +149,8 @@ public class OrgStructureController {
         private String approvalChain; // e.g. "Nguyễn Thanh Tùng (05ACT) → Quản Trị Viên (Admin)"
         private String hireDate;
         private String joinDate;
+        private String employmentType; // OFFICIAL | PROBATION
+        private String officialDate;
         private Integer seniorityYears;
         private Integer seniorityMonths;
         private String seniorityDays;
@@ -176,6 +178,18 @@ public class OrgStructureController {
         private boolean generateRandomPassword;
         /** Ngày onboard — căn cứ tính thâm niên & cộng phép năm/thâm niên. Null = hôm nay. */
         private LocalDate joinedDate;
+        /** OFFICIAL (mặc định) hoặc PROBATION. */
+        private String employmentType;
+        /** Ngày chính thức (tuỳ chọn) khi tạo nhân viên chính thức. */
+        private LocalDate officialDate;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ConvertOfficialRequest {
+        /** Ngày chính thức; null = hôm nay. */
+        private LocalDate officialDate;
     }
 
     @Data
@@ -330,7 +344,7 @@ public class OrgStructureController {
 
         // Thâm niên & quỹ phép suy ra từ ngày onboard — cùng nguồn tính với lúc tạo nhân viên.
         Map<String, Object> leave = leaveAccrualService.preview(
-                u.getHireDate() != null ? u.getHireDate() : u.getJoinedDate(), u.getRole());
+                u.getHireDate() != null ? u.getHireDate() : u.getJoinedDate(), u.getRole(), u.isProbation());
 
         return EmployeeDto.builder()
                 .id(u.getId().toString())
@@ -350,6 +364,8 @@ public class OrgStructureController {
                 .hireDate(u.getHireDate() != null ? u.getHireDate().toString()
                         : (u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01"))
                 .joinDate(u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01")
+                .employmentType(u.getEmploymentType() != null ? u.getEmploymentType() : "OFFICIAL")
+                .officialDate(u.getOfficialDate() != null ? u.getOfficialDate().toString() : null)
                 .seniorityYears((Integer) leave.get("seniorityYears"))
                 .seniorityMonths((Integer) leave.get("seniorityMonths"))
                 .seniorityDays(fmtDays(leave.get("seniorityDays")))
@@ -592,7 +608,7 @@ public class OrgStructureController {
             }
 
             Map<String, Object> leave = leaveAccrualService.preview(
-                    u.getHireDate() != null ? u.getHireDate() : u.getJoinedDate(), u.getRole());
+                    u.getHireDate() != null ? u.getHireDate() : u.getJoinedDate(), u.getRole(), u.isProbation());
             EmployeeDto dto = EmployeeDto.builder()
                     .id(u.getId().toString())
                     .employeeCode(u.getEmployeeCode())
@@ -611,6 +627,8 @@ public class OrgStructureController {
                     .hireDate(u.getHireDate() != null ? u.getHireDate().toString()
                             : (u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01"))
                     .joinDate(u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01")
+                    .employmentType(u.getEmploymentType() != null ? u.getEmploymentType() : "OFFICIAL")
+                    .officialDate(u.getOfficialDate() != null ? u.getOfficialDate().toString() : null)
                     .seniorityYears((Integer) leave.get("seniorityYears"))
                     .seniorityMonths((Integer) leave.get("seniorityMonths"))
                     .seniorityDays(fmtDays(leave.get("seniorityDays")))
@@ -704,7 +722,8 @@ public class OrgStructureController {
     @Operation(summary = "Xem trước thâm niên, phép thâm niên & tổng phép năm theo ngày onboard (S40)")
     public ApiResponse<Map<String, Object>> onboardPreview(
             @RequestParam(required = false) String joinedDate,
-            @RequestParam(required = false) String role) {
+            @RequestParam(required = false) String role,
+            @RequestParam(required = false) String employmentType) {
         LocalDate joined;
         try {
             joined = joinedDate == null || joinedDate.isBlank() ? LocalDate.now() : LocalDate.parse(joinedDate);
@@ -714,7 +733,8 @@ public class OrgStructureController {
         if (joined.isBefore(LocalDate.of(1950, 1, 1))) {
             throw new RuntimeException("Ngày vào làm không hợp lệ: " + joined);
         }
-        return ApiResponse.ok(leaveAccrualService.preview(joined, role),
+        return ApiResponse.ok(leaveAccrualService.preview(joined, role,
+                        "PROBATION".equalsIgnoreCase(employmentType)),
                 "Xem trước phép theo ngày onboard");
     }
 
@@ -799,6 +819,12 @@ public class OrgStructureController {
         if (onboard.isBefore(LocalDate.of(1950, 1, 1))) {
             throw new RuntimeException("Ngày vào làm không hợp lệ: " + onboard);
         }
+        boolean probation = "PROBATION".equalsIgnoreCase(req.getEmploymentType());
+        LocalDate officialDate = req.getOfficialDate() != null ? req.getOfficialDate()
+                : (probation ? null : onboard);
+        if (officialDate != null && officialDate.isBefore(onboard)) {
+            throw new RuntimeException("Ngày chính thức không được trước ngày vào làm: " + officialDate);
+        }
 
         User userToSave;
         String rawPassword = req.getPassword() != null && !req.getPassword().isBlank()
@@ -830,6 +856,8 @@ public class OrgStructureController {
                 .faceEnrolled(false)
                 .hireDate(onboard)
                 .joinedDate(onboard)
+                .employmentType(probation ? "PROBATION" : "OFFICIAL")
+                .officialDate(officialDate)
                 .build();
 
         userRepository.save(userToSave);
@@ -902,7 +930,7 @@ public class OrgStructureController {
                 .build();
         auditLogRepository.save(audit);
 
-        Map<String, Object> createdLeave = leaveAccrualService.preview(onboard, userToSave.getRole());
+        Map<String, Object> createdLeave = leaveAccrualService.preview(onboard, userToSave.getRole(), probation);
         EmployeeDto dto = EmployeeDto.builder()
                 .id(userToSave.getId().toString())
                 .employeeCode(userToSave.getEmployeeCode())
@@ -926,6 +954,8 @@ public class OrgStructureController {
                 .emailStatusMessage(emailStatusMessage)
                 .joinDate(onboard.toString())
                 .hireDate(onboard.toString())
+                .employmentType(userToSave.getEmploymentType())
+                .officialDate(officialDate != null ? officialDate.toString() : null)
                 .seniorityYears((Integer) createdLeave.get("seniorityYears"))
                 .seniorityMonths((Integer) createdLeave.get("seniorityMonths"))
                 .seniorityDays(fmtDays(createdLeave.get("seniorityDays")))
@@ -1273,6 +1303,54 @@ public class OrgStructureController {
     public ApiResponse<EmployeeDto> getEmployeeDetail(@PathVariable String id) {
         User u = findUserByIdOrCode(id);
         return ApiResponse.ok(toEmployeeDto(u), "Lấy thông tin chi tiết nhân viên thành công");
+    }
+
+    @PostMapping("/admin/users/{id}/convert-to-official")
+    @Operation(summary = "Chuyển nhân viên thử việc sang chính thức và cộng bù sổ phép")
+    public ApiResponse<EmployeeDto> convertToOfficial(@PathVariable String id,
+                                                      @RequestBody(required = false) ConvertOfficialRequest req) {
+        User u = findUserByIdOrCode(id);
+        if (!u.isProbation()) {
+            throw new RuntimeException("Nhân viên " + u.getEmployeeCode() + " đã ở trạng thái chính thức");
+        }
+        LocalDate hire = u.getHireDate() != null ? u.getHireDate() : u.getJoinedDate();
+        LocalDate officialDate = req != null && req.getOfficialDate() != null ? req.getOfficialDate() : LocalDate.now();
+        if (hire != null && officialDate.isBefore(hire)) {
+            throw new RuntimeException("Ngày chính thức không được trước ngày vào làm: " + officialDate);
+        }
+        u.setEmploymentType("OFFICIAL");
+        u.setOfficialDate(officialDate);
+        userRepository.save(u);
+
+        // Cộng bù các tháng phép năm kể từ ngày vào làm — gồm cả thời gian thử việc vốn
+        // bị "khóa" (docs/02: phép thử việc chỉ được cộng khi chính thức hóa).
+        int created = 0;
+        try {
+            created = leaveAccrualService.backfillForOnboarding(u);
+        } catch (Exception ex) {
+            System.err.println("[convertToOfficial] Không cộng bù được phép cho "
+                    + u.getEmployeeCode() + ": " + ex.getMessage());
+        }
+
+        try {
+            String notifBody = created > 0
+                    ? "Phép năm của thời gian thử việc đã được cộng bù (" + created + " dòng). Từ "
+                            + officialDate + ", bạn được tạo đơn nghỉ phép và tham gia đánh giá OKR."
+                    : "Từ " + officialDate + ", bạn được tạo đơn nghỉ phép và tham gia đánh giá OKR.";
+            notificationDispatcher.dispatch(
+                    "ACCOUNT",
+                    u.getId(),
+                    "Chúc mừng bạn đã trở thành nhân viên chính thức!",
+                    notifBody,
+                    "PROFILE",
+                    "HIGH",
+                    "/account/profile",
+                    "convert-official:" + u.getId());
+        } catch (Exception ignored) {
+        }
+
+        return ApiResponse.ok(toEmployeeDto(u),
+                "Đã chuyển " + u.getFullName() + " sang chính thức; cộng bù " + created + " dòng phép.");
     }
 
     @PostMapping("/admin/users/{id}/resign")

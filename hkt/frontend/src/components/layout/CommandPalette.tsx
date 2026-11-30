@@ -197,6 +197,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [quickActions, setQuickActions] = useState<SearchResultItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  /** Thử việc chưa có phép năm → ẩn lệnh "Tạo đơn xin nghỉ phép" (backend cũng chặn). */
+  const [isProbation, setIsProbation] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -218,8 +220,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     return set;
   }, [user?.role, user?.managerScope]);
   const visibleCatalog = useMemo(
-    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.some((r) => effectiveRoles.has(r)) : true)),
-    [effectiveRoles]
+    () => BASE_CATALOG.filter((item) => (item.roles ? item.roles.some((r) => effectiveRoles.has(r)) : true)
+      && !(isProbation && item.action === 'SUBMIT_LEAVE')),
+    [effectiveRoles, isProbation]
   );
 
   const defaultResults = useMemo(() => {
@@ -228,9 +231,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       return idx === -1 ? DEFAULT_ACTION_ORDER.length : idx;
     };
     return [...quickActions]
+      .filter((item) => !(isProbation && item.action === 'SUBMIT_LEAVE'))
       .sort((a, b) => rank(a) - rank(b))
       .slice(0, DEFAULT_RESULT_LIMIT);
-  }, [quickActions]);
+  }, [quickActions, isProbation]);
+
+  // Hồ sơ cá nhân: xác định đang thử việc để ẩn lệnh xin nghỉ phép.
+  useEffect(() => {
+    fetch('/api/v1/auth/profile')
+      .then((res) => res.json())
+      .then((j) => { if (j?.data) setIsProbation(j.data.employmentType === 'PROBATION'); })
+      .catch(() => undefined);
+  }, []);
 
   // Mỗi lần mở: reset từ khóa, focus ô nhập, khoá cuộn nền.
   useEffect(() => {
@@ -296,7 +308,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         .then((data) => {
           if (controller.signal.aborted) return;
           const localMatches = visibleCatalog.filter((item) => itemMatches(item, cleanQuery));
-          const actionMatches = quickActions.filter((item) => itemMatches(item, cleanQuery));
+          const actionMatches = quickActions.filter((item) => !(isProbation && item.action === 'SUBMIT_LEAVE')
+            && itemMatches(item, cleanQuery));
 
           const apiItems: SearchResultItem[] = data?.success && Array.isArray(data.data)
             ? data.data
@@ -315,7 +328,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         .catch(() => {
           if (controller.signal.aborted) return;
           const localMatches = visibleCatalog.filter((item) => itemMatches(item, cleanQuery));
-          const actionMatches = quickActions.filter((item) => itemMatches(item, cleanQuery));
+          const actionMatches = quickActions.filter((item) => !(isProbation && item.action === 'SUBMIT_LEAVE')
+            && itemMatches(item, cleanQuery));
           setSearchResults(dedupeResults([...actionMatches, ...localMatches]).slice(0, 15));
           setIsLoading(false);
         });
@@ -325,7 +339,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, isOpen, visibleCatalog, quickActions, effectiveRoles, defaultResults]);
+  }, [query, isOpen, visibleCatalog, quickActions, effectiveRoles, defaultResults, isProbation]);
 
   // Giữ mục đang chọn trong vùng nhìn khi dùng phím mũi tên.
   useEffect(() => {

@@ -6,6 +6,7 @@ import {
   CalendarPlus,
   Clock,
   Download,
+  Info,
   ShieldCheck,
   Sun,
   Wallet,
@@ -95,10 +96,15 @@ export const LeavesPage: React.FC = () => {
 
   const [ledger, setLedger] = useState<LeaveLedgerEntry[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<{ code: string; name: string }[]>([]);
+  /** Thử việc chưa có phép năm — khóa nút xin nghỉ phép (backend cũng chặn). */
+  const [isProbation, setIsProbation] = useState(false);
 
   useEffect(() => {
     const token = (() => { try { return JSON.parse(localStorage.getItem('pulse_auth_user') || '{}')?.accessToken; } catch { return ''; } })();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    fetch('/api/v1/auth/profile', { headers }).then(r => r.json())
+      .then(j => { if (j?.data) setIsProbation(j.data.employmentType === 'PROBATION'); })
+      .catch(() => undefined);
     fetch('/api/v1/leaves/my-balance', { headers }).then(r => r.json()).then(j => {
       if (j?.data) {
         const granted = Number(j.data.granted || 0);
@@ -314,13 +320,26 @@ export const LeavesPage: React.FC = () => {
             <Download className="h-4 w-4" />
             Xuất sổ phép
           </Button>
-          <Button variant="primary" size="md" onClick={() => navigate('/attendance/requests', { state: { openCreate: 'LEAVE' } })}
-            title="Mở form xin nghỉ phép — số dư còn lại hiện ngay trong form">
+          <Button variant="primary" size="md" disabled={isProbation}
+            onClick={() => navigate('/attendance/requests', { state: { openCreate: 'LEAVE' } })}
+            title={isProbation
+              ? 'Nhân viên thử việc chưa được hưởng phép năm — chưa thể xin nghỉ phép'
+              : 'Mở form xin nghỉ phép — số dư còn lại hiện ngay trong form'}>
             <CalendarPlus className="h-4 w-4" />
             Xin nghỉ phép
           </Button>
         </div>
       </div>
+
+      {isProbation && (
+        <div className="flex items-start gap-2.5 rounded-[13px] border border-status-warn-line bg-status-warn-soft p-3 text-xs leading-relaxed text-status-warn shadow-2xs">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <div className="font-bold">Bạn đang trong thời gian thử việc</div>
+            <p className="mt-0.5">Chưa được cộng phép năm và chưa thể xin nghỉ phép. Quỹ phép sẽ được cộng bù từ ngày vào làm khi bạn được chuyển chính thức.</p>
+          </div>
+        </div>
+      )}
 
       {/* Luật phép tồn — mockup `.notice` */}
       <div className="flex items-start gap-2.5 rounded-[13px] border border-status-warn-line bg-status-warn-soft p-3 text-xs leading-relaxed text-status-warn shadow-2xs">

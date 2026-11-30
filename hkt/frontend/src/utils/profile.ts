@@ -13,6 +13,9 @@ export interface MyProfile {
   managerCode?: string | null;
   managerName?: string | null;
   hireDate?: string | null;
+  /** OFFICIAL | PROBATION — nhân viên thử việc chưa có phép năm và chưa tham gia OKR. */
+  employmentType?: 'OFFICIAL' | 'PROBATION' | null;
+  officialDate?: string | null;
   status?: string | null;
   faceEnrolled?: boolean;
   mustChangePassword?: boolean;

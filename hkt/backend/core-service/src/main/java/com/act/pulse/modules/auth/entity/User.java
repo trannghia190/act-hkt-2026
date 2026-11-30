@@ -85,6 +85,23 @@ public class User extends BaseEntity {
     @Column(name = "joined_date")
     private LocalDate joinedDate;
 
+    /**
+     * Loại lao động: OFFICIAL (chính thức) | PROBATION (thử việc).
+     * Nhân viên thử việc chưa được cộng phép năm, chưa tạo đơn nghỉ phép và chưa tham gia OKR.
+     * Dữ liệu cũ null được coi là OFFICIAL.
+     */
+    @Column(name = "employment_type", length = 20)
+    private String employmentType;
+
+    /** Ngày chính thức (kết thúc thử việc); null khi còn thử việc. */
+    @Column(name = "official_date")
+    private LocalDate officialDate;
+
+    /** True khi đang trong thời gian thử việc. */
+    public boolean isProbation() {
+        return "PROBATION".equalsIgnoreCase(employmentType);
+    }
+
     /** pending_activation | active | locked | inactive */
     @Column(name = "status", length = 30)
     @Builder.Default

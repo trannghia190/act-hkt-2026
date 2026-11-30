@@ -23,6 +23,8 @@ interface Employee {
   approvalChain?: string;
   hireDate?: string;
   joinDate?: string;
+  employmentType?: 'OFFICIAL' | 'PROBATION';
+  officialDate?: string;
   seniorityYears?: number;
   seniorityMonths?: number;
   seniorityDays?: string;
@@ -54,6 +56,7 @@ interface OnboardPreview {
   totalAnnualDays: number;
   nextSeniorityDate: string;
   isFuture: boolean;
+  probation?: boolean;
 }
 
 /**
@@ -117,6 +120,7 @@ export const EmployeeManagementPage: React.FC = () => {
     role: 'EMPLOYEE' as const,
     password: generateRandomPassword(),
     joinedDate: todayISO(),
+    employmentType: 'OFFICIAL' as 'OFFICIAL' | 'PROBATION',
   });
   // Xem trước thâm niên & quỹ phép theo ngày onboard (tính ở backend, cùng rule với lúc tạo).
   const [onboardPreview, setOnboardPreview] = useState<OnboardPreview | null>(null);
@@ -131,6 +135,7 @@ export const EmployeeManagementPage: React.FC = () => {
       role: 'EMPLOYEE' as const,
       password: generateRandomPassword(),
       joinedDate: todayISO(),
+      employmentType: 'OFFICIAL' as 'OFFICIAL' | 'PROBATION',
     });
     setAddError(null);
     setOnboardPreview(null);
@@ -435,7 +440,11 @@ export const EmployeeManagementPage: React.FC = () => {
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      const params = new URLSearchParams({ joinedDate: newEmp.joinedDate, role: newEmp.role });
+      const params = new URLSearchParams({
+        joinedDate: newEmp.joinedDate,
+        role: newEmp.role,
+        employmentType: newEmp.employmentType,
+      });
       fetch(`/api/v1/admin/users/onboard-preview?${params.toString()}`, {
         headers: getAuthHeaders(), signal: ctrl.signal,
       })
@@ -444,7 +453,7 @@ export const EmployeeManagementPage: React.FC = () => {
         .catch(() => { /* giữ preview cũ nếu lỗi mạng */ });
     }, 250);
     return () => { clearTimeout(timer); ctrl.abort(); };
-  }, [isAddModalOpen, newEmp.joinedDate, newEmp.role]);
+  }, [isAddModalOpen, newEmp.joinedDate, newEmp.role, newEmp.employmentType]);
 
   // Nhóm đầu tiên trong DB làm giá trị mặc định cho form (không hard-code tên nhóm).
   useEffect(() => {
@@ -501,6 +510,7 @@ export const EmployeeManagementPage: React.FC = () => {
           role: newEmp.role,
           password: pass,
           joinedDate: newEmp.joinedDate,
+          employmentType: newEmp.employmentType,
         }),
       });
 
@@ -529,6 +539,7 @@ export const EmployeeManagementPage: React.FC = () => {
           role: 'EMPLOYEE' as const,
           password: generateRandomPassword(),
           joinedDate: todayISO(),
+          employmentType: 'OFFICIAL' as 'OFFICIAL' | 'PROBATION',
         });
         fetchEmployees();
       } else {
@@ -656,6 +667,31 @@ export const EmployeeManagementPage: React.FC = () => {
       fetchActiveUsers();
     } catch {
       setAddError('Không kết nối được tới máy chủ — nhân viên chưa được đánh dấu nghỉ việc.');
+    }
+  };
+
+  // Chuyển nhân viên thử việc sang chính thức — backend cộng bù phép từ ngày onboard.
+  const handleConvertToOfficial = async (emp: Employee) => {
+    if (!window.confirm(
+      `Chuyển ${emp.fullName} (${emp.employeeCode}) sang chính thức?\n\n`
+      + `• Hệ thống cộng bù phép năm từ ngày vào làm.\n`
+      + `• Nhân viên bắt đầu được tạo đơn nghỉ phép và tham gia OKR.`,
+    )) return;
+    try {
+      const res = await fetch(`/api/v1/admin/users/${emp.id}/convert-to-official`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAddError(json.message || 'Không chuyển được nhân viên sang chính thức');
+        return;
+      }
+      showToast(json.message || `Đã chuyển ${emp.fullName} sang chính thức.`);
+      fetchEmployees();
+    } catch {
+      setAddError('Không kết nối được tới máy chủ — nhân viên chưa được chuyển chính thức.');
     }
   };
 
@@ -1110,6 +1146,7 @@ export const EmployeeManagementPage: React.FC = () => {
                         {emp.status === 'PENDING_ACTIVATION' && <Badge variant="warn">Chưa kích hoạt</Badge>}
                         {emp.status === 'LOCKED' && <Badge variant="danger">Đang khoá</Badge>}
                         {emp.status === 'INACTIVE' && <Badge variant="gray">Ngừng</Badge>}
+                        {emp.employmentType === 'PROBATION' && <Badge variant="warn">Thử việc</Badge>}
                         {emp.mustChangePassword && (
                           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-status-warn-line bg-status-warn-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-warn" title="Bắt buộc đổi mật khẩu lần đầu">
                             <Key className="h-3 w-3" />
@@ -1179,6 +1216,17 @@ export const EmployeeManagementPage: React.FC = () => {
                           </button>
                         ) : (
                           <>
+                            {emp.employmentType === 'PROBATION' && (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertToOfficial(emp)}
+                                className="px-2.5 py-1 rounded-lg bg-status-ok-soft hover:bg-status-ok hover:text-on-ok text-status-ok border border-status-ok-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
+                                title="Kết thúc thử việc: chuyển sang chính thức, cộng bù phép năm và mở quyền nghỉ phép/OKR"
+                              >
+                                <UserCheck className="w-3 h-3 text-status-ok group-hover:text-canvas" />
+                                <span>Chuyển chính thức</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleResign(emp)}
@@ -1612,6 +1660,11 @@ export const EmployeeManagementPage: React.FC = () => {
                     <strong className="text-accent text-sm">{onboardPreview.totalAnnualDays} ngày</strong>
                   </div>
                 </div>
+                {onboardPreview.probation && (
+                  <div className="text-[10px] font-semibold text-status-warn">
+                    Đang thử việc — chưa cộng phép năm; quỹ phép chỉ gồm phép thâm niên.
+                  </div>
+                )}
                 <div className="text-[10px] text-ink-muted">
                   {onboardPreview.isFuture
                     ? 'Ngày vào làm ở tương lai — phép chỉ bắt đầu tích lũy từ tháng onboard.'
@@ -1654,6 +1707,21 @@ export const EmployeeManagementPage: React.FC = () => {
                   <option value="HR_MANAGER">HR_MANAGER (Trưởng/phó phòng Nhân sự)</option>
                   <option value="ADMIN">ADMIN (Quản trị toàn quyền)</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-ink mb-1">Loại Nhân Viên</label>
+                <select
+                  value={newEmp.employmentType}
+                  onChange={(e) => setNewEmp({ ...newEmp, employmentType: e.target.value as 'OFFICIAL' | 'PROBATION' })}
+                  className="w-full text-xs p-2.5 rounded-lg border border-line bg-canvas text-ink focus:outline-none focus:border-accent font-bold"
+                >
+                  <option value="OFFICIAL">Chính thức</option>
+                  <option value="PROBATION">Thử việc</option>
+                </select>
+                <span className="text-[10px] text-ink-muted mt-0.5 block">
+                  * Thử việc: chưa cộng phép năm, chưa được nghỉ phép và chưa tham gia OKR cho tới khi chuyển chính thức.
+                </span>
               </div>
             </div>
 
