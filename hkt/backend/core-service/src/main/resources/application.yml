@@ -17,6 +17,12 @@ spring:
   application:
     name: pulse-core-service
 
+  # Một múi giờ nghiệp vụ cho toàn hệ thống (UTC+7). JVM default được đặt trong
+  # PulseApplication.main; ở đây khai báo thêm cho Jackson và tầng JDBC/Hibernate
+  # để thời gian ghi/đọc DB và serialize JSON luôn cùng một múi giờ.
+  jackson:
+    time-zone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
+
   servlet:
     multipart:
       enabled: true
@@ -40,6 +46,8 @@ spring:
       hibernate:
         format_sql: true
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          time_zone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
 
   flyway:
     enabled: true
@@ -78,6 +86,8 @@ spring:
           writetimeout: 8000
 
 app:
+  # Múi giờ nghiệp vụ mặc định (+7). Đặt APP_TIMEZONE để đổi cho toàn hệ thống.
+  timezone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
   notification:
     # Tự động xoá thông báo ĐÃ ĐỌC cũ hơn số ngày này; chưa đọc luôn được giữ.
     retention-days: ${NOTIFICATION_RETENTION_DAYS:90}

@@ -7,6 +7,7 @@ import { RuleFieldEditor } from './RuleFieldEditor';
 import { OfficeLocationMap } from './OfficeLocationMap';
 import { RuleValueSummary } from './RuleValueSummary';
 import { fieldMeta, formatFieldValue } from './ruleFieldMeta';
+import { todayLocalIso } from '../../../utils/format.utils';
 
 interface RuleApi {
   ruleKey: string;
@@ -60,7 +61,7 @@ export const RuleEnginePage: React.FC = () => {
   const [editing, setEditing] = useState<RuleApi | null>(null);
   const [formValues, setFormValues] = useState<Record<string, any>>({});
   const [reason, setReason] = useState('');
-  const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
+  const [effectiveDate, setEffectiveDate] = useState(todayLocalIso());
   const [saving, setSaving] = useState(false);
 
   const [historyRule, setHistoryRule] = useState<RuleApi | null>(null);
@@ -102,7 +103,7 @@ export const RuleEnginePage: React.FC = () => {
     }
     setFormValues(parsed && typeof parsed === 'object' ? parsed : {});
     setReason('');
-    setEffectiveDate(new Date().toISOString().slice(0, 10));
+    setEffectiveDate(todayLocalIso());
   };
 
   const saveRule = async () => {

@@ -4,6 +4,7 @@ import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
 import { Modal } from '../../../components/common/Modal';
 import { useAuth } from '../../../context/AuthContext';
+import { todayLocalIso } from '../../../utils/format.utils';
 import { AttendanceRequestItem } from './requestStore';
 import {
   AlertTriangle,
@@ -97,8 +98,8 @@ export const RequestsPage: React.FC = () => {
 
   const [newReq, setNewReq] = useState({
     type: 'LEAVE' as 'LEAVE' | 'WFH' | 'LATE_EARLY' | 'ADJUST',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
+    startDate: todayLocalIso(),
+    endDate: todayLocalIso(),
     duration: '1.0 ngày',
     leaveType: 'AL',
     reason: 'Việc cá nhân',
@@ -550,8 +551,8 @@ export const RequestsPage: React.FC = () => {
         setHalfDayPeriod('MORNING');
         setNewReq({
           type: 'LEAVE',
-          startDate: new Date().toISOString().split('T')[0],
-          endDate: new Date().toISOString().split('T')[0],
+          startDate: todayLocalIso(),
+          endDate: todayLocalIso(),
           duration: '1.0 ngày',
           leaveType: 'AL',
           reason: 'Việc cá nhân'

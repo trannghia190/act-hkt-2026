@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
+import { todayLocalIso } from '../../../utils/format.utils';
 
 interface DayRow {
   date: string;
@@ -136,7 +137,7 @@ const DayCell: React.FC<{
 };
 
 export const TeamSchedulePage: React.FC = () => {
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(todayLocalIso().slice(0, 7));
   const [view, setView] = useState<'week' | 'month'>('month');
   const [weekOffset, setWeekOffset] = useState(0);
   const [data, setData] = useState<any>(null);

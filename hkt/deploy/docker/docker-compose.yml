@@ -25,6 +25,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-pulse_db}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
+      TZ: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+    # Session timezone của Postgres phải trùng múi giờ nghiệp vụ để NOW()/CURRENT_DATE
+    # và các giá trị mặc định không lệch so với thời gian Java ghi vào.
+    command: ["postgres", "-c", "timezone=${APP_TIMEZONE:-Asia/Ho_Chi_Minh}"]
     ports:
       # Production: PUBLISH_HOST=127.0.0.1 để DB không lộ ra internet.
       - "${PUBLISH_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
@@ -63,6 +67,9 @@ services:
     ports:
       - "${PUBLISH_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
     environment:
+      # Múi giờ nghiệp vụ dùng chung cho JVM, cron và JDBC (mặc định UTC+7).
+      TZ: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pulse_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
@@ -111,6 +118,8 @@ services:
     ports:
       - "${PUBLISH_HOST:-127.0.0.1}:${AI_PORT:-8000}:8000"
     environment:
+      # Python dùng datetime.now() theo giờ địa phương của container → phải cùng +7.
+      TZ: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
       # Mật khẩu production nên là chuỗi URL-safe (script sinh hex) vì nằm trong URL.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres123}@postgres:5432/${POSTGRES_DB:-pulse_db}
       # Dùng chung với core-service để xác thực JWT người dùng & token nội bộ.
