@@ -101,12 +101,13 @@ public class OKRPhaseDeadlineReminderJob {
                     int pendingTotal = 0;
                     for (OKRReview r : reviews) {
                         // cùng điều kiện với API tự đánh giá / chấm điểm
-                        if (!management.isCurrentlyApproved(r)) continue;
+                        if (!management.isEffectivelyApproved(r)) continue;
                         if (!management.selfAssessed(r) || (r.getCurrentStep() != null && r.getCurrentStep() < 3)) {
                             pendingTotal++;
                             sent += send(r.getUserId(), type, daysLeft, "Sắp hết hạn tự đánh giá cuối năm",
                                     when + " để nộp đánh giá cuối năm (thành tựu công việc, thành tựu con người, định hướng năm sau).", "/okr/my-okr?section=assessment");
-                        } else if (!management.managerAssessed(r) && r.getManagerId() != null) {
+                        } else if (!management.isTopLevelReview(r)
+                                && !management.managerAssessed(r) && r.getManagerId() != null) {
                             pendingTotal++;
                             pendingByManager.merge(r.getManagerId(), 1, Integer::sum);
                         }

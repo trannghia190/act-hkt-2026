@@ -70,6 +70,7 @@ const statusLabel = (status: string) => {
   if (status === 'DA_HOAN_TAT') return 'Đã chấm xong';
   if (status === 'CHO_QL_CHAM') return 'Chờ QL chấm';
   if (status === 'CHUA_CO_OKR') return 'Chưa có OKR được duyệt';
+  if (status === 'CHO_TRINH_CAP_CAO') return 'Chờ trình cấp cao';
   return 'Chưa tự đánh giá';
 };
 
@@ -81,7 +82,7 @@ const WIDGET_ANCHOR: Record<string, string> = {
   risks: '#risk-list',
 };
 
-const statusVariant = (status: string) => status === 'DA_HOAN_TAT' ? 'ok' : status === 'CHO_QL_CHAM' ? 'warn' : 'gray';
+const statusVariant = (status: string) => status === 'DA_HOAN_TAT' ? 'ok' : status === 'CHO_QL_CHAM' ? 'warn' : status === 'CHO_TRINH_CAP_CAO' ? 'info' : 'gray';
 
 export const OKRReportsPage: React.FC = () => {
   const [data, setData] = useState<SummaryData | null>(null);
@@ -385,6 +386,7 @@ export const OKRReportsPage: React.FC = () => {
                 <option value="CHUA_CO_OKR">Chưa có OKR được duyệt</option>
                 <option value="CHUA_TU_DANH_GIA">Chưa tự đánh giá</option>
                 <option value="CHO_QL_CHAM">Chờ QL chấm</option>
+                <option value="CHO_TRINH_CAP_CAO">Chờ trình cấp cao</option>
                 <option value="DA_HOAN_TAT">Đã chấm xong</option>
               </select>
             </div>

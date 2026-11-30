@@ -46,7 +46,7 @@ public class OKRCheckInController {
     private String blockReason(OKRReview review, OKRCycle cycle) {
         if (cycle == null) return "Chưa có chu kỳ OKR";
         if (review == null) return "Chưa có hồ sơ OKR để check-in";
-        if (!management.isCurrentlyApproved(review)) {
+        if (!management.isEffectivelyApproved(review)) {
             return "OKR chưa được duyệt hoặc đang mở sửa — chỉ check-in trên bộ mục tiêu đang ở trạng thái đã duyệt";
         }
         if (phaseService.updateWindow(cycle, review) == null) {

@@ -42,10 +42,40 @@ public class OKRManagementService {
         return CurrentUser.isHr();
     }
 
+    /** Role được duyệt/chấm OKR toàn công ty. HR nghiệp vụ không còn quyền này. */
+    public boolean isGlobalOkrReviewer(User actor) {
+        if (actor == null) return false;
+        String role = Roles.normalize(actor.getRole());
+        return Roles.ADMIN.equals(role) || Roles.HR_MANAGER.equals(role) || Roles.HR_LEGACY.equals(role);
+    }
+
+    /**
+     * Quản lý cấp cao nhất trong luồng OKR: role MANAGER/HR_MANAGER và không còn quản lý
+     * trực tiếp, hoặc quản lý trực tiếp chỉ là tài khoản ADMIN (ngoài luồng OKR).
+     */
+    public boolean isTopLevelOwner(User owner) {
+        if (owner == null || !Roles.isPeopleManager(owner.getRole())) return false;
+        if (owner.getManagerId() == null) return true;
+        User manager = userRepository.findById(owner.getManagerId()).orElse(null);
+        return manager == null || Roles.isAdmin(manager.getRole());
+    }
+
+    public boolean isTopLevelReview(OKRReview review) {
+        if (review == null) return false;
+        return isTopLevelOwner(userRepository.findById(review.getUserId()).orElse(null));
+    }
+
+    /** OKR có hiệu lực "đã duyệt": duyệt thật, hoặc top-level đã gửi lên cấp cao. */
+    public boolean isEffectivelyApproved(OKRReview review) {
+        if (isCurrentlyApproved(review)) return true;
+        return review != null && isTopLevelReview(review) && reachedManager(review);
+    }
+
     public boolean canManage(OKRReview review, User actor) {
         if (review == null || actor == null) return false;
-        if (isHrOrAdmin()) return true;
-        return actor.getId().equals(review.getManagerId());
+        if (actor.getId().equals(review.getUserId())) return false;
+        if (actor.getId().equals(review.getManagerId())) return true;
+        return isGlobalOkrReviewer(actor);
     }
 
     // ------------------------------------------------------------------ rules
@@ -69,7 +99,7 @@ public class OKRManagementService {
 
     public void requireManager(OKRReview review, User actor) {
         if (!canManage(review, actor)) {
-            throw OKRRuleException.forbidden("Chỉ Quản lý trực tiếp của nhân viên hoặc HR mới được thực hiện thao tác này");
+            throw OKRRuleException.forbidden("Chỉ Quản lý trực tiếp, Trưởng phòng Nhân sự hoặc Admin mới được thực hiện thao tác này");
         }
     }
 
@@ -112,7 +142,7 @@ public class OKRManagementService {
         OKRCycle cycle = phaseService.cycle(year).orElse(null);
         if (cycle == null) return null;
         OKRReview review = reviewRepository.findByUserIdAndCycleYear(userId, year).orElse(null);
-        if (!isCurrentlyApproved(review)) return null;
+        if (!isEffectivelyApproved(review)) return null;
         if (phaseService.updateWindow(cycle, review) == null) return null;
 
         List<OKRItem> items = activeItems(review.getId());
@@ -224,7 +254,7 @@ public class OKRManagementService {
             String reason = phaseService.employeeWindowBlockReason(cycle, OKRPhaseService.FINAL, review);
             return reason != null ? reason : "Chỉ tự chấm điểm trong phase Đánh giá cuối năm";
         }
-        if (!isCurrentlyApproved(review)) return "OKR chưa được duyệt hoặc đang mở sửa — cần Quản lý duyệt lại trước khi tự chấm";
+        if (!isEffectivelyApproved(review)) return "OKR chưa được duyệt hoặc đang mở sửa — cần Quản lý duyệt lại trước khi tự chấm";
         if (managerAssessed(review)) return "Quản lý đã chấm điểm — không sửa tự đánh giá được nữa";
         return null;
     }
@@ -236,16 +266,19 @@ public class OKRManagementService {
                 ? OKRPhaseService.FINAL : null;
     }
 
-    /** Người đang làm việc (trừ ADMIN/HR_ADMIN, trừ tài khoản chưa kích hoạt/nghỉ) chưa có OKR trong năm. */
+    /** Người đang làm việc (trừ ADMIN, trừ tài khoản chưa kích hoạt/nghỉ) chưa có OKR trong năm. */
     public long pendingNoOkrCount(int year) {
-        // Hồ sơ được tạo tự động đầu kỳ → "chưa có OKR" = chưa có bộ mục tiêu nào được Quản lý duyệt
+        // Hồ sơ được tạo tự động đầu kỳ → "chưa có OKR" = chưa có bộ mục tiêu nào được Quản lý duyệt.
+        // Top-level đã gửi cấp cao được coi là đã có OKR dù không có bước Quản lý duyệt trong hệ thống.
         Set<UUID> approved = new HashSet<>();
-        for (OKRReview r : reviewRepository.findByCycleYear(year)) if (r.getLockedAt() != null) approved.add(r.getUserId());
+        for (OKRReview r : reviewRepository.findByCycleYear(year)) {
+            if (r.getLockedAt() != null || (isTopLevelReview(r) && reachedManager(r))) approved.add(r.getUserId());
+        }
         long count = 0;
         for (User u : userRepository.findAll()) {
             if (approved.contains(u.getId())) continue;
             if (!"ACTIVE".equalsIgnoreCase(u.getStatus())) continue;
-            if (Roles.isHrLike(u.getRole())) continue;
+            if (Roles.isAdmin(u.getRole())) continue;
             count++;
         }
         return count;
@@ -253,6 +286,7 @@ public class OKRManagementService {
 
     public long pendingManagerAssessmentCount(int year) {
         return reviewRepository.findByCycleYear(year).stream()
+                .filter(r -> !isTopLevelReview(r))
                 .filter(r -> !"DA_HOAN_TAT".equals(assessmentStatus(r)))
                 .count();
     }
@@ -430,8 +464,13 @@ public class OKRManagementService {
     }
 
     public String assessmentStatus(OKRReview review) {
+        if (review == null) return "CHUA_CO_OKR";
+        // Top-level không có bước Quản lý duyệt trong hệ thống — đã gửi là chờ HR trình cấp cao.
+        if (isTopLevelReview(review)) {
+            return reachedManager(review) ? "CHO_TRINH_CAP_CAO" : "CHUA_CO_OKR";
+        }
         // Chưa có bộ OKR được duyệt (hồ sơ nháp tự tạo đầu kỳ, đang soạn, đang chờ duyệt lần đầu)
-        if (review == null || review.getLockedAt() == null) return "CHUA_CO_OKR";
+        if (review.getLockedAt() == null) return "CHUA_CO_OKR";
         if (!selfAssessed(review)) return "CHUA_TU_DANH_GIA";
         if (!managerAssessed(review)) return "CHO_QL_CHAM";
         return "DA_HOAN_TAT";
@@ -669,6 +708,29 @@ public class OKRManagementService {
         notificationDispatcher.dispatch(
                 eventKey != null && !eventKey.isBlank() ? eventKey : type,
                 userId, title, content, type, priority, actionUrl, null);
+    }
+
+    /** Top-level không có quản lý duyệt → báo HR_MANAGER/Admin; còn lại báo quản lý trực tiếp. */
+    public void notifyOkrReviewers(OKRReview review, String title, String content, String type, String actionUrl) {
+        if (review == null) return;
+        if (isTopLevelReview(review)) {
+            for (User u : userRepository.findByRoleIn(List.of(Roles.ADMIN, Roles.HR_MANAGER, Roles.HR_LEGACY))) {
+                if (!"ACTIVE".equalsIgnoreCase(u.getStatus())) continue;
+                if (u.getId().equals(review.getUserId())) continue;
+                notify(u.getId(), title, content, type, "MEDIUM", actionUrl, null);
+            }
+            return;
+        }
+        notify(review.getManagerId(), title, content, type, "MEDIUM", actionUrl, null);
+    }
+
+    /** Báo cho nhóm HR khi nhân sự chưa được gán Quản lý trực tiếp. */
+    public void notifyHrUsers(UUID excludeUserId, String title, String content, String type, String actionUrl) {
+        for (User u : userRepository.findByRoleIn(Roles.HR_LIKE)) {
+            if (!"ACTIVE".equalsIgnoreCase(u.getStatus())) continue;
+            if (u.getId().equals(excludeUserId)) continue;
+            notify(u.getId(), title, content, type, "MEDIUM", actionUrl, null);
+        }
     }
 
     private String nullToEmpty(String value) {
