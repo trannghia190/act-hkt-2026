@@ -477,8 +477,8 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 2 · BÀI TOÁN ═══════════ -->
 <section class="scene" data-title="Bài toán thật">
   <div class="eyebrow an" style="--d:.05s">Bối cảnh</div>
-  <h1 class="hero sm an" style="--d:.12s">Bốn điểm đau, mỗi điểm một con số</h1>
-  <p class="lede an" style="--d:.2s">Không phải đau điểm giả — đây là những gì lấy từ chính quy trình công ty đang chạy.</p>
+  <h1 class="hero sm an" style="--d:.12s">Mỗi tháng công ty mất <em>160 thao tác</em> chấm công và <em>2 ngày</em> gộp bảng lương</h1>
+  <p class="lede an" style="--d:.2s">Đây không phải đau điểm giả. Đây là những con số lấy từ chính quy trình các anh/chị đang chạy.</p>
   <div class="counters" style="margin-top:46px;">
     <div class="ctr an" style="--d:.34s">
       <div class="n"><span class="count" data-to="160">0</span></div>
@@ -501,6 +501,10 @@ table.t tbody tr { opacity: 0; }
       <div class="d">Review cuối năm không có lịch sử ai sửa gì</div>
     </div>
   </div>
+  <div class="an" style="--d:.64s;margin-top:20px;font-size:12.5px;color:rgb(var(--ink-muted));line-height:1.6;">
+    Nguồn: chấm công 2 lần/ngày × 4 thao tác × 20 ngày làm việc · kỳ lương gộp từ 37 file Excel của các nhóm ·
+    OKR đánh giá 2 vòng mỗi năm
+  </div>
   <div class="spacer"></div>
   <div class="ba an" style="--d:.7s;margin-bottom:26px;">
     <div class="side before">
@@ -509,7 +513,8 @@ table.t tbody tr { opacity: 0; }
         Chấm công qua bảng Excel / app không ràng buộc<br />
         Quy định quota, hạn nộp nằm trong đầu HR<br />
         OKR ghi trên file, điểm chấm lệch nhau<br />
-        Không biết ai đã sửa gì, sửa lúc nào
+        Không biết ai đã sửa gì, sửa lúc nào<br />
+        Nhân viên phải gọi HR để hỏi "còn bao nhiêu phép"
       </div>
     </div>
     <div class="arrow">→</div>
@@ -519,18 +524,24 @@ table.t tbody tr { opacity: 0; }
         Chấm công 1 chạm, 5 lớp kiểm tra song song<br />
         19 quy định cấu hình bằng form, không gọi dev<br />
         Điểm OKR chấm 1–5 nguyên, điểm TB tự tính<br />
-        Mọi thao tác sửa dữ liệu công đều có dấu vết
+        Mọi thao tác sửa dữ liệu công đều có dấu vết<br />
+        Số dư phép hiện ngay, không phải tự cộng
       </div>
     </div>
   </div>
   <div class="scene-note" data-scene="1"><div class="tag">Lời dẫn</div>
-    "Đừng nói 'giảm 80% thao tác' ngay bây giờ. Người nghe chưa tin hệ thống — để họ tự thấy ở mấy cảnh sau rồi mới tổng kết."</div>
+    "Tôi muốn bắt đầu bằng bốn con số, vì đây là hệ thống nội bộ của chính công ty mình.<br /><br />
+    <b>160 thao tác</b> chấm công mỗi tháng cho mỗi người — 2 lần vào ra, 4 thao tác một lần, 20 ngày làm việc.<br />
+    <b>1–2 ngày</b> mỗi kỳ lương để gộp bảng công tay từ 37 file Excel của các nhóm.<br />
+    <b>Hàng chục tin nhắn</b> mỗi tuần — vì quy định quota, hạn nộp đơn nằm trong đầu HR, ai cũng phải hỏi lại một lần.<br />
+    <b>3–4 ngày</b> gộp file OKR mỗi cuối năm, và không có lịch sử ai sửa gì.<br /><br />
+    Bốn con số này là đo từ chính quy trình đang chạy — không phải ước lượng."</div>
 </section>
 
 <!-- ═══════════ CẢNH 3 · NHÂN VIÊN ═══════════ -->
 <section class="scene" data-title="Nhân viên">
   <div class="eyebrow an" style="--d:.05s">Vai trò 1 · Nhân viên — 136ACT</div>
-  <h1 class="hero sm an" style="--d:.12s">5 phút mỗi ngày × 22 ngày</h1>
+  <h1 class="hero sm an" style="--d:.12s">Anh Vũ chấm công 2 lần mỗi ngày — giờ còn <em>1 chạm</em></h1>
   <div class="grid2" style="margin-top:34px;grid-template-columns:1.25fr 1fr;align-items:center;gap:34px;">
     <div>
       <div class="frame ratio an from-left" style="--d:.24s">
@@ -551,13 +562,13 @@ table.t tbody tr { opacity: 0; }
       </div>
       <div class="trow" data-d="2">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">3</div>
-        <div class="tx">Biết còn bao nhiêu phép<small>vào menu → tìm số dư → tự cộng</small></div>
-        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">13.5 ngày hiện ngay</div>
+        <div class="tx">Biết còn bao nhiêu phép<small>vào menu → tìm số dư → tự cộng phép năm với phép tồn</small></div>
+        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">13.5 = năm 8.5 + tồn 5.0</div>
       </div>
       <div class="trow" data-d="3">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">4</div>
         <div class="tx">Báo đi muộn<small>điền 5 field, tự tính phút, tìm ngày</small></div>
-        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">đọc log thật, điền sẵn</div>
+        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">2 lần/tháng · 60′ · hạn 3 ngày</div>
       </div>
       <div class="trow" data-d="4">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">5</div>
@@ -566,6 +577,10 @@ table.t tbody tr { opacity: 0; }
       </div>
     </div>
   </div>
+  <div class="an" style="--d:.92s;margin-top:14px;font-size:12.5px;color:rgb(var(--ink-muted));line-height:1.6;">
+    Quota, hạn nộp, số phép — không phải con số em đặt ra, mà là <b style="color:rgb(var(--ink-2));">quy định HR đang áp dụng</b>,
+    lấy từ cùng một catalog mà trang nội quy hiển thị cho nhân viên.
+  </div>
   <div class="scene-note" data-scene="2"><div class="tag">Lời dẫn</div>
     "Story: anh Vũ — 136ACT, kỹ sư phần mềm. Mỗi ngày anh làm đúng 3 việc: chấm công vào, chấm công ra, và nhớ là mình còn 1 việc gì đó cần làm. Ảnh bên trái là bảng công thật của anh trong tháng 11."</div>
 </section>
@@ -573,7 +588,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 4 · CHẤM CÔNG 1 CHẠM — DEMO 5 LỚP ═══════════ -->
 <section class="scene" data-title="Chấm công 1 chạm">
   <div class="eyebrow an" style="--d:.05s">Vai trò 1 · Chấm công</div>
-  <h1 class="hero sm an" style="--d:.12s">Một nút. Năm lớp kiểm tra chạy cùng lúc.</h1>
+  <h1 class="hero sm an" style="--d:.12s">Bấm một lần — <em>5 lớp</em> tự kiểm tra, và biết ngay lớp nào chặn</h1>
   <div class="grid2" style="margin-top:30px;grid-template-columns:1fr 1.15fr;gap:36px;align-items:center;">
     <div>
       <div class="frame ratio an from-left" style="--d:.22s">
@@ -592,66 +607,71 @@ table.t tbody tr { opacity: 0; }
       <div class="layerstack" id="layers">
         <div class="layer" data-idx="0">
           <div class="ix">01</div>
-          <div class="tt">Thiết bị đã đăng ký<small>Fingerprint trình duyệt + model/OS — tối đa 2 máy, máy thứ 3 phải HR duyệt</small></div>
-          <div class="res">Chặn + hướng dẫn thêm thiết bị</div>
+          <div class="tt">Thiết bị đã đăng ký<small>Fingerprint trình duyệt + model/OS · tối đa 2 máy</small></div>
+          <div class="res">"Bạn đã dùng đủ 2 thiết bị — máy thứ 3 phải được HR duyệt"</div>
         </div>
         <div class="layer" data-idx="1">
           <div class="ix">02</div>
-          <div class="tt">Trong mạng nội bộ công ty<small>IP do server nhìn thấy (không tin IP client gửi) + BSSID WiFi</small></div>
-          <div class="res">Chặn — trừ ngày WFH đã duyệt</div>
+          <div class="tt">Trong mạng nội bộ công ty<small>IP do <b style="color:rgb(var(--ink-2));">server</b> nhìn thấy — không tin IP client gửi lên</small></div>
+          <div class="res">"Bạn đang ngoài mạng công ty — hãy nối Wi-Fi văn phòng"</div>
         </div>
         <div class="layer" data-idx="2">
           <div class="ix">03</div>
-          <div class="tt">Trong bán kính văn phòng<small>Haversine · mặc định 150m · sai số &gt; 100m cũng chặn</small></div>
-          <div class="res">Chặn + báo khoảng cách</div>
+          <div class="tt">Trong bán kính văn phòng<small>Haversine · mặc định 150m (cấu hình 50–5000m) · sai số &gt; 100m cũng chặn</small></div>
+          <div class="res">"Bạn đang cách văn phòng 820m (vượt quá bán kính cho phép 150m)"</div>
         </div>
         <div class="layer" data-idx="3">
           <div class="ix">04</div>
           <div class="tt">Đúng ca làm việc<small>Ca chuẩn + ca ngoại lệ theo nhóm / chức danh — có thứ tự ưu tiên</small></div>
-          <div class="res">Chặn + nói khung giờ ca</div>
+          <div class="res">"Ngoài khung giờ ca Văn phòng (08:30–17:30)"</div>
         </div>
         <div class="layer" data-idx="4">
           <div class="ix">05</div>
           <div class="tt">Khuôn mặt khớp hồ sơ<small>Camera trước + liveness + so khớp 1:1 · ngưỡng 85%</small></div>
-          <div class="res">Chặn · tối đa 3 lần/phiên</div>
+          <div class="res">"Khớp chính chủ 94%"</div>
         </div>
       </div>
       <div class="card-soft an" style="--d:1.15s;margin-top:20px;padding:17px 21px;">
         <div style="font-size:16px;font-weight:700;line-height:1.45;">
-          Bị chặn thì luôn biết <span style="color:rgb(var(--accent-dark));">lớp nào chặn</span> và
-          <span style="color:rgb(var(--accent-dark));">làm gì tiếp</span> — không phải "Chấm công thất bại" trơ trọi.
+          Mỗi lớp chặn đều kèm <span style="color:rgb(var(--accent-dark));">câu trả lời cụ thể</span> —
+          không bao giờ chỉ có "Chấm công thất bại".
+        </div>
+        <div style="margin-top:9px;font-size:13px;color:rgb(var(--ink-2));line-height:1.55;">
+          Vì người bị chặn mà không biết phải làm gì thì lần sau họ sẽ thử vòng khác — và đó là lúc gian lận xảy ra.
         </div>
       </div>
     </div>
   </div>
   <div class="scene-note" data-scene="3"><div class="tag">Lời dẫn</div>
-    "Em bấm nút một lần — 5 lớp này chạy song song. Có lớp nào đỏ là em biết ngay vì sao. <b>Chống gian lận không phải bằng cách chặn tất cả — mà bằng cách chặn đúng lớp và nói rõ lý do.</b>"</div>
+    "Đây là hệ thống khi anh Vũ bấm nút VÀO lúc 8:30 sáng. <b>Năm lớp này chạy cùng lúc</b> — anh không phải chờ từng lớp một.<br /><br />
+    Nếu anh chấm ngoài văn phòng, lớp GPS sẽ báo: 'Bạn đang cách văn phòng 820m, vượt quá bán kính cho phép 150m'. Nếu anh dùng máy thứ ba, lớp thiết bị sẽ báo: 'Máy thứ 3 phải được HR duyệt'.<br /><br />
+    Điểm tôi muốn nhấn ở đây: <b>anh luôn biết lớp nào chặn và phải làm gì tiếp</b>. Vì nếu anh bị chặn mà không hiểu vì sao, lần sau anh sẽ thử cách khác — và đó là lúc gian lận xảy ra."</div>
 </section>
 
 <!-- ═══════════ CẢNH 5 · QUẢN LÝ ═══════════ -->
 <section class="scene" data-title="Quản lý">
   <div class="eyebrow an" style="--d:.05s">Vai trò 2 · Quản lý — 05ACT</div>
-  <h1 class="hero sm an" style="--d:.12s">12 đơn mỗi tuần — 8/12 đơn giống nhau đúng một kiểu</h1>
+  <h1 class="hero sm an" style="--d:.12s">Chị Tùng duyệt 12 đơn mỗi tuần — giờ còn <em>2 thao tác</em></h1>
   <div class="grid2" style="margin-top:32px;grid-template-columns:1fr 1.1fr;gap:34px;align-items:center;">
     <div>
       <div class="ba an from-left" style="--d:.24s">
         <div class="side before">
           <div class="h">Trước</div>
           <div class="v">12 lần</div>
-          <div class="d">Duyệt tay từng đơn. Nhóm 15 người là mất cả buổi sáng.</div>
+          <div class="d">Duyệt tay từng đơn. Nhóm 15 người là mất cả buổi sáng.<br /><span style="font-size:13px;color:rgb(var(--ink-muted));">8/12 đơn thuộc cùng một kiểu.</span></div>
         </div>
         <div class="arrow">→</div>
         <div class="side after">
           <div class="h">Sau</div>
           <div class="v">2 thao tác</div>
-          <div class="d">Tick chọn nhiều → <b>Duyệt hàng loạt</b>. Ghi <b>1 dòng audit</b> cho cả lô.</div>
+          <div class="d">Tick chọn nhiều → <b>Duyệt hàng loạt</b>. Ghi <b>1 dòng audit</b> cho cả lô — không phải 12 dòng.</div>
         </div>
       </div>
       <div class="todo" id="todo-manager" style="margin-top:24px;">
         <div class="trow" data-d="0">
           <div class="dot" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));">✓</div>
           <div class="tx">Lịch nhóm<small>hỏi từng người → thấy vắng / WFH / phép của cả nhóm</small></div>
-          <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">có cảnh báo xung đột</div>
+          <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">4 tầng phân quyền</div>
         </div>
         <div class="trow" data-d="1">
           <div class="dot" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));">✓</div>
@@ -661,7 +681,7 @@ table.t tbody tr { opacity: 0; }
         <div class="trow" data-d="2">
           <div class="dot" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));">✓</div>
           <div class="tx">Tự duyệt đơn của mình<small>đơn quản lý cấp cao từng bị kẹt vô hình</small></div>
-          <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">có ghi log lý do</div>
+          <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">nhãn "Đơn của tôi"</div>
         </div>
         <div class="trow" data-d="3">
           <div class="dot" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));">✓</div>
@@ -682,7 +702,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 6 · HR ═══════════ -->
 <section class="scene" data-title="HR">
   <div class="eyebrow an" style="--d:.05s">Vai trò 3 · HR — 01HR</div>
-  <h1 class="hero sm an" style="--d:.12s">19 quy định, 1 bảng lương — và 1 bảng lương nữa</h1>
+  <h1 class="hero sm an" style="--d:.12s">Chị Trang không còn gọi dev mỗi khi công ty đổi quy định</h1>
   <div class="grid2" style="margin-top:32px;grid-template-columns:1.2fr 1fr;gap:34px;align-items:center;">
     <div class="frame ratio an from-left" style="--d:.24s">
       <img src="img/w-hr-timesheet.webp" alt="Bảng công HR" />
@@ -692,12 +712,12 @@ table.t tbody tr { opacity: 0; }
       <div class="trow" data-d="0">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">→</div>
         <div class="tx">Đổi quota / hạn nộp / bán kính GPS<small>gọi dev sửa code, chờ deploy</small></div>
-        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">19 form cấu hình</div>
+        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">19 quy định · 103 trường</div>
       </div>
       <div class="trow" data-d="1">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">→</div>
         <div class="tx">Sửa 1 ô sai trong bảng công<small>export → sửa Excel → import lại</small></div>
-        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">bấm thẳng vào ô</div>
+        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">ô tô đỏ + bắt lý do</div>
       </div>
       <div class="trow" data-d="2">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">→</div>
@@ -707,7 +727,7 @@ table.t tbody tr { opacity: 0; }
       <div class="trow" data-d="3">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">→</div>
         <div class="tx">Theo dõi ai sửa gì<small>không có</small></div>
-        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">audit append-only</div>
+        <div class="pill" style="background:rgb(var(--ok-soft));color:rgb(var(--ok));border-color:rgb(var(--ok-line));">2.204 dòng, xoá bị từ chối</div>
       </div>
       <div class="trow" data-d="4">
         <div class="dot" style="background:rgb(var(--accent-soft));color:rgb(var(--accent-dark));">→</div>
@@ -723,7 +743,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 7 · RULE ENGINE ═══════════ -->
 <section class="scene bgfx" data-title="Quy định cấu hình được">
   <div class="eyebrow an" style="--d:.05s">Quyết định thiết kế 1 / 4</div>
-  <h1 class="hero sm an" style="--d:.12s">Mọi quy định đều cấu hình được — không có gì hard-code</h1>
+  <h1 class="hero sm an" style="--d:.12s">Công ty đổi quy định hôm nay — <em>nhân viên thấy ngay hôm nay</em></h1>
   <div class="grid2" style="margin-top:26px;grid-template-columns:1fr 1.35fr;gap:30px;align-items:start;">
     <div>
       <div class="grid2" style="gap:14px;">
@@ -744,16 +764,16 @@ table.t tbody tr { opacity: 0; }
           <div style="margin-top:6px;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:rgb(var(--ink-muted));">Nguồn sự thật</div>
         </div>
       </div>
-      <div class="frame ratio an" style="--d:.5s;margin-top:16px;">
-        <img src="img/w-hr-rules.webp" alt="Bộ quy tắc" />
-        <div class="cap">Bộ quy tắc vận hành — <b>19 quy định</b>, mỗi quy định một form, có lịch sử phiên bản</div>
-      </div>
-      <div class="card-soft an" style="--d:.6s;margin-top:14px;padding:16px 20px;">
-        <div style="font-size:16.5px;font-weight:750;line-height:1.45;">
+      <div class="card-soft an" style="--d:.5s;margin-top:14px;padding:16px 20px;">
+        <div style="font-size:16px;font-weight:750;line-height:1.42;">
           Trong hệ thống này, <span style="color:rgb(var(--accent-dark));">HR không phải gọi dev</span>.
         </div>
-        <div style="margin-top:6px;font-size:13px;color:rgb(var(--ink-2));line-height:1.5;">
+        <div style="margin-top:7px;font-size:12.5px;color:rgb(var(--ink-2));line-height:1.5;">
           Quota, hạn chót, luật phép tồn, bán kính chấm công, thang điểm OKR — tất cả đều là một ô trên form.
+        </div>
+        <div style="margin-top:9px;font-size:12px;color:rgb(var(--ink-muted));line-height:1.55;">
+          Đổi xong có <b style="color:rgb(var(--ink-2));">ngày hiệu lực</b> · <b style="color:rgb(var(--ink-2));">lý do bắt buộc</b> ·
+          <b style="color:rgb(var(--ink-2));">lịch sử phiên bản</b> · <b style="color:rgb(var(--ink-2));">hoàn tác 1 chạm</b>.
         </div>
       </div>
     </div>
@@ -768,13 +788,31 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 8 · AI ═══════════ -->
 <section class="scene" data-title="AI chỉ 1 chỗ">
   <div class="eyebrow an" style="--d:.05s">Quyết định thiết kế 2 / 4</div>
-  <h1 class="hero sm an" style="--d:.12s">AI chỉ ở đúng 1 chỗ — và nói rõ giới hạn của nó</h1>
+  <h1 class="hero sm an" style="--d:.12s">Chúng tôi <em>không</em> dùng AI để quyết định lương cho ai</h1>
   <div class="grid2" style="margin-top:32px;gap:24px;align-items:stretch;">
     <div class="card an from-left" style="--d:.24s;padding:26px 28px;">
       <span class="chip chip-muted">Không dùng AI cho nghiệp vụ</span>
       <div style="margin-top:16px;font-size:15px;line-height:1.72;color:rgb(var(--ink-2));">
-        Toàn bộ quota · phép · duyệt · điểm OKR · báo cáo đều là <b style="color:rgb(var(--ink));">rule</b> →
-        tất định, truy vết được, luôn giải thích được, chạy tức thì.
+        Toàn bộ quota · phép · duyệt · điểm OKR · báo cáo đều là <b style="color:rgb(var(--ink));">rule</b>.
+        Không mô hình nào được hỏi ý kiến khi ai đó được duyệt hay bị chặn.
+      </div>
+      <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:baseline;gap:11px;font-size:13.5px;color:rgb(var(--ink-2));">
+          <span style="color:rgb(var(--ok));font-weight:800;">✓</span>
+          <span><b style="color:rgb(var(--ink));">Tất định</b> — cùng dữ liệu, cùng kết quả, không bao giờ khác nhau</span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:11px;font-size:13.5px;color:rgb(var(--ink-2));">
+          <span style="color:rgb(var(--ok));font-weight:800;">✓</span>
+          <span><b style="color:rgb(var(--ink));">Truy vết</b> — biết ai đổi quy định, lúc nào, vì lý do gì</span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:11px;font-size:13.5px;color:rgb(var(--ink-2));">
+          <span style="color:rgb(var(--ok));font-weight:800;">✓</span>
+          <span><b style="color:rgb(var(--ink));">Giải thích</b> — luôn có câu trả lời cho "vì sao tôi bị chặn"</span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:11px;font-size:13.5px;color:rgb(var(--ink-2));">
+          <span style="color:rgb(var(--ok));font-weight:800;">✓</span>
+          <span><b style="color:rgb(var(--ink));">Tức thì</b> — không tốn phí, không cần hạ tầng GPU</span>
+        </div>
       </div>
       <div class="card-soft" style="margin-top:18px;padding:16px 18px;">
         <div style="font-size:13.5px;line-height:1.68;color:rgb(var(--ink-2));">
@@ -794,26 +832,30 @@ table.t tbody tr { opacity: 0; }
         <b style="color:rgb(var(--ink));">Chỉ lưu vector đặc trưng, không lưu ảnh thô.</b>
       </div>
       <div style="margin-top:16px;padding:15px 17px;background:rgb(var(--accent-soft));border:1px solid rgb(var(--accent-line));border-radius:12px;font-size:13.5px;line-height:1.62;color:rgb(var(--ink));">
-        Mô hình chỉ trả về <b>một con số độ tương đồng</b>. Đạt hay không đạt là quyết định của rule,
-        không phải của mô hình. Không suy đoán hành vi, không chấm điểm nhân sự.
+        Mô hình chỉ trả về <b>một con số độ tương đồng</b> — ví dụ "khớp 94%".
+        <b>Đạt hay không đạt là quyết định của rule</b>, không phải của mô hình.
+        Không suy đoán hành vi, không chấm điểm nhân sự.
       </div>
     </div>
   </div>
   <div class="spacer"></div>
   <div class="card-soft an" style="--d:.5s;padding:22px 28px;border-left:3px solid rgb(var(--accent));">
     <div style="font-family:'Plus Jakarta Sans',Inter,sans-serif;font-weight:800;font-size:22px;line-height:1.42;">
-      Chúng tôi <span style="color:rgb(var(--accent-dark));">cố tình không</span> dùng AI cho nghiệp vụ.
-      AI chỉ làm một việc duy nhất: <span style="color:rgb(var(--accent-dark));">chứng minh người đứng trước camera là ai</span>.
+      AI làm đúng <span style="color:rgb(var(--accent-dark));">một việc</span>: chứng minh người đứng trước camera là ai.
+      Mọi quyết định còn lại — duyệt hay không, trừ công hay không, điểm mấy — <span style="color:rgb(var(--accent-dark));">do rule quyết</span>.
     </div>
   </div>
-  <div class="scene-note" data-scene="7"><div class="tag">Lời dẫn — điểm gây tin tưởng nhất</div>
-    "Nói chậm, nhấn <b>cố tình không</b>. Đây là câu ban giám khảo không kỳ vọng nghe — họ tưởng sẽ bị dăm AI vào mọi thứ. Nói thẳng giới hạn sẽ đổi được thiện cảm."</div>
+  <div class="scene-note" data-scene="7"><div class="tag">Lời dẫn</div>
+    "Có một câu hỏi tôi đoán là đã nghĩ trước khi tôi lên: <b>AI ở đâu trong hệ thống này?</b><br /><br />
+    Câu trả lời của chúng tôi là: <b>AI không quyết định gì cả.</b> Khi anh/chị duyệt một đơn, khi hệ thống trừ công, khi chấm điểm OKR — tất cả là rule, và rule thì tất định, truy vết được, luôn trả lời được câu 'vì sao tôi bị chặn'.<br /><br />
+    AI chỉ làm đúng một việc: chứng minh người đứng trước camera là ai. Mô hình trả về một con số — 'khớp 94%' — rồi <b>rule</b> quyết định đạt hay không đạt.<br /><br />
+    Tôi nói thẳng điều này vì dữ liệu ở đây đi thẳng vào bảng lương và đánh giá nhân sự. Ở đó, một câu trả lời sai có hậu quả thật."</div>
 </section>
 
 <!-- ═══════════ CẢNH 9 · FILE THẬT ═══════════ -->
 <section class="scene" data-title="Bám sát file thật">
   <div class="eyebrow an" style="--d:.05s">Quyết định thiết kế 3 / 4</div>
-  <h1 class="hero sm an" style="--d:.12s">Bám sát file thật của công ty — không bịa thêm quy trình</h1>
+  <h1 class="hero sm an" style="--d:.12s">File xuất ra <em>mở là chạy</em> trong phần mềm lương của công ty</h1>
   <div class="grid2" style="margin-top:30px;grid-template-columns:1.25fr 1fr;gap:34px;align-items:center;">
     <div class="card an from-left" style="--d:.24s;padding:0;overflow:hidden;">
       <table class="t">
@@ -839,7 +881,11 @@ table.t tbody tr { opacity: 0; }
       </div>
       <div class="card-soft an" style="--d:.5s;margin-top:16px;padding:18px 22px;border-left:3px solid rgb(var(--accent));">
         <div style="font-size:15.5px;font-weight:700;line-height:1.45;">
-          Những gì chỉ có trong hệ thống mà không có trong file gốc — <span style="color:rgb(var(--accent-dark));">đều là tiện ích, không phải nghiệp vụ.</span>
+          HR mở file là thấy <span style="color:rgb(var(--accent-dark));">đúng ký hiệu cũ</span> —
+          <span class="font-mono" style="font-size:13px;">R · AL · S · 1.00 · R/0.50</span> — không phải dịch lại.
+        </div>
+        <div style="margin-top:8px;font-size:13px;color:rgb(var(--ink-2));line-height:1.55;">
+          Giữ nguyên ký hiệu gốc = <b style="color:rgb(var(--ink));">zero training</b> cho người đọc file lương hằng tháng.
         </div>
       </div>
     </div>
@@ -882,7 +928,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 11 · ĐỘ PHỦ ═══════════ -->
 <section class="scene" data-title="Độ phủ nghiệp vụ">
   <div class="eyebrow an" style="--d:.05s">Độ phủ nghiệp vụ</div>
-  <h1 class="hero sm an" style="--d:.12s">Hai module + một nền tảng dùng chung</h1>
+  <h1 class="hero sm an" style="--d:.12s">Hai bài toán HR giao — <em>một hệ thống</em>, một tài khoản, một nhật ký</h1>
   <div class="grid3" style="margin-top:32px;">
     <div class="card an from-left" style="--d:.24s;padding:24px 26px;">
       <div style="font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:rgb(var(--accent));">Chấm công &amp; đơn từ</div>
@@ -942,7 +988,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 12 · GIAO DIỆN ═══════════ -->
 <section class="scene" data-title="Chất lượng giao diện">
   <div class="eyebrow an" style="--d:.05s">Chất lượng giao diện</div>
-  <h1 class="hero sm an" style="--d:.12s">Một hệ thống, ba theme — mobile là bố cục riêng</h1>
+  <h1 class="hero sm an" style="--d:.12s">Bảng 53 cột trên desktop, sang điện thoại là <em>danh sách 2 dòng</em></h1>
   <div class="grid3" style="margin-top:30px;">
     <figure class="an zoom" style="--d:.24s;margin:0;">
       <div class="frame ratio"><img src="img/w-light-rules.webp" alt="Ascend Clean" /></div>
@@ -990,7 +1036,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 13 · KIẾN TRÚC ═══════════ -->
 <section class="scene" data-title="Kiến trúc">
   <div class="eyebrow an" style="--d:.05s">Kiến trúc</div>
-  <h1 class="hero sm an" style="--d:.12s">Tách AI thành service riêng — vì nó là thứ duy nhất dùng mô hình</h1>
+  <h1 class="hero sm an" style="--d:.12s">AI nằm ở <em>service riêng</em> — để business không phụ thuộc vào nó</h1>
   <div class="grid2" style="margin-top:28px;grid-template-columns:1.2fr 1fr;gap:34px;align-items:center;">
     <div class="arch an from-left" style="--d:.24s">
       <div class="row" style="grid-template-columns:1fr;">
@@ -1063,7 +1109,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 14 · GIỚI HẠN ═══════════ -->
 <section class="scene" data-title="Giới hạn">
   <div class="eyebrow an" style="--d:.05s">Giới hạn — nói thẳng</div>
-  <h1 class="hero sm an" style="--d:.12s">Những chỗ chưa xong, và chúng tôi đã xử lý thế nào</h1>
+  <h1 class="hero sm an" style="--d:.12s">Có 2 chỗ chưa xong — và chúng tôi nói trước thay vì để anh/chị tìm</h1>
   <p class="lede an" style="--d:.2s">HR sẽ tự tìm ra những chỗ này. Nói trước thì giữ được lòng tin; để họ tìm ra thì mất.</p>
   <div class="card an" style="--d:.3s;margin-top:26px;padding:0;overflow:hidden;">
     <table class="t" style="font-size:14px;">
@@ -1104,7 +1150,7 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 15 · ROADMAP ═══════════ -->
 <section class="scene" data-title="Roadmap">
   <div class="eyebrow an" style="--d:.05s">Lộ trình</div>
-  <h1 class="hero sm an" style="--d:.12s">Đã chạy · P1 · P2 · P3</h1>
+  <h1 class="hero sm an" style="--d:.12s">20 ngày đã có hệ thống chạy thật — <em>phần còn lại là lộ trình</em></h1>
   <div class="flow" style="margin-top:40px;">
     <div class="step" style="--i:0"><div class="node">
       <span class="chip chip-ok">Đã chạy</span>
@@ -1177,11 +1223,11 @@ table.t tbody tr { opacity: 0; }
 <!-- ═══════════ CẢNH 16 · KẾT ═══════════ -->
 <section class="scene bgfx" data-title="Kết">
   <div class="eyebrow an" style="--d:.05s">Kết</div>
-  <h1 class="hero sm an" style="--d:.12s">Chúng tôi không xây một phần mềm đẹp</h1>
+  <h1 class="hero sm an" style="--d:.12s">Chúng tôi bỏ đi những bước mà công nghệ <em>không cần thiết phải giữ</em></h1>
   <div class="card-soft an" style="--d:.22s;margin-top:26px;padding:26px 30px;">
     <div style="font-family:'Plus Jakarta Sans',Inter,sans-serif;font-weight:800;font-size:23px;line-height:1.42;">
-      Chúng tôi đã lấy đúng quy trình các anh/chị đang chạy bằng tay —
-      và bỏ đi những bước mà công nghệ không cần thiết phải giữ.
+      Chúng tôi lấy đúng quy trình các anh/chị đang chạy bằng tay —
+      rồi bỏ đi những bước mà công nghệ không cần thiết phải giữ.
     </div>
   </div>
   <div class="finale" style="margin-top:26px;">

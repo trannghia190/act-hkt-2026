@@ -21,6 +21,19 @@ Ba câu hỏi phải trả lời được sau mỗi phần, nếu không phần 
 > **Nguyên tắc trình bày:** nói về **người dùng trước, công nghệ sau**.
 > Công nghệ chỉ được nhắc khi nó chứng minh được một lời hứa với người dùng.
 
+> **Nguyên tắc viết tiêu đề slide — quan trọng không kém:**
+> Tiêu đề phải là **thông điệp đang trình bày**, không phải **nhãn mô tả** và
+> không phải **chỉ dẫn cho người nói**.
+>
+> | ❌ Tiêu đề kiểu guide | ✅ Tiêu đề kiểu thông điệp |
+> |---|---|
+> | "AI chỉ ở đúng 1 chỗ — và nói rõ giới hạn của nó" | "Chúng tôi **không** dùng AI để quyết định lương cho ai" |
+> | "Quyết định 1: Mọi quy định đều cấu hình được" | "Công ty đổi quy định hôm nay — **nhân viên thấy ngay hôm nay**" |
+> | "Chấm công 5 lớp" | "Bấm một lần — **5 lớp** tự kiểm tra, và biết ngay lớp nào chặn" |
+>
+> Quy tắc kiểm tra: đọc tiêu đề một mình, không cần nhìn slide — có hiểu được
+> đang nói điều gì không? Nếu không, tiêu đề đó chưa xong.
+
 ---
 
 ## 1. Bố cục buổi trình chiếu (agenda đề xuất)
@@ -64,7 +77,7 @@ thuyết trình** (mỗi slide có sẵn lời dẫn) · nút **In / Xuất PDF*
 
 ---
 
-### Slide 2 — Bài toán thật (1 phút)
+### Slide 2 — Mỗi tháng công ty mất 160 thao tác chấm công và 2 ngày gộp bảng lương (1 phút)
 
 **Nội dung:**
 
@@ -84,7 +97,7 @@ mà HR dùng để tính lương tháng này."
 
 ---
 
-### Slide 3 — Nhân viên: 5 phút mỗi ngày × 22 ngày (1 phút)
+### Slide 3 — Anh Vũ chấm công 2 lần mỗi ngày — giờ còn 1 chạm (1 phút)
 
 **Story:** *"Anh Vũ — 136ACT, kỹ sư phần mềm. Mỗi ngày anh làm đúng 3 việc: chấm công
 vào, chấm công ra, và nhớ là mình còn 1 việc gì đó cần làm."*
@@ -102,7 +115,7 @@ chấm công xong biết chắc nó đã ghi đúng, không phải đi hỏi HR 
 
 ---
 
-### Slide 4 — Quản lý: 12 đơn/tuần (1 phút)
+### Slide 4 — Chị Tùng duyệt 12 đơn mỗi tuần — giờ còn 2 thao tác (1 phút)
 
 **Story:** *"Chị Tùng — 05ACT, trưởng nhóm. Mỗi tuần chị phải duyệt 12 đơn, và 8/12 đơn
 đó giống nhau đúng một kiểu."*
@@ -120,7 +133,7 @@ là mất cả buổi sáng. Bulk approve là thứ giải quyết đúng chỗ 
 
 ---
 
-### Slide 5 — HR: 19 quy định, 1 bảng lương (1 phút)
+### Slide 5 — Chị Trang không còn gọi dev mỗi khi công ty đổi quy định (1 phút)
 
 **Story:** *"Chị Trang — 01HR, HR Admin. Chị là người chịu điều chỉnh khi công ty đổi
 quy định, và là người gộp bảng công ra file lương."*
@@ -139,7 +152,7 @@ quy định, và là người gộp bảng công ra file lương."*
 
 ---
 
-### Slide 6 — Chấm công 1 chạm: 5 lớp xác thực (1 phút)
+### Slide 6 — Bấm một lần — 5 lớp tự kiểm tra, và biết ngay lớp nào chặn (1 phút)
 
 **Nội dung — 5 lớp chạy song song, trả về từng lớp kết quả:**
 
@@ -160,7 +173,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 7 — Quyết định 1: Mọi quy định đều cấu hình được, không hard-code (1 phút)
+### Slide 7 — Công ty đổi quy định hôm nay — nhân viên thấy ngay hôm nay (1 phút)
 
 **Nội dung:**
 
@@ -179,7 +192,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 8 — Quyết định 2: AI chỉ ở đúng 1 chỗ, và nói rõ giới hạn (1 phút)
+### Slide 8 — Chúng tôi KHÔNG dùng AI để quyết định lương cho ai (1 phút)
 
 **Nội dung:**
 
@@ -205,7 +218,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 9 — Quyết định 4: Bám sát file thật, không bịa thêm (1 phút)
+### Slide 9 — File xuất ra mở là chạy trong phần mềm lương của công ty (1 phút)
 
 **Nội dung — bảng đối chiếu "file gốc ↔ hệ thống":**
 
@@ -236,7 +249,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 11 — Độ phủ nghiệp vụ (1 phút)
+### Slide 11 — Hai bài toán HR giao — một hệ thống, một tài khoản, một nhật ký (1 phút)
 
 **Nội dung — 3 cột:**
 
@@ -258,7 +271,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 12 — Chất lượng giao diện (1 phút)
+### Slide 12 — Bảng 53 cột trên desktop, sang điện thoại là danh sách 2 dòng (1 phút)
 
 **Nội dung:** 3 ảnh theme + 2 ảnh điện thoại, kèm các con số đo được:
 
@@ -276,7 +289,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 13 — Kiến trúc (45 giây)
+### Slide 13 — AI nằm ở service riêng — để business không phụ thuộc vào nó (45 giây)
 
 **Nội dung — sơ đồ 5 khối:**
 
@@ -313,7 +326,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 14 — Giới hạn thành thật (1 phút) ← **ĐỪNG BỎ SLIDE NÀY**
+### Slide 14 — Có 2 chỗ chưa xong — và chúng tôi nói trước thay vì để anh/chị tìm (1 phút) ← **ĐỪNG BỎ**
 
 | Giai đoạn | Nội dung | Cam kết |
 |---|---|---|
@@ -324,7 +337,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 15 — Roadmap (45 giây)
+### Slide 15 — 20 ngày đã có hệ thống chạy thật — phần còn lại là lộ trình (45 giây)
 
 **Nội dung:**
 
@@ -340,7 +353,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 ---
 
-### Slide 16 — Kết (30 giây)
+### Slide 16 — Chúng tôi bỏ đi những bước mà công nghệ không cần thiết phải giữ (30 giây)
 
 **Nội dung:**
 
