@@ -186,6 +186,7 @@ export const EmployeeManagementPage: React.FC = () => {
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [sendActivationEmail, setSendActivationEmail] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
@@ -200,6 +201,17 @@ export const EmployeeManagementPage: React.FC = () => {
     } catch {
       return '';
     }
+  };
+
+  const handleSelectFile = (file: File | null) => {
+    if (!file) return;
+    const name = file.name.toLowerCase();
+    if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {
+      setImportError('Định dạng file không hợp lệ. Vui lòng chọn file Excel (.xlsx hoặc .xls)');
+      return;
+    }
+    setImportFile(file);
+    setImportError(null);
   };
 
   const handleDownloadTemplate = async () => {
@@ -248,10 +260,18 @@ export const EmployeeManagementPage: React.FC = () => {
         headers,
         body: formData,
       });
-      const json = await res.json();
-      if (!res.ok || json.code !== 200) {
-        throw new Error(json.message || 'Lỗi xử lý file Excel');
+
+      let json: any = {};
+      try {
+        json = await res.json();
+      } catch {
+        // Fallback nếu server trả mã lỗi không phải json
       }
+
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || `Lỗi máy chủ (${res.status}): Không thể xử lý file Excel`);
+      }
+
       setImportResult(json.data);
       if (json.data?.successCount > 0) {
         fetchEmployees();
@@ -2085,21 +2105,43 @@ export const EmployeeManagementPage: React.FC = () => {
                   Bước 2: Chọn File Excel Dữ Liệu Nhân Viên (.xlsx, .xls)
                 </label>
                 <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragging(false);
+                    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                      handleSelectFile(e.dataTransfer.files[0]);
+                    }
+                  }}
                   className={`border-2 border-dashed rounded-xl p-6 text-center transition-all ${
-                    importFile
+                    isDragging
+                      ? 'border-accent bg-accent/10 scale-[1.01]'
+                      : importFile
                       ? 'border-status-ok-line bg-status-ok-soft/40'
                       : 'border-line hover:border-accent bg-canvas/50'
                   }`}
                 >
                   <input
                     type="file"
-                    accept=".xlsx, .xls"
+                    accept=".xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
                     id="excel-file-upload"
                     className="hidden"
+                    onClick={(e) => {
+                      (e.target as HTMLInputElement).value = '';
+                    }}
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
-                        setImportFile(e.target.files[0]);
-                        setImportError(null);
+                        handleSelectFile(e.target.files[0]);
                       }
                     }}
                   />
@@ -2108,14 +2150,16 @@ export const EmployeeManagementPage: React.FC = () => {
                       htmlFor="excel-file-upload"
                       className="cursor-pointer flex flex-col items-center justify-center gap-2"
                     >
-                      <div className="w-12 h-12 rounded-full bg-surface border border-line flex items-center justify-center text-ink-muted hover:text-accent shadow-xs">
+                      <div className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors shadow-xs ${
+                        isDragging ? 'bg-accent/20 border-accent text-accent' : 'bg-surface border-line text-ink-muted hover:text-accent'
+                      }`}>
                         <UploadCloud className="h-6 w-6 text-accent" />
                       </div>
                       <span className="text-xs font-semibold text-ink">
-                        Bấm để chọn file hoặc kéo thả file Excel vào đây
+                        {isDragging ? 'Thả file Excel vào đây ngay' : 'Bấm để chọn file hoặc kéo thả file Excel vào đây'}
                       </span>
                       <span className="text-[11px] text-ink-muted">
-                        Hỗ trợ định dạng .xlsx, .xls (Dung lượng tối đa 15MB)
+                        Hỗ trợ định dạng .xlsx, .xls (Dung lượng tối đa 25MB)
                       </span>
                     </label>
                   ) : (
