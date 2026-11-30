@@ -104,8 +104,8 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
       return;
     }
 
-    if (!gmailUser.trim() || !appPassword.trim() || !targetEmail.trim()) {
-      alert('Vui lòng nhập đầy đủ Gmail gửi, Mật khẩu ứng dụng và Địa chỉ nhận thật!');
+    if (!gmailUser.trim() || !appPassword.trim()) {
+      alert('Vui lòng nhập đầy đủ Gmail gửi và Mật khẩu ứng dụng (Google App Password)!');
       return;
     }
 
@@ -133,36 +133,45 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
         throw new Error(configData.message || 'Lỗi lưu cấu hình SMTP');
       }
 
-      // Step 2: Send real test email
-      const testRes = await fetch('/api/v1/auth/test-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({
-          targetEmail: targetEmail.trim(),
-          message: testMessage.trim()
-        })
-      });
+      setIsConfigured(true);
+      setCurrentSender(gmailUser.trim());
 
-      const testData = await testRes.json();
-      if (testRes.ok && testData.data === true) {
-        setIsConfigured(true);
-        setCurrentSender(gmailUser.trim());
-        setResult({
-          success: true,
-          message: `✓ THÀNH CÔNG! Đã lưu cấu hình và gửi email thật tới ${targetEmail.trim()}. Hãy mở hòm thư Gmail của bạn để kiểm tra!`
-        });
-        // Refresh status to show updated lastConfigured info
-        fetch('/api/v1/auth/smtp-status', { headers: authHeaders })
-          .then(r => r.json())
-          .then(d => {
-            if (d?.data?.lastConfiguredAt) setLastConfiguredAt(d.data.lastConfiguredAt);
-            if (d?.data?.lastConfiguredBy) setLastConfiguredBy(d.data.lastConfiguredBy);
+      // Refresh status to show updated lastConfigured info
+      fetch('/api/v1/auth/smtp-status', { headers: authHeaders })
+        .then(r => r.json())
+        .then(d => {
+          if (d?.data?.lastConfiguredAt) setLastConfiguredAt(d.data.lastConfiguredAt);
+          if (d?.data?.lastConfiguredBy) setLastConfiguredBy(d.data.lastConfiguredBy);
+        })
+        .catch(() => {});
+
+      // Step 2: Send real test email if recipient email provided (Optional)
+      if (targetEmail.trim()) {
+        const testRes = await fetch('/api/v1/auth/test-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({
+            targetEmail: targetEmail.trim(),
+            message: testMessage.trim()
           })
-          .catch(() => {});
+        });
+
+        const testData = await testRes.json();
+        if (testRes.ok && testData.data === true) {
+          setResult({
+            success: true,
+            message: `✓ THÀNH CÔNG! Đã lưu cấu hình và gửi email thật tới ${targetEmail.trim()}. Hãy mở hòm thư Gmail của bạn để kiểm tra!`
+          });
+        } else {
+          setResult({
+            success: false,
+            message: `⚠️ Đã lưu cấu hình SMTP nhưng gửi thử thất bại: ${testData.message || 'Không thể xác thực với smtp.gmail.com:587. Vui lòng kiểm tra Mật khẩu ứng dụng (16 ký tự) và đảm bảo đã bật 2-Step Verification trên tài khoản Google.'}`
+          });
+        }
       } else {
         setResult({
-          success: false,
-          message: `✕ Gửi thất bại: ${testData.message || 'Không thể xác thực với smtp.gmail.com:587. Vui lòng kiểm tra Mật khẩu ứng dụng (16 ký tự) và đảm bảo đã bật 2-Step Verification trên tài khoản Google.'}`
+          success: true,
+          message: '✓ THÀNH CÔNG! Đã lưu cấu hình tài khoản Gmail gửi thông báo vào hệ thống.'
         });
       }
     } catch (err: any) {
@@ -356,16 +365,18 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
           </div>
 
           <div className="pt-2 border-t border-line">
-            <label className="block text-ink font-semibold mb-1">
-              Địa chỉ Gmail người nhận kiểm thử (Recipient Email thật) *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-ink font-semibold text-xs">
+                Địa chỉ Gmail người nhận kiểm thử (Recipient Email thật)
+              </label>
+              <span className="text-[11px] text-ink-muted italic">(Tùy chọn - Không bắt buộc)</span>
+            </div>
             <input
               type="email"
-              required
               disabled={!isHrOrAdmin}
               value={targetEmail}
               onChange={e => setTargetEmail(e.target.value)}
-              placeholder="Nhập email cá nhân thực tế của bạn để nhận thư (VD: sang.nguyen@gmail.com)"
+              placeholder="Nhập email cá nhân thực tế nếu muốn nhận thử (VD: sang.nguyen@gmail.com) - có thể để trống"
               className="w-full px-3 py-2 rounded-lg border border-line bg-surface text-ink text-xs disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -415,7 +426,11 @@ export const EnterpriseGmailModal: React.FC<EnterpriseGmailModalProps> = ({ isOp
                 Đóng
               </Button>
               <Button variant="primary" size="sm" type="submit" disabled={isLoading || isResetting || !isHrOrAdmin}>
-                {isLoading ? '⏳ Đang kết nối & gửi mail...' : '🚀 Lưu Cấu Hình & Gửi Thử Ngay'}
+                {isLoading
+                  ? '⏳ Đang xử lý...'
+                  : targetEmail.trim()
+                    ? '🚀 Lưu Cấu Hình & Gửi Thử Ngay'
+                    : '💾 Lưu Cấu Hình'}
               </Button>
             </div>
           </div>
