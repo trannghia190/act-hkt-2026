@@ -1,10 +1,11 @@
 import urllib.request
 import urllib.parse
 import json
+import os
 import time
 import sys
 
-BASE_URL = "http://localhost:8080/api/v1"
+BASE_URL = os.environ.get("ACT_API_BASE", "http://localhost:8080/api/v1")
 
 def api_call(method, endpoint, body=None, token=None):
     headers = {"Content-Type": "application/json"}
@@ -67,6 +68,26 @@ def test_lifecycle_and_reset():
     }, token=emp_token)
     assert status == 200, f"Change password failed: {changed}"
     print("PASS: Đổi mật khẩu thành công qua S01-A (đã gửi email thông báo xác nhận qua Gmail)")
+
+    # Hồi quy: đổi mật khẩu thu hồi mọi phiên cũ nhưng PHẢI cấp ngay phiên mới
+    # cho chính thiết bị vừa đổi (không còn scope FORCE_CHANGE_PASSWORD), nếu
+    # không người dùng sẽ bị đăng xuất ở request nghiệp vụ kế tiếp.
+    session = changed.get("data") or {}
+    new_token = session.get("accessToken")
+    new_refresh = session.get("refreshToken")
+    old_refresh = first_login["data"].get("refreshToken")
+    assert new_token and new_token != emp_token, f"change-password phải trả access token mới: {changed}"
+    assert new_refresh, f"change-password phải trả refresh token mới: {changed}"
+
+    status, me = api_call("GET", "/notifications/unread-count", token=new_token)
+    assert status == 200, f"Token mới không dùng được cho API nghiệp vụ (còn scope cũ?): {status} {me}"
+
+    status, refreshed = api_call("POST", "/auth/refresh", {"refreshToken": new_refresh})
+    assert status == 200 and (refreshed.get("data") or {}).get("accessToken"), \
+        f"Refresh token mới phải dùng được: {status} {refreshed}"
+    status, _ = api_call("POST", "/auth/refresh", {"refreshToken": old_refresh})
+    assert status != 200, "Refresh token của phiên đăng nhập cũ phải bị thu hồi"
+    print("PASS: Đổi mật khẩu cấp phiên mới dùng được ngay; phiên cũ bị thu hồi")
 
     # Kiểm tra mật khẩu cũ bị từ chối
     status, old_login = api_call("POST", "/auth/login", {

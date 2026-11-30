@@ -9,7 +9,7 @@ interface Props {
 }
 
 export const FirstLoginChangePasswordModal: React.FC<Props> = ({ isOpen, onSuccess, canDismiss = false }) => {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, applySession } = useAuth();
   const [oldPassword, setOldPassword] = useState('');
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -76,7 +76,13 @@ export const FirstLoginChangePasswordModal: React.FC<Props> = ({ isOpen, onSucce
       const res = await response.json().catch(() => ({}));
       if (response.ok && res.success) {
         setShowSuccess(true);
-        updateUser({ mustChangePassword: false });
+        if (res.data?.accessToken) {
+          // Đổi mật khẩu đã thu hồi phiên cũ kèm scope FORCE_CHANGE_PASSWORD;
+          // dùng ngay cặp token mới server cấp để không bị văng ở request kế tiếp.
+          applySession(res.data);
+        } else {
+          updateUser({ mustChangePassword: false });
+        }
         setTimeout(() => {
           setShowSuccess(false);
           if (onSuccess) onSuccess();

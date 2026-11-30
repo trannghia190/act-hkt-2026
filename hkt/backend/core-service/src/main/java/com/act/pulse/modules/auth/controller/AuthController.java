@@ -260,7 +260,7 @@ public class AuthController {
 
     @PostMapping("/change-password")
     @Operation(summary = "Đổi mật khẩu tài khoản lần đầu (S01-A) hoặc định kỳ")
-    public ApiResponse<Boolean> changePassword(@RequestBody ChangePasswordPayload request) {
+    public ApiResponse<Object> changePassword(@RequestBody ChangePasswordPayload request) {
         // Chống IDOR: chỉ Admin/HR mới được đổi hộ người khác; còn lại luôn đổi
         // mật khẩu của CHÍNH tài khoản đang đăng nhập, bỏ qua employeeCode client gửi.
         String role = CurrentUser.role();
@@ -276,7 +276,16 @@ public class AuthController {
                 request.getOldPassword(),
                 request.getNewPassword()
         );
-        return ApiResponse.ok(changed, "Đổi mật khẩu thành công!");
+        // Đổi mật khẩu thu hồi MỌI phiên. Người dùng tự đổi cho chính mình thì
+        // cấp ngay phiên mới (đã hết scope FORCE_CHANGE_PASSWORD) để thiết bị
+        // này không bị đăng xuất ở request kế tiếp; thiết bị khác vẫn bị thu hồi.
+        boolean isSelf = CurrentUser.employeeCode() != null
+                && targetCode.equalsIgnoreCase(CurrentUser.employeeCode());
+        if (isSelf && CurrentUser.userId() != null) {
+            return ApiResponse.ok((Object) authService.issueSessionForUser(CurrentUser.userId()),
+                    "Đổi mật khẩu thành công!");
+        }
+        return ApiResponse.ok((Object) changed, "Đổi mật khẩu thành công!");
     }
 
     @PostMapping("/send-notification")
