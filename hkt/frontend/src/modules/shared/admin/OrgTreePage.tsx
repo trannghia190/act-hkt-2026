@@ -97,16 +97,26 @@ export const OrgTreePage: React.FC = () => {
   const treeContentWrapperRef = useRef<HTMLDivElement>(null);
 
   const handleFitToScreen = () => {
-    if (!canvasContainerRef.current || !treeContentWrapperRef.current) return;
-    const containerWidth = canvasContainerRef.current.clientWidth - 48;
+    const container = canvasContainerRef.current;
+    const content = treeContentWrapperRef.current;
+    if (!container || !content) return;
+
+    // Trừ padding trái/phải của khung (p-6 = 24px * 2) để lấy bề rộng thật sự dùng được.
+    const availableWidth = container.clientWidth - 48;
     const currentScale = zoom / 100;
-    const rawWidth = treeContentWrapperRef.current.scrollWidth;
-    const unscaledWidth = rawWidth > 0 && currentScale > 0 ? rawWidth / currentScale : treeContentWrapperRef.current.offsetWidth;
-    if (unscaledWidth > 0 && containerWidth > 0) {
-      const targetScale = Math.min(100, Math.max(30, Math.floor((containerWidth / unscaledWidth) * 96)));
-      setZoom(targetScale);
-      showToast(`Đã tự động thu phóng ${targetScale}% để vừa khít màn hình!`);
-    }
+    if (availableWidth <= 0 || currentScale <= 0) return;
+
+    // getBoundingClientRect() trả về kích thước ĐÃ nhân với zoom hiện tại,
+    // nên chia lại cho currentScale để quy về bề rộng gốc (100%) của sơ đồ.
+    // (Khác với scrollWidth — vốn không đổi theo zoom — nên không chia được.)
+    const renderedWidth = content.getBoundingClientRect().width;
+    const unscaledWidth = renderedWidth > 0 ? renderedWidth / currentScale : 0;
+    if (unscaledWidth <= 0) return;
+
+    // *96 = *100 rồi chừa ~4% lề an toàn để sơ đồ không dính sát mép khung.
+    const targetScale = Math.min(100, Math.max(30, Math.floor((availableWidth / unscaledWidth) * 96)));
+    setZoom(targetScale);
+    showToast(`Đã thu phóng sơ đồ về ${targetScale}% để vừa khung hiển thị!`);
   };
 
   // Available users for manager/leader dropdown
@@ -131,6 +141,12 @@ export const OrgTreePage: React.FC = () => {
   const [teamToDelete, setTeamToDelete] = useState<OrgNode | null>(null);
   const [transferTeamId, setTransferTeamId] = useState('');
   const [deleteReason, setDeleteReason] = useState('');
+
+  // Modal: Đổi tên nhóm
+  const [isRenameTeamModalOpen, setIsRenameTeamModalOpen] = useState(false);
+  const [teamToRename, setTeamToRename] = useState<OrgNode | null>(null);
+  const [renameTeamName, setRenameTeamName] = useState('');
+  const [renameReason, setRenameReason] = useState('');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -392,6 +408,53 @@ export const OrgTreePage: React.FC = () => {
     }
   };
 
+  // Mở modal đổi tên nhóm
+  const openRenameTeamModal = (node: OrgNode) => {
+    setTeamToRename(node);
+    setRenameTeamName(node.name);
+    setRenameReason('');
+    setIsRenameTeamModalOpen(true);
+  };
+
+  // Đổi tên nhóm — dùng lại endpoint cập nhật nhóm (PUT /admin/teams/{id})
+  const handleRenameTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamToRename) return;
+    const trimmed = renameTeamName.trim();
+    if (!trimmed) {
+      alert('Vui lòng nhập tên mới cho nhóm!');
+      return;
+    }
+    if (trimmed === teamToRename.name) {
+      alert('Tên mới trùng với tên hiện tại, không có gì thay đổi.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/admin/teams/${teamToRename.id}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          name: trimmed,
+          reason: renameReason.trim() || `Đổi tên nhóm từ "${teamToRename.name}" sang "${trimmed}"`,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Đã đổi tên nhóm thành "${trimmed}"!`);
+        setIsRenameTeamModalOpen(false);
+        // Cập nhật ngay node đang chọn (nếu đúng nhóm vừa đổi) để drawer hiển thị tên mới
+        if (selectedNode && selectedNode.id === teamToRename.id) {
+          setSelectedNode({ ...selectedNode, name: trimmed });
+        }
+        fetchTree();
+      } else {
+        alert(json.message || 'Lỗi đổi tên nhóm');
+      }
+    } catch {
+      alert('Lỗi kết nối tới máy chủ');
+    }
+  };
+
   // Helper tính số thành viên thiếu quản lý trong 1 node.
   // Nhóm chưa có trưởng đã được cảnh báo riêng, không tính trùng là "thiếu sếp".
   const getNoManagerCountInNode = (node: OrgNode): number => {
@@ -583,6 +646,17 @@ export const OrgTreePage: React.FC = () => {
                     title="Đổi trưởng nhóm"
                   >
                     <UserCheck className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openRenameTeamModal(node);
+                    }}
+                    className="p-1 rounded-md bg-canvas hover:bg-accent-soft border border-line text-ink-secondary hover:text-accent font-semibold transition-colors cursor-pointer"
+                    title="Đổi tên nhóm"
+                  >
+                    <Edit2 className="w-3 h-3" />
                   </button>
                   <button
                     type="button"
@@ -828,18 +902,31 @@ export const OrgTreePage: React.FC = () => {
 
             <div className="flex items-center gap-1">
               {canManage && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setParentTeamForAdd(node);
-                    setIsAddTeamModalOpen(true);
-                  }}
-                  className="p-1 rounded-md text-ink-muted hover:text-accent hover:bg-canvas"
-                  title="Thêm nhóm con"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openRenameTeamModal(node);
+                    }}
+                    className="p-1 rounded-md text-ink-muted hover:text-accent hover:bg-canvas"
+                    title="Đổi tên nhóm"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setParentTeamForAdd(node);
+                      setIsAddTeamModalOpen(true);
+                    }}
+                    className="p-1 rounded-md text-ink-muted hover:text-accent hover:bg-canvas"
+                    title="Thêm nhóm con"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </>
               )}
               <ChevronRight className="w-4 h-4 text-ink-muted group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
             </div>
@@ -1226,23 +1313,28 @@ export const OrgTreePage: React.FC = () => {
               {/* Graph Canvas Container */}
               <div
                 ref={canvasContainerRef}
-                className="w-full overflow-x-auto overflow-y-auto p-6 rounded-2xl border border-line bg-canvas/40 shadow-inner min-h-[580px] relative"
+                className="w-full overflow-auto p-6 rounded-2xl border border-line bg-canvas/40 shadow-inner min-h-[580px] relative"
                 style={{
                   backgroundImage: 'radial-gradient(circle, rgb(var(--line)) 1.2px, transparent 1.2px)',
                   backgroundSize: '24px 24px',
                 }}
               >
+                {/* Dùng CSS `zoom` thay cho `transform: scale` để khối sơ đồ co giãn theo LAYOUT:
+                    khi zoom-out nó thu nhỏ cả không gian chiếm chỗ và tự căn giữa khung,
+                    không còn phần nội dung bị lệch/không căn như khi dùng transform.
+                    width:max-content + margin auto => căn giữa khi vừa khung, cuộn được khi tràn. */}
                 <div
                   ref={treeContentWrapperRef}
                   style={{
-                    transform: `scale(${zoom / 100})`,
-                    transformOrigin: 'top center',
-                  }}
-                  className="transition-transform duration-150 inline-block min-w-full pb-16"
+                    zoom: zoom / 100,
+                    width: 'max-content',
+                    marginLeft: 'auto',
+                    marginRight: 'auto',
+                    paddingBottom: '4rem',
+                  } as React.CSSProperties}
+                  className={`flex items-start ${isCompactGraph ? 'gap-4' : 'gap-12'}`}
                 >
-                  <div className={`flex justify-center items-start ${isCompactGraph ? 'gap-4' : 'gap-12'}`}>
-                    {treeData.map((rootNode) => renderGraphNode(rootNode, 0))}
-                  </div>
+                  {treeData.map((rootNode) => renderGraphNode(rootNode, 0))}
                 </div>
               </div>
             </div>
@@ -1298,6 +1390,14 @@ export const OrgTreePage: React.FC = () => {
                   <span className="font-semibold text-ink-muted">Trưởng nhóm phê duyệt:</span>
                   {canManage && (
                     <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openRenameTeamModal(selectedNode)}
+                        className="text-[11px] font-bold text-accent hover:underline flex items-center gap-1"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        Đổi tên
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1620,6 +1720,55 @@ export const OrgTreePage: React.FC = () => {
             </Button>
             <Button variant="danger" size="sm" type="submit">
               Xóa Nhóm
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL 5: Đổi Tên Nhóm */}
+      <Modal
+        isOpen={isRenameTeamModalOpen}
+        onClose={() => setIsRenameTeamModalOpen(false)}
+        title={`Đổi Tên Nhóm: ${teamToRename?.name || ''}`}
+      >
+        <form onSubmit={handleRenameTeam} className="space-y-4 text-xs">
+          <div>
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Tên Nhóm / Phòng Ban Mới <span className="text-status-danger">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={100}
+              value={renameTeamName}
+              onChange={(e) => setRenameTeamName(e.target.value)}
+              placeholder="Nhập tên mới cho nhóm..."
+              className="w-full text-xs px-3 py-2 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
+            />
+            <div className="text-[10px] text-ink-muted mt-1">
+              Mã nhóm hiển thị sẽ được sinh lại tự động theo tên mới.
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+              Lý do đổi tên (Kiểm toán A5)
+            </label>
+            <textarea
+              value={renameReason}
+              onChange={(e) => setRenameReason(e.target.value)}
+              rows={2}
+              placeholder="Ví dụ: Tái cấu trúc phòng ban theo Quyết định số 22/QĐ-NS..."
+              className="w-full text-xs p-2.5 border border-line rounded-lg bg-canvas text-ink focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-line">
+            <Button variant="ghost" size="sm" type="button" onClick={() => setIsRenameTeamModalOpen(false)}>
+              Hủy
+            </Button>
+            <Button variant="primary" size="sm" type="submit">
+              Lưu Tên Mới
             </Button>
           </div>
         </form>
