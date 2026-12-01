@@ -9,6 +9,7 @@ import { OrgTreePage } from '../modules/shared/admin/OrgTreePage';
 import { ShiftHolidayPage } from '../modules/shared/admin/ShiftHolidayPage';
 import { AuditLogPage } from '../modules/shared/admin/AuditLogPage';
 import { SystemDomainConfigPage } from '../modules/shared/admin/SystemDomainConfigPage';
+import { SystemAssistantConfigPage } from '../modules/shared/admin/SystemAssistantConfigPage';
 import { FaceEnrollmentPage } from '../modules/auth/FaceEnrollmentPage';
 
 // 2. Attendance & Time Tracking Pages
@@ -128,6 +129,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}>
             <RuleEnginePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/assistant-config"
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN', 'HR_ADMIN']}>
+            <SystemAssistantConfigPage />
           </ProtectedRoute>
         }
       />

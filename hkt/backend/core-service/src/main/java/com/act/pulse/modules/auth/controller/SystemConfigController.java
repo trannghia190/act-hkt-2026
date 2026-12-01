@@ -5,6 +5,8 @@ import com.act.pulse.common.entity.SystemConfig;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.common.service.SystemConfigService;
+import com.act.pulse.modules.assistant.service.AssistantLlmConfigService;
+import com.act.pulse.modules.assistant.service.AssistantLlmService;
 import com.act.pulse.modules.attendance.entity.AuditLog;
 import com.act.pulse.modules.attendance.repository.AuditLogRepository;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,10 +29,22 @@ public class SystemConfigController {
 
     private final SystemConfigService systemConfigService;
     private final AuditLogRepository auditLogRepository;
+    private final AssistantLlmConfigService llmConfigService;
+    private final AssistantLlmService assistantLlmService;
 
     @Data
     public static class UpdateDomainRequest {
         private String domainHost;
+        private String reason;
+    }
+
+    @Data
+    public static class UpdateLlmRequest {
+        private Boolean enabled;
+        private String baseUrl;
+        private String model;
+        private String apiKey;
+        private Long timeoutSeconds;
         private String reason;
     }
 
@@ -99,6 +113,52 @@ public class SystemConfigController {
                 Map.of("domainHost", systemConfigService.getDomainHost()),
                 "Domain host hiện tại"
         );
+    }
+
+    // ── Cấu hình LLM cho trợ lý ảo (HR/Admin) ────────────────────────────────
+
+    @GetMapping("/llm")
+    @Operation(summary = "Lấy cấu hình LLM của trợ lý ảo (API key đã được mask)")
+    public ApiResponse<Map<String, Object>> getLlmConfig() {
+        checkAdminOrHr();
+        return ApiResponse.ok(llmConfigService.maskedView(), "Cấu hình LLM của trợ lý ảo");
+    }
+
+    @PutMapping("/llm")
+    @Operation(summary = "Cập nhật cấu hình LLM cho trợ lý ảo (HR/Admin)")
+    public ApiResponse<Map<String, Object>> updateLlmConfig(@RequestBody UpdateLlmRequest request) {
+        checkAdminOrHr();
+        String actor = CurrentUser.employeeCode() != null ? CurrentUser.employeeCode()
+                : (CurrentUser.role() != null ? CurrentUser.role() : "SYSTEM");
+
+        llmConfigService.update(new AssistantLlmConfigService.UpdateRequest(
+                request.getEnabled(), request.getBaseUrl(), request.getModel(),
+                request.getApiKey(), request.getTimeoutSeconds(), request.getReason()), actor);
+
+        try {
+            AuditLog audit = AuditLog.builder()
+                    .action("UPDATE_LLM_CONFIG")
+                    .entityName("SYSTEM_CONFIG")
+                    .entityId("LLM_CONFIG")
+                    .userId(CurrentUser.userId())
+                    .userCode(actor)
+                    .userName(actor)
+                    .newValue("Đã cập nhật cấu hình LLM của trợ lý ảo (API key được mask)")
+                    .reason(request.getReason() != null ? request.getReason() : "Cấu hình LLM trợ lý ảo")
+                    .build();
+            auditLogRepository.save(audit);
+        } catch (Exception e) {
+            log.warn("Không ghi được audit log cấu hình LLM: {}", e.getMessage());
+        }
+
+        return ApiResponse.ok(llmConfigService.maskedView(), "Đã lưu cấu hình LLM");
+    }
+
+    @PostMapping("/llm/test")
+    @Operation(summary = "Kiểm tra kết nối tới nhà cung cấp LLM đã cấu hình")
+    public ApiResponse<Map<String, Object>> testLlmConfig() {
+        checkAdminOrHr();
+        return ApiResponse.ok(assistantLlmService.testConnection(), "Kết quả kiểm tra kết nối LLM");
     }
 
     private void checkAdminOrHr() {

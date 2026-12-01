@@ -6,6 +6,7 @@ import { Header } from './components/layout/Header';
 import { PushOnboardingPrompt } from './components/layout/PushOnboardingPrompt';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { CommandPalette } from './components/layout/CommandPalette';
+import { AssistantSheet } from './modules/attendance/assistant/AssistantSheet';
 import { EnterpriseGmailModal } from './components/common/EnterpriseGmailModal';
 import { FirstLoginChangePasswordModal } from './modules/auth/FirstLoginChangePasswordModal';
 import { LoginPage } from './modules/auth/LoginPage';
@@ -70,6 +71,9 @@ function MainLayout() {
 
       {/* 4. Global Command Palette (Ctrl+K) */}
       <CommandPalette isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} />
+
+      {/* 4b. Trợ lý giọng nói — nút nổi hiện trên MỌI trang đã đăng nhập */}
+      <AssistantSheet />
 
       {/* 5. Global Enterprise Gmail / SMTP Setup Modal */}
       <EnterpriseGmailModal isOpen={isGmailModalOpen} onClose={() => setIsGmailModalOpen(false)} />
