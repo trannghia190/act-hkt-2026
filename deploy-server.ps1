@@ -434,6 +434,9 @@ $distro = '__DISTRO__'
 $ports = @(__PORTS__)
 # Khoi dong WSL/distro (keo theo systemd + docker)
 & wsl.exe -d $distro -u root -- bash -lc 'true' | Out-Null
+# Dam bao Docker daemon da len (containers restart: unless-stopped tu bat lai),
+# roi moi map portproxy toi IP WSL.
+& wsl.exe -d $distro -u root -- bash -lc 'systemctl start docker 2>/dev/null; for i in 1 2 3 4 5 6 7 8; do docker info >/dev/null 2>&1 && break; sleep 2; done' | Out-Null
 $ip = $null
 for ($i = 0; $i -lt 60; $i++) {
   $out = & wsl.exe -d $distro -u root -- bash -lc 'hostname -I' 2>$null
@@ -468,12 +471,27 @@ foreach ($p in $ports) {
   $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
   $triggerBoot = New-ScheduledTaskTrigger -AtStartup
   $triggerLogon = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
+  $triggers = @($triggerBoot, $triggerLogon)
+  # May ca nhan hay sleep/hibernate -> WSL bi terminate, toan bo container (ke ca
+  # cloudflared) dung theo va Docker KHONG tu bat lai khi tinh day -> tunnel
+  # Cloudflare bao loi 1033. Them trigger "resume" (Power-Troubleshooter EventID 1)
+  # de chay lai refresh script: khoi dong WSL + Docker va cap lai portproxy.
+  # Loi khi tao trigger thi bo qua, van giu boot + logon.
+  try {
+    $evtClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler -ErrorAction Stop
+    $triggerWake = New-CimInstance -CimClass $evtClass -ClientOnly -ErrorAction Stop
+    $triggerWake.Enabled = $true
+    $triggerWake.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-Power-Troubleshooter''] and EventID=1]]</Select></Query></QueryList>'
+    $triggers += $triggerWake
+  } catch {
+    Write-Warn2 "Khong tao duoc trigger 'sau khi ngu day' (bo qua): $($_.Exception.Message)"
+  }
   $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType S4U -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   try {
-    Register-ScheduledTask -TaskName $script:TaskName -Action $action -Trigger @($triggerBoot, $triggerLogon) `
+    Register-ScheduledTask -TaskName $script:TaskName -Action $action -Trigger $triggers `
       -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
-    Write-Ok "Scheduled Task '$($script:TaskName)' se tu lam moi portproxy sau reboot (user $currentUser)."
+    Write-Ok "Scheduled Task '$($script:TaskName)' tu lam moi portproxy sau reboot / ngu day (user $currentUser)."
   } catch {
     Write-Warn2 "Khong tao duoc Scheduled Task: $($_.Exception.Message)"
     Write-Warn2 "Sau reboot hay chay lai: .\deploy-server.ps1 restart"
