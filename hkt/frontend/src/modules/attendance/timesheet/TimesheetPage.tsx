@@ -748,7 +748,7 @@ export const TimesheetPage: React.FC = () => {
                 <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Nghỉ không lương (UP)</th>
                 <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Nghỉ ốm (S)</th>
                 <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Nghỉ bù (RO)</th>
-                <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Thai sản (ML)</th>
+                <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Thai sản nữ (ML)</th>
                 <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Tổng ngày nghỉ</th>
                 <th className="py-2.5 px-2 text-center text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Phép còn lại</th>
               </tr>

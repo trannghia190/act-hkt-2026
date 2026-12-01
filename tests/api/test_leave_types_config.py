@@ -109,10 +109,18 @@ check('Nghỉ ốm (S): bắt buộc giấy khám, không trừ phép năm',
 check('Các loại nghỉ chế độ không trừ phép năm',
       all(type_of(c, master).get('deductsAnnualLeave') is False
           for c in ('NL', 'RO', 'CL', 'ML', 'PL', 'UP', 'HIEU', 'TANG')), None)
-check('Nghỉ không lương / thai sản nam: không hưởng lương',
+check('Nghỉ không lương / nghỉ khi có vợ sinh: không hưởng lương',
       type_of('UP', master).get('isPaid') is False
-      and type_of('ML_NAM', master).get('isPaid') is False
       and type_of('PL', master).get('isPaid') is False, None)
+# Danh mục đã gộp: chỉ còn PL cho nam và ML cho nữ, không còn biến thể thai sản nam / thai sản nữ.
+check('Đã bỏ các biến thể thai sản nam — chỉ còn "Nghỉ khi có vợ sinh" (PL)',
+      all(type_of(c, master) is None
+          for c in ('ML_NAM', 'ML_NAM_5', 'ML_NAM_7', 'ML_NAM_10', 'ML_NAM_14'))
+      and type_of('PL', master) is not None, None)
+check('Đã gộp thai sản nữ — còn 1 loại ML "Thai sản nữ (hưởng BHXH)" 180 ngày, cần giấy tờ',
+      type_of('ML_NU', master) is None
+      and float(type_of('ML', master).get('defaultDays') or 0) == 180
+      and type_of('ML', master).get('requiresAttachment') is True, type_of('ML', master))
 check('Tang gia được báo gấp trong ngày (0 ngày)', int(type_of('TANG', master).get('submitWithinDays')) == 0,
       type_of('TANG', master).get('submitWithinDays'))
 check('Hiếu hỉ: 3 ngày, không giấy tờ, không trừ phép năm',

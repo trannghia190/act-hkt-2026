@@ -145,8 +145,8 @@ HR chốt & khóa → **kỳ đã khóa là bản cuối cùng**: đơn nhắm k
 | **S** | Nghỉ ốm | Hạn 3 ngày · **bắt buộc giấy khám** |
 | **RO** | Nghỉ bù | Ngày làm bù cho ngày lễ |
 | **CL** | Nghỉ riêng hưởng nguyên lương | |
-| **ML** | Nghỉ thai sản | 6 hoặc 7 tháng tùy con thứ nhất |
-| **PL** | Nghỉ riêng khi có vợ sinh | 5 · 7 · 10 · 14 ngày… |
+| **ML** | Thai sản nữ (hưởng BHXH) | 6 hoặc 7 tháng tùy con thứ nhất |
+| **PL** | Nghỉ khi có vợ sinh | 5 · 7 · 10 · 14 ngày… (gộp chung 1 loại) |
 | **UP** | Nghỉ không lương | Nghỉ trong thời gian thử việc · hết ngày phép |
 
 **Mỗi loại đều cấu hình được**: hạn nộp theo ngày (mặc định 3) · cần giấy tờ · giới hạn số ngày · có trừ phép năm không · số ngày cộng mỗi năm.

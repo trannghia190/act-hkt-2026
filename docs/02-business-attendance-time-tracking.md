@@ -130,8 +130,8 @@ Từ bảng NOTE trong `doc/Rule chấm công.xlsx` (row 76–97) — **đây l�
 | **S** | Nghỉ ốm | Đăng ký muộn nhất sau 03 ngày · **bắt buộc attach giấy khám** |
 | **RO** | Nghỉ bù | Ngày làm bù cho ngày lễ |
 | **CL** | Nghỉ việc riêng hưởng nguyên lương | |
-| **ML** | Nghỉ thai sản | Nữ: **6 hoặc 7 tháng** tùy con đầu tiên hay con thứ 2 · **BHXH chi trả** · cần giấy tờ |
-| **PL** | Nghỉ việc riêng khi có vợ sinh | Nam: 5 · 7 · 10 · 14 ngày… theo chế độ |
+| **ML** | Thai sản nữ (hưởng BHXH) | Nữ: **6 hoặc 7 tháng** tùy con đầu tiên hay con thứ 2 · **BHXH chi trả** · cần giấy tờ |
+| **PL** | Nghỉ khi có vợ sinh | Nam: 5 · 7 · 10 · 14 ngày… theo chế độ (gộp chung 1 loại) |
 | **UP** | Nghỉ không lương | Case: nghỉ trong thời gian **thử việc** · **hết ngày phép** |
 
 > **Vì sao phải đủ 8 loại:** bảng chấm công export của công ty có **cột riêng cho từng loại**
@@ -139,7 +139,7 @@ Từ bảng NOTE trong `doc/Rule chấm công.xlsx` (row 76–97) — **đây l�
 > bảng HR đang dùng → HR phải map tay, và tính năng "xuất bảng công chuẩn" mất ý nghĩa.
 >
 > **Lưu ý:** con số **8** là số **cột** trong bảng công, **không phải** số loại nghỉ trong hệ thống.
-> Ngoài 8 loại này còn có các loại nghỉ **không có cột riêng** (hiếu hỉ, tang gia, thai sản tách nam/nữ) —
+> Ngoài 8 loại này còn có các loại nghỉ **không có cột riêng** (hiếu hỉ, tang gia) —
 > xem §2.3.
 
 ### 2.1.3. Bảng chấm công — cấu trúc thật (53 cột)
@@ -453,8 +453,8 @@ một định nghĩa trong catalog, giống hệt `RuleField` của rule:
 | **S** | Nghỉ ốm | công ty chi trả · **bắt buộc giấy khám** · không trừ phép năm | Cột `S` |
 | **RO** | Nghỉ bù | ngày làm bù cho ngày lễ · không trừ phép | Cột `RO` |
 | **CL** | Nghỉ riêng hưởng nguyên lương | hưởng lương · số ngày theo quy chế | Cột `CL` |
-| **ML** | Thai sản | **BHXH chi trả** · cần giấy tờ | Cột `ML` |
-| **PL** | Riêng khi có vợ sinh | nam: 5 · 7 · 10 · 14 ngày theo chế độ | Cột `PL` |
+| **ML** | Thai sản nữ (hưởng BHXH) | **BHXH chi trả** · 180 ngày · cần giấy tờ | Cột `ML` |
+| **PL** | Nghỉ khi có vợ sinh | nam: 5 · 7 · 10 · 14 ngày theo chế độ (gộp chung 1 loại) | Cột `PL` |
 | **UP** | Không lương | không hưởng lương · thử việc · hết phép năm | Cột `UP` |
 
 #### Loại nghỉ bổ sung — cấu hình được, nhưng KHÔNG có cột riêng trong bảng công
@@ -465,13 +465,11 @@ một định nghĩa trong catalog, giống hệt `RuleField` của rule:
 |---|---|---|
 | **Nghỉ hiếu hỉ** | không cần giấy tờ · **không trừ phép năm** | **Không có cột riêng trong bảng công** → gộp vào nhóm tương ứng (thường là `AL`) khi export |
 | **Nghỉ tang gia** | được báo gấp (0 ngày) · không cần giấy tờ · **quản lý duyệt** | **Không có cột riêng trong bảng công** → gộp vào nhóm tương ứng (thường là `CL`) khi export |
-| **Thai sản — nam** | **5 · 7 · 10 · 14 ngày** tùy chế độ · không hưởng lương · không trừ phép năm | Gộp vào cột `PL` |
-| **Thai sản — nữ** | **6 hoặc 7 tháng** · **BHXH chi trả** · **cần giấy tờ** | Gộp vào cột `ML` |
 
-> **Vì sao tách thai sản nam / nữ:** đây là **2 loại nghỉ riêng biệt** trong danh mục — quyền lợi, thời hạn và người chi trả khác nhau
-> (nam: 5 · 7 · 10 · 14 ngày theo chế độ; nữ: 6 hoặc 7 tháng, BHXH chi trả). **Duyệt: chỉ quản lý trực tiếp.**
-> Nhưng vì bảng công chỉ có **1 cột `ML`** và **1 cột `PL`**, nên khi export mỗi loại được **gộp vào cột tương ứng** —
-> **số cột bảng công không đổi**.
+> **Thai sản chỉ còn 2 loại trong danh mục:** **`PL` — Nghỉ khi có vợ sinh** (nam, 5 · 7 · 10 · 14 ngày
+> theo chế độ, gộp chung 1 loại) và **`ML` — Thai sản nữ (hưởng BHXH)** (6 hoặc 7 tháng, BHXH chi trả).
+> Đã bỏ các biến thể "Thai sản nam 5/7/10/14 ngày" và gộp "Thai sản" + "Thai sản nữ" về `ML`.
+> **Duyệt: chỉ quản lý trực tiếp.** Bảng công vẫn **đúng 1 cột `ML` và 1 cột `PL`** — **số cột không đổi**.
 
 #### HR thêm loại mới — không cần sửa code
 
@@ -961,11 +959,11 @@ Duyệt nhiều đơn cùng lúc; lý do từ chối bằng 1 chạm từ chip p
 - [ ] Phép tồn bảo lưu thủ công không bị reset
 - [ ] Bảng công tách riêng: nghỉ có lương / không lương / BHXH
 - [ ] Seed đủ **8 loại nghỉ có cột riêng** (NL · AL · S · RO · CL · ML · PL · UP), mỗi loại 1 dòng cấu hình
-- [ ] Có thêm loại nghỉ **không có cột riêng**: hiếu hỉ, tang gia, thai sản nam, thai sản nữ — mỗi loại 1 dòng cấu hình, không thêm cột mới vào bảng công
+- [ ] Có thêm loại nghỉ **không có cột riêng**: hiếu hỉ, tang gia — mỗi loại 1 dòng cấu hình, không thêm cột mới vào bảng công
 - [ ] Nghỉ hiếu hỉ / tang gia → không cần giấy tờ; hạn nộp tính theo ngày (mặc định 3 ngày)
-- [ ] Thai sản nam → 5 · 7 · 10 · 14 ngày theo chế độ · Thai sản nữ → 6 hoặc 7 tháng, BHXH chi trả
+- [ ] Thai sản chỉ còn 2 loại: **nam** = "Nghỉ khi có vợ sinh" (5 · 7 · 10 · 14 ngày theo chế độ) · **nữ** = "Thai sản nữ (hưởng BHXH)" 6 hoặc 7 tháng
 - [ ] **Mọi đơn nghỉ phép chỉ 1 bước duyệt: quản lý trực tiếp** — không chuyển HR
-- [ ] Khi export bảng công, hiếu hỉ / tang gia / thai sản nam / thai sản nữ **gộp vào cột tương ứng** — bảng vẫn **đúng 53 cột**
+- [ ] Khi export bảng công, hiếu hỉ / tang gia **gộp vào cột tương ứng**; thai sản nữ vào cột `ML`, nghỉ khi có vợ sinh vào cột `PL` — bảng vẫn **đúng 53 cột**
 
 **Bảng công & export**
 - [ ] Bảng công có đủ 53 cột, ô ngày hiển thị **ký hiệu gốc** (R/AL/S/1.00/0.50/R÷0.50…)
