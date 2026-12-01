@@ -3,7 +3,11 @@ import { Panel } from '../../../components/common/Panel';
 import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
 import { Modal } from '../../../components/common/Modal';
-import { GitPullRequest, UserCheck, AlertTriangle, ArrowRight, ShieldAlert, CheckCircle2, UserPlus, Mail, Key, Copy, Check, Eye, EyeOff, Edit2, User, Phone, Calendar, Shield, Building2, Users, UserX, X, RefreshCw, FileSpreadsheet, UploadCloud, Download, AlertCircle, FileCheck, CheckCircle } from 'lucide-react';
+import { GitPullRequest, UserCheck, AlertTriangle, ArrowRight, ShieldAlert, CheckCircle2, UserPlus, Mail, Key, Copy, Check, Eye, EyeOff, Edit2, User, Phone, Calendar, Shield, Building2, Users, UserX, X, RefreshCw, FileSpreadsheet, UploadCloud, Download, AlertCircle, FileCheck, CheckCircle, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+
+/** Cột được phép sắp xếp — khớp với tham số `sortBy` của API /admin/users. */
+type EmployeeSortKey = 'fullName' | 'joinDate' | 'createdAt';
+type SortDirection = 'asc' | 'desc';
 
 interface Employee {
   id: string;
@@ -23,6 +27,8 @@ interface Employee {
   approvalChain?: string;
   hireDate?: string;
   joinDate?: string;
+  /** Thời điểm hồ sơ được thêm vào hệ thống (ISO-8601). */
+  createdAt?: string;
   employmentType?: 'OFFICIAL' | 'PROBATION';
   officialDate?: string;
   seniorityYears?: number;
@@ -44,6 +50,14 @@ const formatDMY = (iso?: string): string => {
   if (!iso) return '—';
   const [y, m, d] = iso.split('-');
   return y && m && d ? `${d}/${m}/${y}` : iso;
+};
+
+/** "2026-12-02T09:15:30.123" → "02/12/2026 09:15" cho cột "Thời gian thêm". */
+const formatDateTime = (iso?: string): string => {
+  if (!iso) return '—';
+  const [datePart, timePart] = iso.split('T');
+  const date = formatDMY(datePart);
+  return timePart ? `${date} ${timePart.slice(0, 5)}` : date;
 };
 
 interface OnboardPreview {
@@ -68,11 +82,22 @@ const splitApprovalChain = (raw?: string | null): { text: string; missing: boole
   return { text: value, missing: !raw || value.startsWith('Chưa có') };
 };
 
+/** Mũi tên trạng thái sắp xếp — aria-hidden vì <th aria-sort> đã đọc trạng thái. */
+const SortIndicator: React.FC<{ active: boolean; dir: SortDirection }> = ({ active, dir }) => {
+  if (!active) return <ArrowUpDown className="h-3 w-3 opacity-40" aria-hidden="true" />;
+  return dir === 'asc'
+    ? <ArrowUp className="h-3 w-3" aria-hidden="true" />
+    : <ArrowDown className="h-3 w-3" aria-hidden="true" />;
+};
+
 export const EmployeeManagementPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterTeam, setFilterTeam] = useState('ALL');
   const [filterRole, setFilterRole] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  // Sắp xếp server-side để đúng toàn bộ tập dữ liệu, không chỉ 50 dòng đang hiển thị.
+  const [sortBy, setSortBy] = useState<EmployeeSortKey>('createdAt');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(false);
@@ -388,6 +413,8 @@ export const EmployeeManagementPage: React.FC = () => {
       if (filterTeam && filterTeam !== 'ALL') params.append('team', filterTeam);
       if (filterRole && filterRole !== 'ALL') params.append('role', filterRole);
       if (filterStatus && filterStatus !== 'ALL') params.append('status', filterStatus);
+      params.append('sortBy', sortBy);
+      params.append('sortDir', sortDir);
 
       const res = await fetch(`/api/v1/admin/users?${params.toString()}`);
       if (res.ok) {
@@ -405,7 +432,17 @@ export const EmployeeManagementPage: React.FC = () => {
 
   useEffect(() => {
     fetchEmployees();
-  }, [searchTerm, filterTeam, filterRole, filterStatus]);
+  }, [searchTerm, filterTeam, filterRole, filterStatus, sortBy, sortDir]);
+
+  // Bấm cùng một cột → đảo chiều; bấm cột khác → mặc định tên A→Z, ngày mới nhất trước.
+  const handleSort = (key: EmployeeSortKey) => {
+    if (sortBy === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(key);
+      setSortDir(key === 'fullName' ? 'asc' : 'desc');
+    }
+  };
 
   // Nạp danh sách nhóm thật để các dropdown "Nhóm Làm Việc" luôn khớp với DB.
   const fetchTeams = async () => {
@@ -991,18 +1028,58 @@ export const EmployeeManagementPage: React.FC = () => {
         </div>
       </Panel>
 
-      {/* Employee List Table with Approval Chain — Desktop: bảng 8 cột · Mobile: card 2 dòng */}
+      {/* Employee List Table with Approval Chain — Desktop: bảng 9 cột · Mobile: card 2 dòng */}
       <div className="overflow-hidden rounded-[13px] border border-line bg-surface shadow-2xs">
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-line bg-canvas">
-                <th className="px-4 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Họ và tên</th>
+                <th
+                  scope="col"
+                  aria-sort={sortBy === 'fullName' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-4 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('fullName')}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    title="Sắp xếp theo họ và tên"
+                  >
+                    Họ và tên <SortIndicator active={sortBy === 'fullName'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Mã NV</th>
                 <th className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Chức danh</th>
                 <th className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Nhóm</th>
                 <th className="px-4 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Chuỗi cấp trên · ai duyệt cho ai</th>
-                <th className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Ngày gia nhập</th>
+                <th
+                  scope="col"
+                  aria-sort={sortBy === 'joinDate' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('joinDate')}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    title="Sắp xếp theo ngày gia nhập"
+                  >
+                    Ngày gia nhập <SortIndicator active={sortBy === 'joinDate'} dir={sortDir} />
+                  </button>
+                </th>
+                <th
+                  scope="col"
+                  aria-sort={sortBy === 'createdAt' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('createdAt')}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    title="Sắp xếp theo thời điểm hồ sơ được thêm vào hệ thống"
+                  >
+                    Thời gian thêm <SortIndicator active={sortBy === 'createdAt'} dir={sortDir} />
+                  </button>
+                </th>
                 <th className="px-3 py-3 text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Trạng thái</th>
                 <th className="px-4 py-3 text-right text-[9.5px] font-extrabold uppercase tracking-[0.07em] text-ink-muted">Thao tác</th>
               </tr>
@@ -1010,7 +1087,7 @@ export const EmployeeManagementPage: React.FC = () => {
             <tbody className="divide-y divide-line">
               {employees.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-ink-muted">
+                  <td colSpan={9} className="py-8 text-center text-ink-muted">
                     {loading ? 'Đang tải danh sách nhân sự...' : 'Không tìm thấy nhân viên nào phù hợp bộ lọc.'}
                   </td>
                 </tr>
@@ -1077,6 +1154,10 @@ export const EmployeeManagementPage: React.FC = () => {
 
                     <td className="py-3 px-3 text-ink-muted text-[11px]">
                       {formatDMY(emp.hireDate || emp.joinDate)}
+                    </td>
+
+                    <td className="py-3 px-3 text-ink-muted text-[11px]" title="Thời điểm hồ sơ được thêm vào hệ thống">
+                      {formatDateTime(emp.createdAt)}
                     </td>
 
                     <td className="py-3 px-3">
@@ -1188,6 +1269,30 @@ export const EmployeeManagementPage: React.FC = () => {
 
         {/* Mobile — danh sách 2 dòng: dòng 1 = NV + trạng thái, dòng 2 = nhóm + chuỗi cấp trên, dòng 3 = nút */}
         <div className="divide-y divide-line-soft md:hidden">
+          {/* Bảng ẩn header trên mobile → cần control sắp xếp riêng (44px touch target). */}
+          <div className="flex items-center justify-between gap-2 bg-canvas px-3.5 py-2.5">
+            <label htmlFor="employee-sort-mobile" className="shrink-0 text-[11px] font-semibold text-ink-muted">
+              Sắp xếp
+            </label>
+            <select
+              id="employee-sort-mobile"
+              aria-label="Sắp xếp danh sách nhân viên"
+              value={`${sortBy}:${sortDir}`}
+              onChange={(e) => {
+                const [key, dir] = e.target.value.split(':') as [EmployeeSortKey, SortDirection];
+                setSortBy(key);
+                setSortDir(dir);
+              }}
+              className="h-9 min-w-0 max-w-[230px] cursor-pointer rounded-[10px] border border-line bg-surface px-2.5 text-[12px] text-ink focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20"
+            >
+              <option value="fullName:asc">Họ và tên A → Z</option>
+              <option value="fullName:desc">Họ và tên Z → A</option>
+              <option value="joinDate:desc">Ngày gia nhập: mới nhất</option>
+              <option value="joinDate:asc">Ngày gia nhập: cũ nhất</option>
+              <option value="createdAt:desc">Thời gian thêm: mới nhất</option>
+              <option value="createdAt:asc">Thời gian thêm: cũ nhất</option>
+            </select>
+          </div>
           {employees.length === 0 ? (
             <div className="p-8 text-center text-xs text-ink-muted">
               {loading ? 'Đang tải danh sách nhân sự...' : 'Không tìm thấy nhân viên nào phù hợp bộ lọc.'}
@@ -1250,6 +1355,7 @@ export const EmployeeManagementPage: React.FC = () => {
                     </div>
                   )}
                   <div className="text-[11px] text-ink-muted">Ngày gia nhập: {formatDMY(emp.hireDate || emp.joinDate)}</div>
+                  <div className="text-[11px] text-ink-muted">Thời gian thêm: {formatDateTime(emp.createdAt)}</div>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-2.5">
