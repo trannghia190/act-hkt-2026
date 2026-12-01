@@ -63,6 +63,8 @@ export const CheckInPage: React.FC = () => {
   const [errorType, setErrorType] = useState<'GPS_GEOFENCE' | 'GPS_ACCURACY' | 'FACE_MISMATCH' | 'NETWORK' | 'DEVICE' | 'FACE_NOT_ENROLLED' | 'GENERAL'>('GENERAL');
   /** Chi tiết lớp NETWORK khi bị chặn — cho biết IP server thấy để debug cấu hình dải IP. */
   const [networkDetail, setNetworkDetail] = useState<string | null>(null);
+  /** Thông báo lỗi đặt ở đầu trang — cuộn tới khi hiện để mobile không phải tự kéo xuống. */
+  const errorRef = useRef<HTMLDivElement | null>(null);
 
   // Anti-fraud & Security parameters
   const [faceAttemptsRemaining, setFaceAttemptsRemaining] = useState(3);
@@ -159,6 +161,14 @@ export const CheckInPage: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(STORAGE_LOGS_KEY, JSON.stringify(history));
   }, [history]);
+
+  // Lỗi chấm công hiển thị ở đầu trang (đặc biệt trên mobile nút chấm nằm cuối màn hình).
+  // Khi có lỗi, cuộn tới để người dùng thấy ngay thay vì phải tự kéo xuống.
+  useEffect(() => {
+    if (!errorMessage) return;
+    errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    errorRef.current?.focus({ preventScroll: true });
+  }, [errorMessage]);
 
   // Load status for today & yesterday
   useEffect(() => {
@@ -597,6 +607,101 @@ export const CheckInPage: React.FC = () => {
     { name: 'face', title: 'Nhận diện khuôn mặt & liveness', desc: 'Chống ảnh giả, so khớp khuôn mặt', Icon: ScanFace },
   ] as const;
 
+  // Thông báo lỗi dùng chung — render ở đầu trang để trên mobile luôn thấy ngay.
+  const errorAlert = errorMessage ? (
+    <div
+      ref={errorRef}
+      role="alert"
+      tabIndex={-1}
+      className="p-3.5 bg-status-danger-soft border border-status-danger-line rounded-xl text-left text-xs text-status-danger space-y-2 animate-in fade-in scroll-mt-[72px] focus:outline-none"
+    >
+      <div className="font-bold flex items-center gap-1.5 text-status-danger">
+        <AlertTriangle className="w-4 h-4" />
+        <span>Lý do bị chặn</span>
+      </div>
+      <p className="leading-relaxed font-medium">{errorMessage}</p>
+
+      {/* Criterion B1 #9: Outside GPS Geofence Remedies */}
+      {errorType === 'GPS_GEOFENCE' && (
+        <div className="pt-2 border-t border-status-danger-line flex flex-wrap gap-2 items-center">
+          <button
+            type="button"
+            onClick={() => navigate('/attendance/requests')}
+            className="px-3 py-1.5 rounded-lg bg-accent text-on-accent font-semibold text-xs shadow-xs hover:bg-accent-hover"
+          >
+            Tạo đơn WFH
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/attendance/rules')}
+            className="px-3 py-1.5 rounded-lg bg-surface border border-line text-ink font-semibold text-xs shadow-xs hover:bg-canvas"
+          >
+            Cấu hình GPS văn phòng (Rule Engine)
+          </button>
+          <Button variant="outline" size="sm" onClick={handleReset}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {/* Outside Network Remedies */}
+      {errorType === 'NETWORK' && (
+        <div className="pt-2 border-t border-status-danger-line flex flex-wrap gap-2 items-center">
+          {networkDetail && (
+            <div className="basis-full text-[11px] text-status-danger font-mono bg-status-danger-soft border border-status-danger-line rounded-lg px-2.5 py-1.5">
+              {networkDetail}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/attendance/rules')}
+            className="px-3 py-1.5 rounded-lg bg-surface border border-line text-ink font-semibold text-xs shadow-xs hover:bg-canvas"
+          >
+            Cấu hình dải IP văn phòng (Rule Engine)
+          </button>
+          <Button variant="outline" size="sm" onClick={handleReset}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {/* Criterion B1 #10: Poor GPS Accuracy */}
+      {errorType === 'GPS_ACCURACY' && (
+        <div className="pt-2 border-t border-status-danger-line">
+          <Button variant="outline" size="sm" onClick={handleReset}>
+            Thử lại ở gần cửa sổ
+          </Button>
+        </div>
+      )}
+
+      {/* Criterion B1 #7: Face not enrolled */}
+      {errorType === 'FACE_NOT_ENROLLED' && (
+        <div className="pt-2 border-t border-status-danger-line">
+          <button
+            type="button"
+            onClick={() => navigate('/auth/enroll-face')}
+            className="px-3.5 py-1.5 rounded-lg bg-accent text-on-accent font-semibold text-xs shadow-xs hover:bg-accent-hover"
+          >
+            Đăng ký khuôn mặt ngay (B0)
+          </button>
+        </div>
+      )}
+
+      {/* General retry — bỏ qua các loại lỗi đã có nút thử lại riêng ở trên (tránh 2 nút trùng) */}
+      {errorType !== 'GPS_GEOFENCE' &&
+        errorType !== 'NETWORK' &&
+        errorType !== 'GPS_ACCURACY' &&
+        errorType !== 'FACE_NOT_ENROLLED' &&
+        !isLockedByAttempts && (
+        <div className="pt-2 border-t border-status-danger-line">
+          <Button variant="outline" size="sm" onClick={handleReset}>
+            Thử lại lượt khác
+          </Button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="mx-auto max-w-6xl space-y-4 pt-[env(safe-area-inset-top,0px)] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
       <canvas ref={canvasRef} className="hidden" />
@@ -637,6 +742,8 @@ export const CheckInPage: React.FC = () => {
           </span>
         )}
       </div>
+
+      {errorAlert}
 
       {/* Yesterday Missing Checkout Banner (Criterion B2 #2) */}
       {yesterdayMissingCheckout && (
@@ -1084,96 +1191,6 @@ export const CheckInPage: React.FC = () => {
               </p>
             </div>
           </div>
-
-          {/* Error Alert Display with Specific Remedies (Criteria B1 #6, #8, #9, #10) */}
-          {errorMessage && (
-            <div className="p-3.5 bg-status-danger-soft border border-status-danger-line rounded-xl text-left text-xs text-status-danger space-y-2 animate-in fade-in">
-              <div className="font-bold flex items-center gap-1.5 text-status-danger">
-                <AlertTriangle className="w-4 h-4" />
-                <span>Lý do bị chặn</span>
-              </div>
-              <p className="leading-relaxed font-medium">{errorMessage}</p>
-
-              {/* Criterion B1 #9: Outside GPS Geofence Remedies */}
-              {errorType === 'GPS_GEOFENCE' && (
-                <div className="pt-2 border-t border-status-danger-line flex flex-wrap gap-2 items-center">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/attendance/requests')}
-                    className="px-3 py-1.5 rounded-lg bg-accent text-on-accent font-semibold text-xs shadow-xs hover:bg-accent-hover"
-                  >
-                    Tạo đơn WFH
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/attendance/rules')}
-                    className="px-3 py-1.5 rounded-lg bg-surface border border-line text-ink font-semibold text-xs shadow-xs hover:bg-canvas"
-                  >
-                    Cấu hình GPS văn phòng (Rule Engine)
-                  </button>
-                  <Button variant="outline" size="sm" onClick={handleReset}>
-                    Thử lại
-                  </Button>
-                </div>
-              )}
-
-              {/* Outside Network Remedies */}
-              {errorType === 'NETWORK' && (
-                <div className="pt-2 border-t border-status-danger-line flex flex-wrap gap-2 items-center">
-                  {networkDetail && (
-                    <div className="basis-full text-[11px] text-status-danger font-mono bg-status-danger-soft border border-status-danger-line rounded-lg px-2.5 py-1.5">
-                      {networkDetail}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/attendance/rules')}
-                    className="px-3 py-1.5 rounded-lg bg-surface border border-line text-ink font-semibold text-xs shadow-xs hover:bg-canvas"
-                  >
-                    Cấu hình dải IP văn phòng (Rule Engine)
-                  </button>
-                  <Button variant="outline" size="sm" onClick={handleReset}>
-                    Thử lại
-                  </Button>
-                </div>
-              )}
-
-              {/* Criterion B1 #10: Poor GPS Accuracy */}
-              {errorType === 'GPS_ACCURACY' && (
-                <div className="pt-2 border-t border-status-danger-line">
-                  <Button variant="outline" size="sm" onClick={handleReset}>
-                    Thử lại ở gần cửa sổ
-                  </Button>
-                </div>
-              )}
-
-              {/* Criterion B1 #7: Face not enrolled */}
-              {errorType === 'FACE_NOT_ENROLLED' && (
-                <div className="pt-2 border-t border-status-danger-line">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/auth/enroll-face')}
-                    className="px-3.5 py-1.5 rounded-lg bg-accent text-on-accent font-semibold text-xs shadow-xs hover:bg-accent-hover"
-                  >
-                    Đăng ký khuôn mặt ngay (B0)
-                  </button>
-                </div>
-              )}
-
-              {/* General retry — bỏ qua các loại lỗi đã có nút thử lại riêng ở trên (tránh 2 nút trùng) */}
-              {errorType !== 'GPS_GEOFENCE' &&
-                errorType !== 'NETWORK' &&
-                errorType !== 'GPS_ACCURACY' &&
-                errorType !== 'FACE_NOT_ENROLLED' &&
-                !isLockedByAttempts && (
-                <div className="pt-2 border-t border-status-danger-line">
-                  <Button variant="outline" size="sm" onClick={handleReset}>
-                    Thử lại lượt khác
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>
