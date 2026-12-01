@@ -1042,6 +1042,24 @@ public class RequestController {
         return ApiResponse.ok(result, "Đã duyệt " + result.size() + " đơn");
     }
 
+    @PostMapping("/bulk-reject")
+    @Operation(summary = "Từ chối hàng loạt — bắt buộc lý do chung")
+    public ApiResponse<List<RequestEntity>> bulkReject(@RequestBody BulkRejectBody body) {
+        if (body == null || body.ids() == null || body.ids().isEmpty()) {
+            throw new RuntimeException("Chưa chọn đơn nào để từ chối");
+        }
+        String comment = body.comment() == null ? null : body.comment().trim();
+        if (comment == null || comment.isBlank()) {
+            throw new RuntimeException("Từ chối phải nhập lý do");
+        }
+        List<RequestEntity> result = new ArrayList<>();
+        for (UUID id : body.ids()) result.add(decide(id, false, comment).getData());
+        return ApiResponse.ok(result, "Đã từ chối " + result.size() + " đơn");
+    }
+
+    /** Lô từ chối: danh sách đơn + lý do chung áp cho mọi đơn (lý do được gửi tới từng nhân viên). */
+    public record BulkRejectBody(List<UUID> ids, String comment) {}
+
     private java.util.Set<String> requestSlots(String payload, LocalDate day) {
         java.util.Set<String> slots = new java.util.HashSet<>();
         boolean half = payload != null && payload.contains("half_day_period");
