@@ -64,6 +64,20 @@ services:
     container_name: pulse-core-service
     restart: unless-stopped
     logging: *default-logging
+    # autoheal (service bên dưới) tự restart khi container "unhealthy". Nhờ vậy
+    # JVM treo-ngầm (process vẫn sống nhưng không phản hồi) cũng được khởi động
+    # lại, không chỉ khi process thoát hẳn — restart policy một mình không bắt được.
+    labels:
+      autoheal: "true"
+    healthcheck:
+      # Image chạy Alpine JRE (không có curl) nên dùng busybox wget; endpoint
+      # /actuator/health đã được permitAll. Trả non-2xx (vd DB DOWN) -> exit 1.
+      test: ["CMD-SHELL", "wget -q -T 3 -O /dev/null http://localhost:8080/api/v1/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      # Cho JVM boot + migration lần đầu; tránh bị đánh unhealthy quá sớm.
+      start_period: 90s
     ports:
       - "${PUBLISH_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
     environment:
@@ -183,6 +197,23 @@ services:
     profiles: ["tunnel"]
     depends_on:
       - frontend
+
+  # Tự restart container bị "unhealthy" (vd core-service treo-ngầm). CHỈ áp dụng
+  # cho container có label `autoheal=true`. Cố ý KHÔNG gắn cho cloudflared: restart
+  # cloudflared sẽ sinh URL Quick Tunnel mới, làm đứt link đang chạy liên tục.
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: pulse-autoheal
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "10"
+      AUTOHEAL_START_PERIOD: "120"
+      AUTOHEAL_DEFAULT_STOP_TIMEOUT: "20"
+    volumes:
+      # Cần quyền ghi để gửi lệnh restart tới Docker daemon (không dùng :ro).
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   postgres_data:
