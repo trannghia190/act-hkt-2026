@@ -69,6 +69,7 @@ export const ApprovalsPage: React.FC = () => {
       })(),
       reason: r.reason || '', status: r.status === 'PENDING_APPROVAL' ? 'PENDING' : r.status,
       approver: '—', createdAt: r.createdAt ? new Date(r.createdAt).toLocaleString('vi-VN') : '',
+      createdAtMs: r.createdAt ? new Date(r.createdAt).getTime() : undefined,
       approverComment: r.decisionComment || undefined,
       attachmentCount: Number(r.attachmentCount || 0),
       selfRequest: Boolean(r.selfRequest),
@@ -408,7 +409,7 @@ export const ApprovalsPage: React.FC = () => {
                     <Link to={`/attendance/requests/${item.id}?from=approvals`} state={{ from: '/attendance/approvals', fromLabel: 'Về danh sách duyệt đơn' }} className="font-mono font-medium text-ink hover:text-accent hover:underline" title="Xem chi tiết đơn">
                       {item.id.slice(0, 8)}
                     </Link>
-                    {item.status === 'PENDING' && item.createdAt && Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000) >= 2 && (
+                    {item.status === 'PENDING' && item.createdAtMs != null && Date.now() - item.createdAtMs >= 2 * 86400000 && (
                       <span className="ml-1.5 inline-flex items-center gap-1 rounded-md bg-status-danger-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-danger">
                         <Clock className="h-2.5 w-2.5" />
                         Quá hạn
@@ -515,8 +516,8 @@ export const ApprovalsPage: React.FC = () => {
                 <div className="flex items-start gap-2">
                   <span className="text-[12.5px] font-bold leading-snug text-ink">{item.requesterName}</span>
                   <span className="ml-auto flex shrink-0 items-center gap-1">
-                    {item.status === 'PENDING' && item.createdAt
-                      && Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000) >= 2 && (
+                    {item.status === 'PENDING' && item.createdAtMs != null
+                      && Date.now() - item.createdAtMs >= 2 * 86400000 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-status-danger-soft px-1.5 py-0.5 text-[10px] font-semibold text-status-danger">
                         <Clock className="h-2.5 w-2.5" />
                         Quá hạn

@@ -82,7 +82,10 @@ export interface AttendanceRequestItem {
   leaveType?: string;
   payload?: string;
   minutes?: number;
+  /** Chuỗi đã format để hiển thị (vd "03:30:00 2/12/2026"). */
   createdAt: string;
+  /** Mốc epoch (ms) để tính tuổi đơn — KHÔNG parse lại chuỗi hiển thị vì new Date() hiểu nhầm M/D. */
+  createdAtMs?: number;
 }
 
 export interface RuleItem {
