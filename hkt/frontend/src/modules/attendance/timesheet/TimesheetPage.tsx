@@ -64,7 +64,9 @@ export const TimesheetPage: React.FC = () => {
   const [disputeDeadline, setDisputeDeadline] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
-  const [bulkAdjustment, setBulkAdjustment] = useState({ field: 'paidLeaveDays', amount: '1.0', reason: 'Duyệt bù phép cuối năm theo chính sách HR' });
+  // Sửa hàng loạt = đặt CÙNG một ký hiệu vào CÙNG một ngày cho nhiều nhân sự.
+  // Tổng hợp (công thực tế, phép, WFH…) do backend tính lại từ các ô ngày — không cộng tay.
+  const [bulkAdjustment, setBulkAdjustment] = useState<{ day: number; symbol: string; reason: string }>({ day: 1, symbol: '1.00', reason: '' });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [dayOverrides, setDayOverrides] = useState<Record<string, string>>({});
   const [holidayDates, setHolidayDates] = useState<string[]>([]);
@@ -173,6 +175,17 @@ export const TimesheetPage: React.FC = () => {
     if (holidayDaySet.has(day)) return ' — ngày lễ';
     return isWeekendDay(day) ? ' — cuối tuần' : '';
   };
+  // Ký hiệu hợp lệ khi sửa hàng loạt: công/WFH + mã loại nghỉ (cả ngày & nửa ngày).
+  // Cùng quy ước với TimesheetSymbols ở backend (1.00 / 0.50 / R / CODE[/0.50]).
+  const workSymbolOptions = [
+    { value: '1.00', label: '1.00 — Công đủ ngày' },
+    { value: '0.50', label: '0.50 — Công nửa ngày' },
+    { value: 'R', label: 'R — Làm việc tại nhà (cả ngày)' },
+  ];
+  const fullLeaveOptions = leaveTypes.map(t => ({ value: t.code, label: `${t.code} — ${t.name}` }));
+  const halfLeaveOptions = leaveTypes.map(t => ({ value: `${t.code}/0.50`, label: `${t.code}/0.50 — ${t.name} (nửa ngày)` }));
+  const bulkSymbolLabel = [...workSymbolOptions, ...fullLeaveOptions, ...halfLeaveOptions]
+    .find(o => o.value === bulkAdjustment.symbol)?.label ?? bulkAdjustment.symbol;
   const _now = new Date();
   const currentYm = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}`;
   // Kỳ đang chạy/tương lai phải giữ MỞ — chỉ chốt được kỳ đã kết thúc.
@@ -260,30 +273,26 @@ export const TimesheetPage: React.FC = () => {
 
   const handleBulkApply = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amountNum = parseFloat(bulkAdjustment.amount);
-    if (isNaN(amountNum) || selectedIds.length === 0) return;
+    if (selectedIds.length === 0 || !bulkAdjustment.reason.trim()) return;
+    if (isLocked && !allowAfterLock) {
+      setConflictMsg('Kỳ công đã khoá — bật "Cho phép điều chỉnh sau khi khoá" trong Cấu hình Kỳ công & khiếu nại nếu cần sửa.');
+      return;
+    }
     const codes = displayedRows.filter(r => selectedIds.includes(r.id)).map(r => r.code);
+    const day = Number(bulkAdjustment.day);
     const res = await fetch(`/api/v1/timesheets/bulk?month=${monthOf()}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...authh() },
-      body: JSON.stringify({ employeeCodes: codes, day: 1, symbol: String(amountNum), reason: bulkAdjustment.reason }),
+      body: JSON.stringify({ employeeCodes: codes, day, symbol: bulkAdjustment.symbol, reason: bulkAdjustment.reason.trim() }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) { setConflictMsg(json?.message || 'Sửa hàng loạt thất bại'); return; }
 
-    setRows(prev =>
-      prev.map(r => {
-        if (!selectedIds.includes(r.id)) return r;
-        const currentVal = (r as any)[bulkAdjustment.field] || 0;
-        const newVal = Math.max(0, currentVal + amountNum);
-        return {
-          ...r,
-          [bulkAdjustment.field]: newVal,
-          totalPayrollDays: parseFloat((r.totalPayrollDays + amountNum).toFixed(1))
-        };
-      })
-    );
+    // Tải lại lưới để tổng hợp (công thực tế, phép, WFH…) tính lại từ ô ngày vừa đặt.
+    await loadSheet();
     setIsBulkEditOpen(false);
-    showToast(`Đã cập nhật bảng công cho ${selectedIds.length} nhân sự`);
+    setBulkAdjustment(prev => ({ ...prev, reason: '' }));
+    setConflictMsg(null);
+    showToast(`Đã đặt ô ngày ${day} = ${bulkAdjustment.symbol} cho ${selectedIds.length} nhân sự`);
     setSelectedIds([]);
   };
 
@@ -547,7 +556,17 @@ export const TimesheetPage: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="primary" size="sm" onClick={() => setIsBulkEditOpen(true)}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                if (isLocked && !allowAfterLock) {
+                  showToast('Kỳ công đã khoá — bật "Cho phép điều chỉnh sau khi khoá" trong Cấu hình Kỳ công & khiếu nại nếu cần sửa');
+                  return;
+                }
+                setIsBulkEditOpen(true);
+              }}
+            >
               Sửa hàng loạt
             </Button>
             <Button variant="outline" size="sm" onClick={() => setSelectedIds([])}>
@@ -840,36 +859,53 @@ export const TimesheetPage: React.FC = () => {
         title={`Sửa hàng loạt bảng công cho ${selectedIds.length} nhân sự`}
       >
         <form onSubmit={handleBulkApply} className="space-y-4 text-xs">
-          <div>
-            <label className="block text-ink font-semibold mb-1">Chỉ tiêu công cần điều chỉnh</label>
-            <select
-              value={bulkAdjustment.field}
-              onChange={e => setBulkAdjustment({ ...bulkAdjustment, field: e.target.value })}
-              className="w-full p-2.5 border border-line rounded-lg bg-surface font-medium text-ink"
-            >
-              <option value="paidLeaveDays">Nghỉ Phép Hưởng Lương (Ngày)</option>
-              <option value="actualWorkDays">Công Đi Làm Thực Tế (Ngày)</option>
-              <option value="otWeekdayHours">Giờ Làm Thêm OT Ngày Thường (Giờ)</option>
-              <option value="penaltyLatePercent">Xóa Phạt Đi Muộn (Về 0%)</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-ink font-semibold mb-1">Ngày áp dụng</label>
+              <select
+                value={bulkAdjustment.day}
+                onChange={e => setBulkAdjustment({ ...bulkAdjustment, day: Number(e.target.value) })}
+                className="w-full p-2.5 border border-line rounded-lg bg-surface font-medium text-ink"
+              >
+                {Array.from({ length: daysInSelectedMonth }, (_, i) => i + 1).map(d => (
+                  <option key={d} value={d}>{d}{dayHint(d)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-ink font-semibold mb-1">Ký hiệu công đặt vào ô</label>
+              <select
+                value={bulkAdjustment.symbol}
+                onChange={e => setBulkAdjustment({ ...bulkAdjustment, symbol: e.target.value })}
+                className="w-full p-2.5 border border-line rounded-lg bg-surface font-medium text-ink"
+              >
+                <optgroup label="Công & WFH">
+                  {workSymbolOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </optgroup>
+                {fullLeaveOptions.length > 0 && (
+                  <optgroup label="Nghỉ cả ngày">
+                    {fullLeaveOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </optgroup>
+                )}
+                {halfLeaveOptions.length > 0 && (
+                  <optgroup label="Nghỉ nửa ngày">
+                    {halfLeaveOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-ink font-semibold mb-1">Số lượng cộng thêm / điều chỉnh</label>
-            <input
-              type="number"
-              step="0.5"
-              value={bulkAdjustment.amount}
-              onChange={e => setBulkAdjustment({ ...bulkAdjustment, amount: e.target.value })}
-              className="w-full p-2.5 border border-line rounded-lg bg-surface font-bold text-ink"
-              required
-            />
+          <div className="p-3 rounded-lg bg-surface-secondary text-ink-secondary leading-relaxed">
+            Sẽ đặt ô ngày <strong className="text-ink">{bulkAdjustment.day}</strong> = <strong className="text-ink">{bulkSymbolLabel}</strong> cho <strong className="text-ink">{selectedIds.length}</strong> nhân sự.
+            Ô đang có dữ liệu (kể cả đơn đã duyệt) sẽ bị <strong className="text-ink">ghi đè</strong>; các cột tổng hợp tự tính lại theo ô ngày.
           </div>
 
           <div>
             <label className="block text-ink font-semibold mb-1">Lý do điều chỉnh (Audit Trail)</label>
             <textarea
               rows={3}
+              placeholder="Ví dụ: Bổ sung công ngày 22/11 cho cả nhóm theo xác nhận của Trưởng phòng..."
               value={bulkAdjustment.reason}
               onChange={e => setBulkAdjustment({ ...bulkAdjustment, reason: e.target.value })}
               className="w-full p-2.5 border border-line rounded-lg bg-surface text-ink"
@@ -881,8 +917,8 @@ export const TimesheetPage: React.FC = () => {
             <Button variant="outline" type="button" onClick={() => setIsBulkEditOpen(false)}>
               Hủy
             </Button>
-            <Button variant="primary" type="submit">
-              Xác Nhận Áp Dụng Hàng Loạt
+            <Button variant="primary" type="submit" disabled={!bulkAdjustment.reason.trim()}>
+              Đặt giá trị hàng loạt
             </Button>
           </div>
         </form>

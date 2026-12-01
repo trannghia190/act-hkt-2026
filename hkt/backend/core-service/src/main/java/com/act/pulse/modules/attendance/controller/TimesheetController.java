@@ -307,7 +307,14 @@ public class TimesheetController {
         if (req.getEmployeeCodes() == null || req.getEmployeeCodes().isEmpty()) {
             throw new RuntimeException("Chưa chọn nhân sự nào");
         }
+        if (req.getSymbol() == null || req.getSymbol().isBlank()) {
+            throw new RuntimeException("Sửa hàng loạt phải chọn ký hiệu công");
+        }
         YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month);
+        // Chặn ngày không tồn tại (vd 31/02) trước khi gọi ym.atDay — nếu không sẽ ném DateTimeException 500.
+        if (req.getDay() < 1 || req.getDay() > ym.lengthOfMonth()) {
+            throw new RuntimeException("Ngày " + req.getDay() + " không hợp lệ cho tháng " + ym);
+        }
         assertPeriodEditable(ym);
         for (String code : req.getEmployeeCodes()) {
             userRepository.findByEmployeeCode(code).ifPresent(u -> {
