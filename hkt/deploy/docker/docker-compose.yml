@@ -186,15 +186,21 @@ services:
     depends_on:
       - frontend
 
-  # Cloudflare Quick Tunnel: URL public https://<random>.trycloudflare.com,
-  # không cần domain/tài khoản. Bật bằng ./deploy-server.sh --tunnel.
-  # URL đổi mỗi lần container khởi động lại; chỉ frontend được phơi ra.
+  # Cloudflare Tunnel, bật bằng ./deploy-server.sh --tunnel. Chỉ frontend được phơi ra.
+  #
+  # MẶC ĐỊNH = Quick Tunnel: URL https://<random>.trycloudflare.com. Hostname gắn
+  # với vòng đời PROCESS cloudflared → process khởi động lại (server reboot, docker
+  # restart, restart container) là sinh URL MỚI. KHÔNG thể ghim URL Quick Tunnel.
+  #
+  # URL CỐ ĐỊNH qua server restart = NAMED TUNNEL: đặt CLOUDFLARE_TUNNEL_TOKEN (và
+  # CLOUDFLARED_CMD tương ứng) — xem .env.example. Khi đó hostname do bạn cấu hình
+  # trên Cloudflare dashboard, cloudflared kết nối lại cùng hostname sau mọi reboot.
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: pulse-cloudflared
     restart: unless-stopped
     logging: *default-logging
-    command: tunnel --no-autoupdate --protocol http2 --url http://frontend:80
+    command: ${CLOUDFLARED_CMD:-tunnel --no-autoupdate --protocol http2 --url http://frontend:80}
     profiles: ["tunnel"]
     depends_on:
       - frontend
