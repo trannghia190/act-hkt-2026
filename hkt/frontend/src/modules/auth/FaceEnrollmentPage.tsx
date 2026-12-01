@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { isHrLike } from '../../utils/roles';
 import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -25,7 +24,6 @@ interface FaceEnrollmentStatus {
 export const FaceEnrollmentPage: React.FC = () => {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
-  const isAdmin = isHrLike(user?.role);
 
   // 'enroll' (đăng ký) | 'mine' (chỉ hồ sơ của chính mình)
   const [activeTab, setActiveTab] = useState<'enroll' | 'mine'>('enroll');
@@ -35,11 +33,6 @@ export const FaceEnrollmentPage: React.FC = () => {
   const [capturedLeft, setCapturedLeft] = useState<string | null>(null);
   const [capturedRight, setCapturedRight] = useState<string | null>(null);
   const [angleStep, setAngleStep] = useState<'frontal' | 'left' | 'right'>('frontal');
-
-  // Enrollment Form state
-  const [employeeCode, setEmployeeCode] = useState<string>(user?.employeeCode || '136ACT');
-  const [fullName, setFullName] = useState<string>(user?.fullName || 'Vũ Văn Luận');
-  const [department, setDepartment] = useState<string>(user?.department || 'Khối Kỹ Thuật');
 
   // Camera & Media stream state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -58,13 +51,6 @@ export const FaceEnrollmentPage: React.FC = () => {
   // Trạng thái yêu cầu gần nhất — để hiển thị lý do HR từ chối.
   const [lastRequest, setLastRequest] = useState<FaceEnrollmentStatus | null>(null);
   const [isResetting, setIsResetting] = useState(false);
-
-  // Synchronize initial user state
-  useEffect(() => {
-    if (user?.employeeCode) setEmployeeCode(user.employeeCode);
-    if (user?.fullName) setFullName(user.fullName);
-    if (user?.department) setDepartment(user.department);
-  }, [user]);
 
   // Tải trạng thái yêu cầu gần nhất (chờ duyệt / bị từ chối kèm lý do).
   useEffect(() => {
@@ -556,31 +542,13 @@ export const FaceEnrollmentPage: React.FC = () => {
                   <div className="text-[9px] text-ink-muted">mã nhân viên</div>
                 </div>
                 <div className="rounded-lg bg-canvas px-2.5 py-1.5">
-                  <div className="truncate text-[13px] font-bold text-ink">{department || '—'}</div>
+                  <div className="truncate text-[13px] font-bold text-ink">{user?.department || '—'}</div>
                   <div className="text-[9px] text-ink-muted">phòng ban</div>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-ink mb-1">Họ và tên nhân viên</label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Nhập họ và tên"
-                  className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-ink mb-1">Phòng ban / Đơn vị</label>
-                <input
-                  type="text"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  placeholder="VD: Khối Kỹ Thuật"
-                  className="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent outline-hidden"
-                />
+                <div className="col-span-2 rounded-lg bg-canvas px-2.5 py-1.5">
+                  <div className="truncate text-[13px] font-bold text-ink">{user?.fullName || '—'}</div>
+                  <div className="text-[9px] text-ink-muted">họ và tên</div>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-2.5 py-2">
@@ -600,41 +568,11 @@ export const FaceEnrollmentPage: React.FC = () => {
               </div>
 
               <p className="text-[10.5px] leading-relaxed text-ink-muted">
-                Đăng ký chỉ áp cho chính tài khoản đang đăng nhập — không đăng ký hộ người khác.
+                Đăng ký chỉ áp cho chính tài khoản đang đăng nhập. Nếu cần cập nhật thông tin cá nhân, vui lòng vào mục{' '}
+                <Link to="/account/profile" className="font-semibold text-accent hover:underline">
+                  Hồ sơ cá nhân
+                </Link>.
               </p>
-
-              {/* Seed Profiles Quick Selector (Admin/HR Only) */}
-              {isAdmin && (
-              <div className="pt-2">
-                <div className="text-[11px] font-semibold text-ink-muted mb-1.5">
-                  Chọn nhanh nhân sự mẫu (Quản trị):
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { code: '136ACT', name: 'Vũ Văn Luận', dept: 'Khối Kỹ Thuật' },
-                    { code: '01HR', name: 'Nguyễn Thu Trang', dept: 'Ban Nhân Sự' },
-                    { code: '05ACT', name: 'Trần Minh Nghĩa', dept: 'Khối Kỹ Thuật' },
-                  ].map((seed) => (
-                    <button
-                      key={seed.code}
-                      type="button"
-                      onClick={() => {
-                        setEmployeeCode(seed.code);
-                        setFullName(seed.name);
-                        setDepartment(seed.dept);
-                      }}
-                      className={`text-[10px] px-2 py-1 rounded border transition-colors ${
-                        employeeCode === seed.code
-                          ? 'border-accent bg-accent-soft text-accent-dark font-bold'
-                          : 'border-line text-ink-muted hover:border-accent hover:text-ink'
-                      }`}
-                    >
-                      {seed.code} ({seed.name})
-                    </button>
-                  ))}
-                </div>
-              </div>
-              )}
 
               {/* Status Message Alert */}
               {enrollMessage && (
