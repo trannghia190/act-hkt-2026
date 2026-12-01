@@ -73,7 +73,7 @@ export interface AttendanceRequestItem {
   endDate: string;
   durationText: string;
   reason: string;
-  status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+  status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED';
   approver: string;
   approverComment?: string;
   attachmentCount?: number;

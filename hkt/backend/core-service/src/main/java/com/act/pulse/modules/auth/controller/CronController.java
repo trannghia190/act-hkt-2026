@@ -42,6 +42,7 @@ public class CronController {
     private final com.act.pulse.modules.notification.service.NotificationReminderJob reminderJob;
     private final com.act.pulse.modules.notification.service.NotificationCleanupJob cleanupJob;
     private final com.act.pulse.modules.attendance.service.LeaveAccrualService leaveAccrualService;
+    private final com.act.pulse.modules.attendance.service.RequestExpiryService requestExpiryService;
 
     @PostMapping("/check-sla-escalation")
     @Operation(summary = "Kiểm tra SLA 48h và tự động chuyển cấp duyệt (CORE-TODO-05)")
@@ -285,7 +286,18 @@ public class CronController {
                 "Cộng phép thâm niên hoàn tất");
     }
 
-    /** Catch-up khi khởi động: cộng tháng hiện tại, kết chuyển đầu năm và áp cắt tồn. */
+    /**
+     * Đóng các đơn còn chờ duyệt khi đã hết tháng của ngày áp dụng.
+     * Chạy daily (xem {@code RequestExpiryService.scheduledExpiry}); endpoint này để chạy tay.
+     */
+    @PostMapping("/expire-overdue-requests")
+    @Operation(summary = "Đóng đơn chờ duyệt đã quá hạn tháng (idempotent, ghi EXPIRED + audit)")
+    public ApiResponse<Map<String, Object>> cronExpireOverdueRequests() {
+        int expired = requestExpiryService.expireOverdue(LocalDate.now());
+        return ApiResponse.ok(Map.of("expiredRequests", expired), "Đóng đơn quá hạn hoàn tất");
+    }
+
+    /** Catch-up khi khởi động: cộng tháng hiện tại, kết chuyển đầu năm, áp cắt tồn và đóng đơn quá hạn. */
     @EventListener(ApplicationReadyEvent.class)
     public void catchUpOnStartup() {
         LocalDate today = LocalDate.now();
@@ -298,5 +310,6 @@ public class CronController {
             }
         } catch (Exception ignored) { }
         try { leaveCarryService.applyExpiry(today); } catch (Exception ignored) { }
+        try { requestExpiryService.expireOverdue(today); } catch (Exception ignored) { }
     }
 }

@@ -35,7 +35,7 @@ public class RequestEntity extends BaseEntity {
     @Column(name = "reason", nullable = false, columnDefinition = "text")
     private String reason;
     @Column(name = "status", nullable = false, length = 20)
-    private String status; // DRAFT | PENDING_APPROVAL | APPROVED | REJECTED | WITHDRAWN
+    private String status; // DRAFT | PENDING_APPROVAL | APPROVED | REJECTED | WITHDRAWN | EXPIRED
     @Column(name = "current_step", nullable = false)
     @Builder.Default
     private Integer currentStep = 0;

@@ -21,7 +21,7 @@ export const ApprovalsPage: React.FC = () => {
   const { user } = useAuth();
   const [requests, setRequests] = useState<AttendanceRequestItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState<'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
+  const [activeTab, setActiveTab] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED'>('PENDING');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [filterType, setFilterType] = useState('ALL');
   const [filterDate, setFilterDate] = useState('');
@@ -225,6 +225,7 @@ export const ApprovalsPage: React.FC = () => {
   const pendingCount = requests.filter(r => r.status === 'PENDING').length;
   const approvedCount = requests.filter(r => r.status === 'APPROVED').length;
   const rejectedCount = requests.filter(r => r.status === 'REJECTED').length;
+  const expiredCount = requests.filter(r => r.status === 'EXPIRED').length;
 
   return (
     <div className="space-y-6">
@@ -275,16 +276,17 @@ export const ApprovalsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabs — mockup `.seg` (segmented control 3 mục) */}
+      {/* Tabs — mockup `.seg` (segmented control 4 mục) */}
       <div
         role="group"
         aria-label="Trạng thái duyệt"
-        className="grid max-w-[460px] grid-cols-3 gap-1 rounded-xl border border-line bg-canvas p-1"
+        className="grid max-w-[600px] grid-cols-4 gap-1 rounded-xl border border-line bg-canvas p-1"
       >
         {([
           { key: 'PENDING' as const, label: 'Chờ duyệt', cnt: pendingCount },
           { key: 'APPROVED' as const, label: 'Đã duyệt', cnt: approvedCount },
-          { key: 'REJECTED' as const, label: 'Bị từ chối', cnt: rejectedCount },
+          { key: 'REJECTED' as const, label: 'Từ chối', cnt: rejectedCount },
+          { key: 'EXPIRED' as const, label: 'Quá hạn', cnt: expiredCount },
         ]).map(t => {
           const active = activeTab === t.key;
           return (
@@ -293,7 +295,7 @@ export const ApprovalsPage: React.FC = () => {
               type="button"
               aria-pressed={active}
               onClick={() => { setActiveTab(t.key); setSelectedIds([]); }}
-              className={`flex h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2 text-xs font-bold transition-colors ${
+              className={`flex h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[9px] px-1.5 text-xs font-bold transition-colors ${
                 active ? 'bg-ink text-canvas' : 'text-ink-muted hover:bg-surface/70 hover:text-ink'
               }`}
             >
@@ -349,7 +351,10 @@ export const ApprovalsPage: React.FC = () => {
       <div className="overflow-hidden rounded-[13px] border border-line bg-surface shadow-2xs">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <h2 className="text-[13.5px] font-bold tracking-[-0.01em] text-ink">
-            {activeTab === 'PENDING' ? 'Đơn chờ duyệt' : activeTab === 'APPROVED' ? 'Đơn đã duyệt' : 'Đơn bị từ chối'}
+            {activeTab === 'PENDING' ? 'Đơn chờ duyệt'
+              : activeTab === 'APPROVED' ? 'Đơn đã duyệt'
+              : activeTab === 'EXPIRED' ? 'Đơn quá hạn duyệt'
+              : 'Đơn bị từ chối'}
           </h2>
           <span className="ml-auto font-mono text-[10.5px] text-ink-muted">
             {currentTabItems.length} / {requests.length}
@@ -457,7 +462,9 @@ export const ApprovalsPage: React.FC = () => {
                     {item.approverComment && (
                       <div className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-accent-dark">
                         <MessageSquare className="mt-px h-3 w-3 shrink-0" />
-                        <span className="truncate">Ý kiến duyệt: {item.approverComment}</span>
+                        <span className="truncate">
+                          {item.status === 'EXPIRED' ? 'Tự động đóng' : 'Ý kiến duyệt'}: {item.approverComment}
+                        </span>
                       </div>
                     )}
                   </td>
@@ -491,8 +498,8 @@ export const ApprovalsPage: React.FC = () => {
                         </Button>
                       </>
                     ) : (
-                      <Badge variant={item.status === 'APPROVED' ? 'ok' : 'danger'}>
-                        {item.status === 'APPROVED' ? 'Đã duyệt' : 'Đã từ chối'}
+                      <Badge variant={item.status === 'APPROVED' ? 'ok' : item.status === 'EXPIRED' ? 'gray' : 'danger'}>
+                        {item.status === 'APPROVED' ? 'Đã duyệt' : item.status === 'EXPIRED' ? 'Quá hạn' : 'Đã từ chối'}
                       </Badge>
                     )}
                   </td>
@@ -526,8 +533,8 @@ export const ApprovalsPage: React.FC = () => {
                       <span className="rounded-md bg-status-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-status-warn">Tự duyệt</span>
                     )}
                     {item.status !== 'PENDING' && (
-                      <Badge variant={item.status === 'APPROVED' ? 'ok' : 'danger'}>
-                        {item.status === 'APPROVED' ? 'Đã duyệt' : 'Đã từ chối'}
+                      <Badge variant={item.status === 'APPROVED' ? 'ok' : item.status === 'EXPIRED' ? 'gray' : 'danger'}>
+                        {item.status === 'APPROVED' ? 'Đã duyệt' : item.status === 'EXPIRED' ? 'Quá hạn' : 'Đã từ chối'}
                       </Badge>
                     )}
                   </span>
