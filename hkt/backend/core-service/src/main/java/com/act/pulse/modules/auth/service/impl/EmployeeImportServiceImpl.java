@@ -24,6 +24,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayOutputStream;
@@ -618,20 +620,40 @@ public class EmployeeImportServiceImpl implements EmployeeImportService {
                     log.warn("Lỗi cộng bù phép cho {}: {}", savedUser.getEmployeeCode(), ex.getMessage());
                 }
 
-                // Gửi thông báo chuông in-app
-                try {
-                    notificationDispatcher.dispatch(
-                            "ONBOARDING",
-                            savedUser.getId(),
-                            "Chào mừng thành viên mới đến với Ascend Tech!",
-                            "Tài khoản của bạn đã được khởi tạo thành công. Mã nhân viên: "
-                                    + savedUser.getEmployeeCode() + ". Vui lòng đổi mật khẩu ở lần đăng nhập đầu tiên.",
-                            "ONBOARDING",
-                            "LOW",
-                            "/login",
-                            "onboard:" + savedUser.getId()
-                    );
-                } catch (Exception ignored) {}
+                // Gửi thông báo chuông in-app SAU KHI transaction import commit.
+                // dispatch() chạy REQUIRES_NEW nên nếu gọi ngay trong transaction này, dòng users
+                // vừa save CHƯA commit → transaction mới không thấy user → vi phạm FK
+                // notification_preferences.user_id (Postgres SQLState 23503). afterCommit bảo đảm
+                // user đã bền vững trước khi tạo bản ghi thông báo.
+                final UUID notifyUserId = savedUser.getId();
+                final String notifyCode = savedUser.getEmployeeCode();
+                Runnable sendOnboardingNotice = () -> {
+                    try {
+                        notificationDispatcher.dispatch(
+                                "ONBOARDING",
+                                notifyUserId,
+                                "Chào mừng thành viên mới đến với Ascend Tech!",
+                                "Tài khoản của bạn đã được khởi tạo thành công. Mã nhân viên: "
+                                        + notifyCode + ". Vui lòng đổi mật khẩu ở lần đăng nhập đầu tiên.",
+                                "ONBOARDING",
+                                "LOW",
+                                "/login",
+                                "onboard:" + notifyUserId
+                        );
+                    } catch (Exception ex) {
+                        log.warn("Không gửi được thông báo onboarding cho {}: {}", notifyCode, ex.getMessage());
+                    }
+                };
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sendOnboardingNotice.run();
+                        }
+                    });
+                } else {
+                    sendOnboardingNotice.run();
+                }
 
                 // Gửi email kích hoạt nếu được yêu cầu
                 boolean emailSent = false;
