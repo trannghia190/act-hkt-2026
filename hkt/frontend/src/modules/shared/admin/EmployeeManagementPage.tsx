@@ -78,7 +78,7 @@ export const EmployeeManagementPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   // Danh sách nhóm thật từ API — dropdown chọn nhóm không hard-code danh sách.
-  const [teams, setTeams] = useState<{ id: string; name: string; parentName?: string; memberCount?: number }[]>([]);
+  const [teams, setTeams] = useState<{ id: string; name: string; parentName?: string; leaderName?: string | null; memberCount?: number }[]>([]);
   // Lỗi khi thêm nhân viên (trùng mã/email…) — hiện ngay trong modal.
   const [addError, setAddError] = useState<string | null>(null);
   // Lý do đánh dấu nghỉ việc (bắt buộc có lý do như các thao tác nhân sự khác).
@@ -88,7 +88,6 @@ export const EmployeeManagementPage: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCreatingEmp, setIsCreatingEmp] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [isChangeManagerModalOpen, setIsChangeManagerModalOpen] = useState(false);
   const [isChangeTeamModalOpen, setIsChangeTeamModalOpen] = useState(false);
 
   const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null);
@@ -372,12 +371,7 @@ export const EmployeeManagementPage: React.FC = () => {
     }
   };
 
-  // Change Manager Form (Bắt buộc có lý do theo nghiệp vụ S40 / docs/01 §2)
-  const [newManagerId, setNewManagerId] = useState('');
-  const [changeManagerReason, setChangeManagerReason] = useState('');
-  const [managerError, setManagerError] = useState<string | null>(null);
-
-  // Change Team Form
+  // Change Team Form — sếp trực tiếp tự ăn theo trưởng nhóm của nhóm đích
   const [newTeamName, setNewTeamName] = useState('');
   const [changeTeamReason, setChangeTeamReason] = useState('');
 
@@ -482,11 +476,6 @@ export const EmployeeManagementPage: React.FC = () => {
     fetchActiveUsers();
   }, []);
 
-  // Available managers for dropdown selection (Chỉ lấy quản lý đang hoạt động ACTIVE)
-  const availableManagers = (activeUsers.length > 0 ? activeUsers : employees).filter(
-    (e) => (e.status === 'ACTIVE' || !e.status) && (e.role === 'MANAGER' || e.role === 'ADMIN' || e.role === 'HR_ADMIN') && (!selectedEmp || e.id !== selectedEmp.id)
-  );
-
   // Warning metrics
   const noTeamCount = employees.filter((e) => !e.team || e.team === 'Chưa có nhóm').length;
   const noManagerCount = employees.filter((e) => !e.managerId && e.role !== 'ADMIN').length;
@@ -553,55 +542,6 @@ export const EmployeeManagementPage: React.FC = () => {
       setIsAddModalOpen(false);
     } finally {
       setIsCreatingEmp(false);
-    }
-  };
-
-  // Open Change Manager Modal
-  const handleOpenChangeManager = (emp: Employee) => {
-    setSelectedEmp(emp);
-    setNewManagerId('');
-    setChangeManagerReason('');
-    setManagerError(null);
-    setIsChangeManagerModalOpen(true);
-  };
-
-  // Submit Change Manager (Bắt buộc lý do + chuyển đơn đang chờ)
-  const handleSubmitChangeManager = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedEmp) return;
-
-    if (!changeManagerReason.trim()) {
-      setManagerError('Lý do đổi quản lý là bắt buộc theo quy định kiểm toán.');
-      return;
-    }
-    if (!newManagerId) {
-      setManagerError('Vui lòng chọn quản lý trực tiếp mới.');
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/v1/admin/users/${selectedEmp.id}/change-manager`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          newManagerId,
-          reason: changeManagerReason.trim(),
-        }),
-      });
-
-      const json = await res.json();
-      if (res.ok && json.success) {
-        const transferred = json.data?.transferredRequestsCount ?? 0;
-        showToast(
-          `Đã chuyển quản lý của ${selectedEmp.fullName} sang ${json.data.newManagerName}! Đã bàn giao ${transferred} đơn chờ duyệt sang sếp mới không làm mất đơn.`
-        );
-        setIsChangeManagerModalOpen(false);
-        fetchEmployees();
-      } else {
-        setManagerError(json.message || 'Đổi quản lý thất bại');
-      }
-    } catch (err) {
-      setManagerError('Lỗi kết nối tới hệ thống máy chủ');
     }
   };
 
@@ -824,7 +764,6 @@ export const EmployeeManagementPage: React.FC = () => {
           role: editForm.role,
           status: editForm.status,
           teamId: editForm.teamId,
-          managerId: editForm.managerId,
           reason: editReason.trim() || 'Cập nhật thông tin nhân viên',
         }),
       });
@@ -1179,15 +1118,6 @@ export const EmployeeManagementPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleOpenChangeManager(emp)}
-                          className="px-2.5 py-1 rounded-lg bg-status-info-soft hover:bg-status-info hover:text-on-info text-status-info border border-status-info-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
-                          title="Đổi người duyệt trực tiếp"
-                        >
-                          <GitPullRequest className="w-3 h-3 text-status-info group-hover:text-canvas" />
-                          <span>Đổi sếp</span>
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => handleOpenChangeTeam(emp)}
                           className="px-2.5 py-1 rounded-lg bg-status-info-soft hover:bg-status-info hover:text-on-info text-status-info border border-status-info-line text-[11px] font-semibold transition-all cursor-pointer shadow-2xs flex items-center gap-1 group"
                           title="Chuyển nhóm làm việc"
@@ -1341,14 +1271,6 @@ export const EmployeeManagementPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleOpenChangeManager(emp)}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[9px] border border-status-info-line bg-status-info-soft px-2.5 text-[11.5px] font-semibold text-status-info transition-colors hover:bg-status-info hover:text-on-info"
-                    title="Đổi người duyệt trực tiếp"
-                  >
-                    <GitPullRequest className="h-3 w-3" /> Đổi sếp
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleOpenChangeTeam(emp)}
                     className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[9px] border border-status-info-line bg-status-info-soft px-2.5 text-[11.5px] font-semibold text-status-info transition-colors hover:bg-status-info hover:text-on-info"
                     title="Chuyển nhóm làm việc"
@@ -1399,78 +1321,6 @@ export const EmployeeManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal: Đổi Quản Lý Trực Tiếp (Bắt buộc lý do, ghi audit log, chuyển đơn chờ) */}
-      {isChangeManagerModalOpen && selectedEmp && (
-        <Modal
-          isOpen={isChangeManagerModalOpen}
-          onClose={() => setIsChangeManagerModalOpen(false)}
-          title={`Đổi Quản Lý Trực Tiếp — ${selectedEmp.fullName} (${selectedEmp.employeeCode})`}
-        >
-          <form onSubmit={handleSubmitChangeManager} className="space-y-4 text-xs">
-            <div className="p-3 bg-canvas rounded-lg border border-line space-y-1.5 text-ink-secondary">
-              <div>
-                • Nhân viên: <strong>{selectedEmp.fullName}</strong> ({selectedEmp.employeeCode})
-              </div>
-              <div>
-                • Quản lý hiện tại: <strong>{selectedEmp.managerName || 'Chưa thiết lập'}</strong>
-              </div>
-              <div className="text-[11px] text-ink-muted">
-                * Quy định bảo toàn: Mọi đơn từ đang chờ duyệt của nhân viên này sẽ được tự động giao sang cho Quản lý mới tiếp quản, không bị mất đơn.
-              </div>
-            </div>
-
-            {managerError && (
-              <div className="p-2.5 rounded-lg bg-status-danger/15 border border-status-danger/30 text-status-danger-line text-xs font-semibold">
-                <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />
-                {managerError}
-              </div>
-            )}
-
-            <div>
-              <label className="block font-bold text-ink mb-1.5">
-                Chọn Quản Lý Mới Tiếp Nhận <span className="text-status-danger">*</span>
-              </label>
-              <select
-                required
-                value={newManagerId}
-                onChange={(e) => setNewManagerId(e.target.value)}
-                className="w-full text-xs p-2.5 rounded-lg border border-line bg-canvas text-ink focus:outline-none focus:border-accent"
-              >
-                <option value="">-- Chọn Quản lý (Manager / Admin) --</option>
-                {availableManagers.map((mgr) => (
-                  <option key={mgr.id} value={mgr.id}>
-                    {mgr.fullName} ({mgr.employeeCode}) — {mgr.role}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-ink mb-1.5">
-                Lý Do Thay Đổi Quản Lý (Bắt buộc kiểm toán) <span className="text-status-danger">*</span>
-              </label>
-              <textarea
-                required
-                rows={3}
-                placeholder="Nhập lý do điều chuyển quản lý (ví dụ: Thay đổi cơ cấu dự án, Quản lý cũ nghỉ việc, Điều chuyển nhân sự định kỳ...)"
-                value={changeManagerReason}
-                onChange={(e) => setChangeManagerReason(e.target.value)}
-                className="w-full text-xs p-2.5 rounded-lg border border-line bg-canvas text-ink focus:outline-none focus:border-accent resize-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-line">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsChangeManagerModalOpen(false)}>
-                Hủy bỏ
-              </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Xác Nhận &amp; Bàn Giao Đơn Chờ
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* Modal: Chuyển Nhóm Làm Việc */}
       {isChangeTeamModalOpen && selectedEmp && (
         <Modal
@@ -1493,6 +1343,17 @@ export const EmployeeManagementPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+              {(() => {
+                const sel = teams.find((t) => t.name === newTeamName);
+                if (!sel) return null;
+                return (
+                  <p className="mt-1.5 text-[10.5px] text-ink-muted">
+                    {sel.leaderName
+                      ? <>Quản lý trực tiếp sẽ tự động là <strong>{sel.leaderName}</strong> (trưởng nhóm {sel.name}).</>
+                      : <>Nhóm chưa có trưởng — đơn chờ sẽ do HR duyệt.</>}
+                  </p>
+                );
+              })()}
             </div>
 
             <div>
@@ -2027,18 +1888,6 @@ export const EmployeeManagementPage: React.FC = () => {
                   onClick={() => {
                     const emp = viewDetailEmp;
                     setViewDetailEmp(null);
-                    handleOpenChangeManager(emp);
-                  }}
-                >
-                  Đổi Sếp
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const emp = viewDetailEmp;
-                    setViewDetailEmp(null);
                     handleOpenChangeTeam(emp);
                   }}
                 >
@@ -2134,32 +1983,32 @@ export const EmployeeManagementPage: React.FC = () => {
               <div>
                 <label className="block font-semibold text-ink mb-1">Nhóm Làm Việc</label>
                 <select
-                  value={editForm.team}
-                  onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
+                  value={editForm.teamId || ''}
+                  onChange={(e) => {
+                    const t = teams.find((x) => x.id === e.target.value);
+                    setEditForm({ ...editForm, teamId: e.target.value, team: t?.name ?? '' });
+                  }}
                   className="w-full text-xs p-2.5 rounded-lg border border-line bg-canvas text-ink focus:outline-none focus:border-accent"
                 >
+                  <option value="">-- Chưa có nhóm --</option>
                   {teams.map((t) => (
-                    <option key={t.id} value={t.name}>Nhóm {t.name}</option>
+                    <option key={t.id} value={t.id}>Nhóm {t.name}</option>
                   ))}
                 </select>
               </div>
 
               <div>
                 <label className="block font-semibold text-ink mb-1">Quản Lý Trực Tiếp</label>
-                <select
-                  value={editForm.managerId || ''}
-                  onChange={(e) => setEditForm({ ...editForm, managerId: e.target.value })}
-                  className="w-full text-xs p-2.5 rounded-lg border border-line bg-canvas text-ink focus:outline-none focus:border-accent"
-                >
-                  <option value="">-- Chưa thiết lập --</option>
-                  {availableManagers
-                    .filter((m) => m.id !== editForm.id)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.employeeCode}) - {m.role}
-                      </option>
-                    ))}
-                </select>
+                <div className="w-full text-xs p-2.5 rounded-lg border border-line bg-surface text-ink-secondary min-h-[38px]">
+                  {(() => {
+                    const sel = teams.find((t) => t.id === editForm.teamId);
+                    if (!sel) return 'Chưa có nhóm';
+                    return sel.leaderName
+                      ? `${sel.leaderName} (trưởng nhóm ${sel.name})`
+                      : 'Chưa có trưởng nhóm — HR duyệt';
+                  })()}
+                </div>
+                <p className="mt-1 text-[10.5px] text-ink-muted">Tự động theo trưởng nhóm của nhóm đã chọn.</p>
               </div>
             </div>
 
