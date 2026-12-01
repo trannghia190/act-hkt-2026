@@ -1,6 +1,6 @@
 /**
  * Kiểm tra bản trình chiếu động (mockups/deck/live.html):
- *   - 16 cảnh, chuyển cảnh bằng phím mũi tên + hash
+ *   - 11 cảnh, chuyển cảnh bằng phím mũi tên + hash
  *   - không cảnh nào tràn ra ngoài khung (trừ hiệu ứng Ken Burns có chủ ý)
  *   - 0 lỗi console
  *   - ảnh load được
@@ -14,7 +14,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.DECK_BASE || 'http://127.0.0.1:8899';
 const LIVE = `${BASE}/deck/live.html`;
-const SCENES = 21;
+const SCENES = 11;
 
 const fail = (msg) => { console.error('FAIL ' + msg); process.exitCode = 1; };
 const pass = (msg) => console.log('PASS ' + msg);
@@ -88,8 +88,12 @@ const visibleCount = await page.evaluate(() =>
 );
 visibleCount === 1 ? pass('chỉ 1 cảnh hiện tại 1 lúc') : fail(`${visibleCount} cảnh cùng hiện`);
 
-// ── Số đếm chạy (cảnh 2) ────────────────────────────────────────────────
-await page.evaluate(() => { location.hash = '#2'; });
+// ── Số đếm chạy (cảnh Kết) ──────────────────────────────────────────────
+await page.evaluate(() => {
+  const idx = [...document.querySelectorAll('.scene')]
+    .findIndex((s) => s.dataset.title === 'Kết');
+  location.hash = '#' + (idx + 1);
+});
 await page.waitForTimeout(2200);
 const counted = await page.evaluate(() => {
   const el = document.querySelector('.scene.active .count');
@@ -101,7 +105,7 @@ counted && counted !== '0' ? pass(`số đếm chạy (giá trị = ${counted})`
 // Tìm theo data-title để không phụ thuộc thứ tự scene
 await page.evaluate(() => {
   const idx = [...document.querySelectorAll('.scene')]
-    .findIndex((s) => s.dataset.title === 'Chấm công 1 chạm');
+    .findIndex((s) => s.dataset.title === 'Một chạm, năm lớp');
   location.hash = '#' + (idx + 1);
 });
 await page.waitForTimeout(3600);

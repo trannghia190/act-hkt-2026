@@ -1,6 +1,6 @@
 /**
  * Kiểm tra slide deck (mockups/deck/index.html) render đúng:
- *   - 15 slide, chuyển slide bằng phím mũi tên hoạt động
+ *   - 11 slide, chuyển slide bằng phím mũi tên hoạt động
  *   - mỗi slide cao đúng 810px, không tràn ngang (1440)
  *   - 0 lỗi console
  *   - logo load được
@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.DECK_BASE || 'http://127.0.0.1:8899';
 const DECK = `${BASE}/deck/index.html`;
-const SLIDES = 16;
+const SLIDES = 11;
 
 const fail = (msg) => { console.error('FAIL ' + msg); process.exitCode = 1; };
 const pass = (msg) => console.log('PASS ' + msg);
