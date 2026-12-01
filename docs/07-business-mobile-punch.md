@@ -139,37 +139,25 @@ Khi bấm VÀO/RA, hệ thống chụp 1 frame và đối chiếu với **hồ s
 > **Vì sao không cho "HR xác minh sau":** nếu cho phép chấm khi khuôn mặt sai rồi HR duyệt sau, lớp xác thực
 > mất tác dụng đúng lúc cần nhất (người chấm hộ). HR chỉ can thiệp bằng cách **reset hồ sơ** sau khi xác minh danh tính.
 
-**Offline:** vẫn chụp ảnh khi mất mạng. Nếu trình duyệt chạy được kiểm tra cục bộ → so khớp với vector đã lưu trên máy;
-nếu không → lưu ảnh tạm (mã hoá) trong IndexedDB, đánh `face_check_status = pending_sync`, server đối chiếu khi có mạng.
-Không khớp khi đồng bộ → entry **không được tính công** cho đến khi HR xử lý.
+**Mất mạng:** không chấm công được. Server từ chối mọi request offline (`OFFLINE_NOT_SUPPORTED`);
+nhân viên thử lại khi có mạng, hoặc tạo đơn bổ sung công nếu quên.
 
-### 2.5. Offline — trường hợp mạng chết
+### 2.5. Mất mạng — không hỗ trợ chấm công offline
 
-Nhân viên vẫn phải vào được văn phòng dù Wi-Fi chết.
+Chấm công bắt buộc có kết nối để xác thực mạng nội bộ, GPS và khuôn mặt tại thời điểm chấm. Không có
+hàng đợi IndexedDB, không có đồng bộ sau — tránh việc chấm hộ từ xa rồi đẩy vào hệ thống sau.
 
 ```
 ┌─────────────────────────────────┐
-│  ⚠ Không có mạng công ty         │
+│  ⚠ Không có kết nối mạng         │
 │                                 │
-│  Bạn có thể chấm công khi mạng  │
-│  trở lại. Vị trí vẫn được ghi  │
-│  nhận.                         │
+│  Vui lòng kết nối Wi-Fi công ty │
+│  và thử lại. Nếu đã quên chấm, │
+│  tạo đơn bổ sung công.          │
 │                                 │
-│  [Chấm công &amp; ghi nhận offline]     │
-│  [Hủy]                          │
+│  [Thử lại]      [Đơn bổ sung]   │
 └─────────────────────────────────┘
 ```
-
-Cơ chế: lưu entry vào **IndexedDB** trên máy, đồng bộ lại khi có mạng, gắn cờ `synced_offline` để HR thấy.
-
-**Quyết định PO (16/11/2026):**
-- Offline **được phép**, và **cấu hình được** trong rule `attendance_security`.
-- Mặc định: **24 giờ**. HR đổi được (min 1h, max 72h).
-- Quá hạn → entry bị **từ chối** khi đồng bộ, nhân viên phải tạo đơn bổ sung công.
-
-> **Vì sao vẫn cho offline dù đã chặn ngoài mạng:** mất mạng là sự cố kỹ thuật, không phải nhân viên
-> trốn chấm công. Nhưng cửa sổ offline phải ngắn — đủ để Wi-Fi công ty chập chờn, không đủ để chấm hộ
-> người khác từ xa nhiều ngày.
 
 ---
 
@@ -286,7 +274,7 @@ Nhân viên cần biết hôm nay ca gì, đã chấm công chưa, còn thiếu 
 - [ ] Bấm nút 1 lần → ghi nhận thành công trong < 4 giây, có rung (nếu trình duyệt hỗ trợ)
 - [ ] Nút đủ lớn để bấm bằng 1 tay, không bấm nhầm khi đi nhanh
 - [ ] Mỗi bước kiểm tra hiện **ngay khi bắt đầu**, không đợi xong mới hiện
-- [ ] Mất mạng → vẫn chấm công được offline, đồng bộ lại sau, có cờ cho HR; quá hạn offline (mặc định 24h) → bị từ chối khi đồng bộ
+- [ ] Mất mạng → không chấm công được; hiện thông báo thử lại + lối tạo đơn bổ sung công
 - [ ] **Ngoài mạng công ty → BỊ CHẶN**, hiện gợi ý nối Wi-Fi công ty (trừ ngày WFH đã duyệt)
 - [ ] **Ngoài bán kính GPS → BỊ CHẶN**, hiện khoảng cách thật + bản đồ + 2 lối ra (WFH / Thử lại)
 - [ ] **GPS không lấy được hoặc accuracy > 100m → BỊ CHẶN** kèm hướng dẫn đứng gần cửa sổ
@@ -295,7 +283,7 @@ Nhân viên cần biết hôm nay ca gì, đã chấm công chưa, còn thiếu 
 - [ ] **Khuôn mặt khớp ≥ 85% + liveness đạt** → chấm công được; không khớp/không đạt liveness → **BỊ CHẶN**
 - [ ] **Chưa đăng ký khuôn mặt → chưa chấm công được**, có nút đăng ký (3 góc + liveness) trong mạng công ty
 - [ ] **Không lưu ảnh thô lâu dài** — chỉ vector đặc trưng; HR reset được kèm lý do + audit log
-- [ ] Bán kính, ngưỡng khớp khuôn mặt và hạn offline đổi được trong rule `attendance_security`, không sửa code
+- [ ] Bán kính và ngưỡng khớp khuôn mặt đổi được trong rule `attendance_security`, không sửa code
 - [ ] Bấm 2 lần liên tiếp → nút đổi trạng thái, không tạo 2 entry
 - [ ] Màn hình chỉ có camera khuôn mặt + 2 thông tin + 1 nút, không có form nào
 - [ ] **Không cần cài app**: mở URL bằng trình duyệt điện thoại là chấm công được; giao diện responsive đúng ở 375px

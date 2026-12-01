@@ -234,7 +234,7 @@ erDiagram
 * `GET /api/v1/okr/summary-report/export-excel` (Xuất file Excel tổng hợp OKR)
 
 ### 2.6. Phân Hệ Rule Engine (Configuration)
-* `GET /api/v1/rules` (Danh sách 19 quy định S16)
+* `GET /api/v1/rules` (Danh sách 13 quy định S16)
 * `PUT /api/v1/rules/{rule_key}` (Cập nhật quy định mới có versioning & effective date)
 * `POST /api/v1/rules/{rule_key}/rollback` (Hoàn tác về phiên bản cũ)
 * `GET /api/v1/rules/public-policy-doc` (Sinh nội dung Markdown trang tra cứu nội quy S19)

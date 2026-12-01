@@ -32,7 +32,7 @@
 | 16 | Không cộng bù sau khóa kỳ (C-16) | ✅ Docs 16 |
 | 17 | Web Push thay Mobile Push (C-18) | ✅ Docs 11/19; ⚠️ code chưa gửi Web Push |
 | 18 | Bỏ cây phân tầng (C-19) | ✅ Docs 17 + OKR UI 2 nhóm Business/People |
-| 19 | Rule catalog 19 rule/121 field (G-01) | ✅ Docs 18 + V2 seed JSON + RuleService/API |
+| 19 | Rule catalog 13 rule/45 field (G-01) | ✅ Docs 13 + V2 seed JSON + RuleService/API |
 | 20 | 25 endpoint + 9 bảng thiếu (G-02, G-03) | ✅ Docs + V2/V3 DDL + 102 endpoint (đủ 25 path business) |
 | 21 | Link `/Users/sang` + phòng ban + EXECUTIVE (G-05→G-07) | ✅ Docs đã sửa; DDL bỏ `departments` |
 | 22 | Chấm công hụt khuôn mặt vẫn VALID (K-01) | ✅ Đã bỏ fallback, chặn & lưu `face_*` |
@@ -73,7 +73,7 @@
 | Thiết bị | Không kiểm tra | Máy đầu tự đăng ký; máy mới tạo yêu cầu chờ HR; đủ hạn mức → chặn |
 | Mạng | Gắn cờ `OUTSIDE_OFFICE_NETWORK` | **CHẶN** (trừ ngày WFH) |
 | GPS | 150–300m vẫn cho chấm | **CHẶN** khi > bán kính hoặc sai số > 100m |
-| Ca | Không kiểm tra | Kiểm tra rule `shift`/`shift_times` |
+| Ca | Không kiểm tra | Kiểm tra cấu hình ca (bảng `shifts` + `ShiftResolver`) |
 | Khuôn mặt | Thiếu ảnh → vẫn `VALID` | Bắt buộc: chưa đăng ký/không khớp/không liveness → **CHẶN**, lưu `face_check_status/score/liveness/attempts` |
 
 Bản ghi chấm công đổi sang **1 dòng/người/ngày** (`check_in_at`, `check_out_at`, unique `user_id+work_date`).
@@ -90,9 +90,10 @@ Không còn nhánh `Fallback standard punch`.
 
 ### 1.4. Rule Engine
 
-* Docs 18 viết lại: **19 `rule_id`** (`late_early`, `attendance_security`, `okr_evaluation`…),
-  `current_value` là **JSON object** chứa 121 field.
-* Migration V2 seed đúng 19 rule này; `RuleService` đọc từ DB — không hard-code.
+* Docs 06 viết lại: **13 `rule_id`** (`late_early`, `attendance_security`, `leave_accrual`…),
+  `current_value` là **JSON object** chứa 45 field.
+* Migration V2 seed 18 rule ban đầu; V91/V92 gỡ các rule/field chết → còn 13 rule.
+  `RuleService` đọc từ DB — không hard-code.
 * API: `GET /rules`, `PUT /rules/{key}` (bắt buộc lý do + ngày hiệu lực),
   `GET /rules/{key}/versions`, `POST /rules/{key}/rollback/{versionId}`,
   `GET /rules/public-policy-doc`.
@@ -147,7 +148,7 @@ Không còn nhánh `Fallback standard punch`.
 | Chấm công 5 lớp | `docs/02` §2.1.1 · `docs/06` `attendance_security` | Không đạt là CHẶN |
 | Khuôn mặt | `docs/01` Hồ sơ khuôn mặt · `docs/07` §2.4 | 3 góc, 85%, liveness, không lưu ảnh thô |
 | Bảng công 53 cột | `docs/02` §2.1.3 | Đối chiếu `doc/Pine team_T10.2026_Timekeeping Report.xlsx` |
-| Rule Engine | `docs/06` §3.1 | 19 `rule_id`, 121 field, versioning, không dry-run |
+| Rule Engine | `docs/06` §3.1 | 13 `rule_id`, 45 field, versioning, không dry-run |
 | OKR | `docs/03` §2.2, §2.9 | Điểm 1–5, 2 nhóm, không xếp loại, khoá/mở lại |
 | Nghỉ phép | `docs/02` §2.3 | 8 cột + loại mở rộng, 1 cấp duyệt |
 | Kỳ công | `docs/06` `payroll_period` | Công bố ngày 11, khiếu nại 2 ngày, khoá sau 3 ngày |

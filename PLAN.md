@@ -278,7 +278,7 @@ mức độ ưu tiên. Bấm vào module nào thì vào module đó — nhưng k
 | 6.6 | Một số loại đơn cần HR duyệt thêm | Rule `hr_approval` (nhóm CA+Mobile) — **chỉ đơn đi muộn / bổ sung công / WFH**. **Đơn nghỉ phép chỉ quản lý duyệt** | ✅ |
 | 6.6 | Kết quả tự động cập nhật vào bảng công + thông báo | Event → cập nhật `TimeEntry`/`Timesheet` | ✅ |
 | 6.7 | Bảng công: công chuẩn, công thực tế, WFH, đi muộn/về sớm (lần + phút), nghỉ có/không lương, BHXH, vi phạm | Đủ **53 cột** (khớp mẫu export thật) | ✅ |
-| **Excel** | **Rule chấm công chính thức**: giờ vào 8h00–9h30 · ra 17h00–18h30 · nghỉ trưa 12:00–13:00 · đủ 8h/ngày, 4h/nửa ngày | Rule `shift_times` scope=shift | ✅ Đã chốt |
+| **Excel** | **Rule chấm công chính thức**: giờ vào 8h00–9h30 · ra 17h00–18h30 · nghỉ trưa 12:00–13:00 · đủ 8h/ngày, 4h/nửa ngày | Trang **Ca làm việc** (bảng `shifts` + `ShiftResolver`) | ✅ Đã chốt |
 | **Excel** | **Ca ngoại lệ** 7h30–16h30 · 7h00–16h00 · 10h00–19h00 | Ca cố định theo nhóm | ✅ Đã chốt |
 | **Excel** | **TH con nhỏ < 1 tháng** → 7 tiếng/ngày | Rule scope=position | ✅ Đã chốt |
 | **Excel** | **8 loại nghỉ** NL·AL·S·RO·CL·ML·PL·UP (khớp cột export) | Seed 8 loại + `param_catalog` | ✅ Đã chốt |

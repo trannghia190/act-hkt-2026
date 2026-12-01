@@ -2437,8 +2437,8 @@ public class OrgStructureController {
                 Map.of("title", "Quy định Bổ sung chấm công quên quét", "keywords",
                         "bo sung quen cham cong check in check out", "url", "/attendance/requests", "sub",
                         "Chính sách · Hạn nộp trong vòng 3 ngày làm việc"),
-                Map.of("title", "Cấu hình 19 quy định (Rule Engine)", "keywords",
-                        "cau hinh rule engine 19 quy dinh tham so", "url", "/admin/rules", "sub",
+                Map.of("title", "Cấu hình 18 quy định (Rule Engine)", "keywords",
+                        "cau hinh rule engine 18 quy dinh tham so", "url", "/admin/rules", "sub",
                         "Quản trị hệ thống · S16/S17"));
 
         for (Map<String, String> rc : ruleCatalog) {

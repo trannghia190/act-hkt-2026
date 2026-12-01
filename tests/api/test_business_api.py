@@ -70,10 +70,10 @@ check("login 200", status == 200, str(data.get("message")))
 TOKEN = (data.get("data") or {}).get("accessToken")
 check("login trả JWT", bool(TOKEN) and TOKEN.count(".") == 2)
 
-# 2. Rule Engine: 19 rule + version
+# 2. Rule Engine: 13 rule + version
 status, data = call("GET", "/rules")
 rules = data.get("data") or []
-check("GET /rules trả 19 rule", status == 200 and len(rules) == 19, f"got {len(rules)}")
+check("GET /rules trả 13 rule", status == 200 and len(rules) == 13, f"got {len(rules)}")
 check("rule có ruleKey/currentValue", all(r.get("ruleKey") and r.get("currentValue") for r in rules))
 
 # 2b. Refresh token → access token mới + phiên cũ bị xoay vòng

@@ -75,7 +75,7 @@ Mở web trên điện thoại  →  camera trước mở ngay + thấy nút l�
 
 - **Ngoại lệ duy nhất:** ngày **WFH đã duyệt** → được chấm ngoài mạng và ngoài bán kính. **Khuôn mặt không có ngoại lệ** — kể cả WFH vẫn phải khớp hồ sơ.
 - **Chưa đăng ký khuôn mặt → chưa chấm công được.** Đăng ký 1 lần (3 góc + liveness, trong mạng công ty); HR reset khi đổi diện mạo kèm lý do.
-- **Mất mạng → vẫn chấm được offline.** Đồng bộ lại khi có mạng. **Hạn offline mặc định 24 giờ** (cấu hình 1–72 giờ); quá hạn → entry bị từ chối, phải tạo đơn bổ sung công.
+- **Mất mạng → không chấm được.** Cần kết nối mạng khi chấm; nếu đã quên chấm, tạo đơn bổ sung công.
 - **Đơn từ KHÔNG cần GPS, KHÔNG cần mạng công ty.** Chỉ chấm công mới cần — vì đơn được duyệt bởi con người, còn chấm công là tự động ghi nhận.
 
 ### 3.2. Nhân viên gửi đơn
@@ -308,7 +308,7 @@ họ và tên · mã NV · vị trí · **thời gian công tác** (tự tính t
 | **C8** | **Review OKR bảng so sánh cả nhóm** + điểm đề xuất theo công thức | QL | S24 | P1 |
 | **C9** | **Onboarding tour + mọi empty state có CTA** — không màn hình nào trống chết | Tất cả | S36 | P2 |
 | **C10** | **Trình cấu hình quy định** — HR sửa quota/luật bằng form, có versioning + rollback + **confirm khi lưu** | HR | S16, S17, S32 | P0 |
-| **C11** | **Chấm công tối ưu điện thoại** — web responsive (không cần app riêng), 1 chạm < 4s, rung, offline | NV | S05m | P0 |
+| **C11** | **Chấm công tối ưu điện thoại** — web responsive (không cần app riêng), 1 chạm < 4s, rung | NV | S05m | P0 |
 | **C12** | **Nhắc việc theo từng actor** — 17 sự kiện × 3 vai trò, đúng người, chống spam | Tất cả | S04m | P0 |
 | **C13** | **Loại nghỉ cấu hình được** — thêm/sửa loại mà không sửa code (3 tầng kế thừa) | HR | S30, S32 | P0 |
 | **C14** | **Gợi ý kế thừa từ OKR quản lý** — bấm 1 chạm chép mục tiêu đã duyệt của quản lý | NV | S21 | P0 |
@@ -317,13 +317,13 @@ họ và tên · mã NV · vị trí · **thời gian công tác** (tự tính t
 > **Ngoài 15 mục này** còn "C-cố" — tự động điền đơn đi muộn từ log chấm công thật (S07).
 > Không thuộc hệ thống đánh số C1–C15.
 
-### 19 quy định cấu hình được (không hard-code)
+### 13 quy định cấu hình được (không hard-code)
 
 HR đổi tất cả bằng form, có ngày hiệu lực + rollback:
 
 | Nhóm | Quy định |
 |---|---|
-| **Đơn từ** | Đi muộn/về sớm · Bổ sung chấm công · WFH · Nhóm có bước HR duyệt thêm (đi muộn/bổ sung/WFH) · Luồng duyệt đơn · **Nghỉ phép: chỉ quản lý duyệt** |
+| **Đơn từ** | Đi muộn/về sớm · Bổ sung chấm công · WFH · Luồng duyệt đơn · **Nghỉ phép: chỉ quản lý duyệt** |
 | **Chấm công** | Kiểm tra khi chấm công · Chống dùng chung tài khoản · Giờ làm việc · Ca & bộ gán ca · Đi muộn không có đơn · Kỳ công & khiếu nại |
 | **Nghỉ phép** | Mặc định chung mọi loại · Thời hạn & điều kiện xin nghỉ · Cách cộng phép · Phép thâm niên · Phép theo chức vụ · Phép tồn |
 | **Khác** | Chính sách nhắc việc · Cách đánh giá OKR |
@@ -336,7 +336,7 @@ HR đổi tất cả bằng form, có ngày hiệu lực + rollback:
 
 | # | Hạng mục | Màn hình |
 |---|---|---|
-| 1 | Chấm công trên điện thoại qua web responsive (1 chạm, **khuôn mặt**, rung, offline — không cần app) | S05m, S05 |
+| 1 | Chấm công trên điện thoại qua web responsive (1 chạm, **khuôn mặt**, rung — không cần app) | S05m, S05 |
 | 2 | Đăng nhập tài khoản nội bộ (email + mật khẩu) — vai trò tự xác định + phân quyền theo nhóm | S01 |
 | 3 | Đơn từ 4 loại + quota chặn server + 2 trạng thái nháp/gửi | S07–S10, S31 |
 | 4 | Luồng duyệt theo nhóm (trưởng nhóm → HR) + rút đơn | S12, S13, S14 |
@@ -366,7 +366,7 @@ C10 báo cáo tự động · C11 import Excel · C9 onboarding tour
 |---|---|---|---|
 | 1 | **Chấm công ngoài mạng công ty** | **CHẶN** | Ngoại lệ duy nhất: ngày WFH đã duyệt. Không có "chấm rồi HR xác minh sau". |
 | 2 | **GPS ngoài bán kính cho phép** | **CHẶN** | Bán kính mặc định **150m** (cấu hình 50–5000m). Sai số GPS > 100m cũng chặn. |
-| 3 | **Chấm công offline** | **Cho phép, cấu hình được** — mặc định **24 giờ** | Hạn chỉnh 1–72 giờ. Quá hạn → entry bị từ chối khi đồng bộ. |
+| 3 | **Chấm công offline** | **Không hỗ trợ** | Cần kết nối mạng khi chấm; quên chấm thì tạo đơn bổ sung công. |
 | 4 | **Đăng ký thiết bị thứ 3** | **Không ngoại lệ** | **Mặc định 2 máy.** Máy thứ 3 phải gửi yêu cầu kèm lý do → HR duyệt. |
 | 5 | **Đơn từ có cần GPS/mạng công ty không** | **KHÔNG** | Chỉ chấm công mới cần. Đơn gửi từ đâu cũng được — người duyệt quyết định. |
 | 6 | **OKR: nhóm Business/People cố định** | **Bỏ** — nhân viên tự khai hoàn toàn | Cấu trúc cấp trên chỉ mang tính **tham khảo** (gợi ý để chép, không bắt buộc). |

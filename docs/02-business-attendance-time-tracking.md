@@ -42,8 +42,8 @@
 | **Chấm công ngoài mạng công ty** | **CHẶN** (ngoại lệ duy nhất: ngày WFH đã duyệt) | `attendance_security` |
 | **Chấm công ngoài bán kính GPS** | **CHẶN** — bán kính mặc định **150m**, cấu hình được (50–5000m) | `attendance_security` |
 | **GPS không xác định / sai số > 100m** | **CHẶN** kèm hướng dẫn đứng gần cửa sổ | `attendance_security` |
-| **Chấm công offline** | **Cho phép**, cấu hình được — mặc định **24 giờ** | `attendance_security` |
-| **Thiết bị thứ 3** | **Mặc định 2 thiết bị** — máy thứ 3 phải xin HR duyệt kèm lý do | `attendance_security` + `share_account` |
+| **Chấm công offline** | **Không hỗ trợ** — cần mạng khi chấm công | `attendance_security` |
+| **Thiết bị thứ 3** | **Mặc định 2 thiết bị** — máy thứ 3 phải xin HR duyệt kèm lý do | `attendance_security` |
 | **Xác thực khuôn mặt** | **BẮT BUỘC mỗi lần chấm công** — camera chụp ảnh, khớp hồ sơ đã đăng ký (≥ 85%) + liveness; không khớp/không đạt liveness → **CHẶN** | `attendance_security` |
 | **Đơn từ (đi muộn/nghỉ/WFH/bổ sung)** | **Không cần GPS, không cần mạng công ty** — chỉ chấm công mới cần | — |
 | Kỳ công | 01 → cuối tháng | HR Settings |
@@ -63,7 +63,7 @@
 | **Đơn nghỉ ốm — hạn đăng ký** | **Muộn nhất sau 03 ngày** + **bắt buộc đính kèm giấy khám** | `RuleConfig` |
 | **Đi muộn/về sớm — hạn đăng ký** | **Muộn nhất sau 03 ngày** kể từ ngày đăng ký | `RuleConfig` |
 | Áp dụng chung | Không phân biệt nhóm/chức vụ | Mặc định global — **chỉ toàn công ty**, không ghi đè theo nhóm/chức vụ |
-| Đơn cần HR duyệt thêm | **Nhóm CA + Mobile** — chỉ áp cho **đi muộn / bổ sung công / WFH** | `hr_approval` |
+| Đơn cần HR duyệt thêm | **Chưa triển khai** — mọi đơn hiện duyệt 1 cấp (quản lý trực tiếp → trưởng nhóm → HR) | — |
 | **Duyệt đơn nghỉ phép** | **CHỈ quản lý trực tiếp duyệt — không chuyển HR**, không phụ thuộc nhóm | `approval_flow` |
 | Xuất phiếu lương | Chỉ xuất bảng công chuẩn | Không tính lương |
 
@@ -116,7 +116,7 @@ HR ghi rõ: *"Đăng ký qua portal cần ghi rõ số phút (≤ 30) và ấn n
 > `Team.lead_id` — HR đổi trưởng nhóm là đổi người duyệt, không cần sửa code.
 > Cấu hình trong rule `approval_flow` (scope=team). Xem `docs/01-business-shared-core.md` §Tổ chức linh hoạt.
 
-→ Trong rule catalog: `hr_approval` với `teams = ["CA", "Mobile"]` — có thêm **bước duyệt đầu theo trưởng nhóm** thay vì manager. **Không áp dụng cho đơn nghỉ phép.**
+→ Rule `hr_approval` từng dự kiến thêm bước HR cho CA + Mobile nhưng **chưa triển khai** và đã bị gỡ khỏi catalog: hiện mọi đơn đi 1 cấp duyệt như trên. **Không áp dụng cho đơn nghỉ phép.**
 → Tính năng **rút đơn** (`cancel` trong khi chờ duyệt) phải có cho mọi đơn, không chỉ sau khi đã gửi.
 
 ### 2.1.2. Tám loại nghỉ thật của công ty
@@ -652,7 +652,7 @@ Lưu ý: HR nói "trừ công theo đúng giờ làm việc thực tế" → ngh
 | Trường | Ý nghĩa | Ràng buộc / giá trị |
 |---|---|---|
 | `id` | Định danh rule | Khóa chính |
-| `rule_key` | Mã rule | `late_early_quota` · `wfh_quota` · `makeup_quota` · `leave_accrual` · `payroll_period` · `hr_approval` · `attendance_security` · `approval_flow` · … |
+| `rule_key` | Mã rule | `late_early_quota` · `wfh_quota` · `makeup_quota` · `leave_accrual` · `payroll_period` · `attendance_security` · `approval_flow` · … |
 | `scope_type` | Rule áp dụng cho phạm vi nào | `global` (toàn công ty) · `team` (nhóm) · `position` (chức danh) · `group` |
 | `scope_ref_id` | Đối tượng cụ thể trong phạm vi | Trống nếu `global` |
 | `value` | Giá trị của rule | Ví dụ: số lượt tối đa 2, số phút tối đa 60 |

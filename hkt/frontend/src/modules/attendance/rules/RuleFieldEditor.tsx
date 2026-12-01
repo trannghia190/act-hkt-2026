@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import type { FieldMeta } from './ruleFieldMeta';
-import { approverLabel, approverOptions, requestTypeOptions } from './ruleFieldMeta';
 
 /**
  * Editor một field của quy định — thay cho ô JSON thô cũ.
- * Kiểu nhập (bool/số/giờ/tag/bước duyệt) do ruleFieldMeta quyết định.
+ * Kiểu nhập (bool/số/giờ/tag) do ruleFieldMeta quyết định.
  */
 interface Props {
   field: string;
@@ -111,7 +110,7 @@ const TextField: React.FC<Props> = ({ field, meta, value, onChange }) => (
   </label>
 );
 
-/** Cache danh sách nhóm để gợi ý cho rule hr_approval.teams. */
+/** Cache danh sách nhóm để gợi ý cho field dạng tag (vd. `teams`). */
 let teamCache: string[] | null = null;
 const useTeamSuggestions = (enabled: boolean) => {
   const [teams, setTeams] = useState<string[]>(teamCache ?? []);
@@ -139,11 +138,7 @@ const useTeamSuggestions = (enabled: boolean) => {
 const TagsField: React.FC<Props> = ({ field, meta, value, onChange }) => {
   const list: string[] = Array.isArray(value) ? value : [];
   const [draft, setDraft] = useState('');
-  const teamSuggestions = useTeamSuggestions(meta.suggestions === 'teams');
-  const options = meta.suggestions === 'requestTypes' ? requestTypeOptions.map((o) => o.value) : teamSuggestions;
-  const labelOf = (v: string) => (meta.suggestions === 'requestTypes'
-    ? requestTypeOptions.find((o) => o.value === v)?.label ?? v
-    : v);
+  const options = useTeamSuggestions(meta.suggestions === 'teams');
 
   const add = (raw: string) => {
     const v = raw.trim();
@@ -159,7 +154,7 @@ const TagsField: React.FC<Props> = ({ field, meta, value, onChange }) => {
       <div className="mt-1 flex flex-wrap items-center gap-1.5 border border-line rounded-lg p-2 bg-surface min-h-10">
         {list.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 text-xs bg-accent-soft/40 text-ink border border-line rounded-full px-2 py-0.5">
-            {labelOf(v)}
+            {v}
             <button type="button" className="text-ink-muted hover:text-status-danger" onClick={() => onChange(list.filter((x) => x !== v))}>×</button>
           </span>
         ))}
@@ -175,43 +170,8 @@ const TagsField: React.FC<Props> = ({ field, meta, value, onChange }) => {
           }}
         />
         <datalist id={`suggest-${field}`}>
-          {options.filter((o) => !list.includes(o)).map((o) => <option key={o} value={o}>{labelOf(o)}</option>)}
+          {options.filter((o) => !list.includes(o)).map((o) => <option key={o} value={o}>{o}</option>)}
         </datalist>
-      </div>
-    </div>
-  );
-};
-
-const StepsField: React.FC<Props> = ({ field, meta, value, onChange }) => {
-  const steps: any[] = Array.isArray(value) ? value : [];
-  const update = (i: number, approver: string) =>
-    onChange(steps.map((s, idx) => (idx === i ? { ...s, approver } : s)));
-  const remove = (i: number) => onChange(steps.filter((_, idx) => idx !== i).map((s, idx) => ({ ...s, step: idx + 1 })));
-  const add = () => onChange([...steps, { step: steps.length + 1, approver: 'line_manager' }]);
-
-  return (
-    <div className="sm:col-span-2">
-      <Label meta={meta} field={field} />
-      <Hint meta={meta} />
-      <div className="mt-1 space-y-1.5">
-        {steps.map((s, i) => (
-          <div key={i} className="flex items-center gap-2 border border-line rounded-lg px-2 py-1.5 bg-surface">
-            <span className="shrink-0 text-xs font-semibold text-ink w-16">Bước {s?.step ?? i + 1}</span>
-            <select
-              className="flex-1 text-xs border border-line rounded p-1.5 bg-surface"
-              value={String(s?.approver ?? 'line_manager')}
-              onChange={(e) => update(i, e.target.value)}
-            >
-              {approverOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              {!approverOptions.some((o) => o.value === String(s?.approver)) && (
-                <option value={String(s?.approver)}>{approverLabel(String(s?.approver))}</option>
-              )}
-            </select>
-            <button type="button" className="text-xs text-status-danger px-1.5" onClick={() => remove(i)} title="Xoá bước">Xoá</button>
-          </div>
-        ))}
-        {steps.length === 0 && <div className="text-[11px] text-ink-muted">Chưa có bước duyệt nào.</div>}
-        <button type="button" onClick={add} className="text-xs px-2 py-1 rounded border border-line bg-surface">+ Thêm bước duyệt</button>
       </div>
     </div>
   );
@@ -247,7 +207,6 @@ export const RuleFieldEditor: React.FC<Props> = (props) => {
     case 'monthday': return <MonthDayField {...props} />;
     case 'select': return <SelectField {...props} />;
     case 'tags': return <TagsField {...props} />;
-    case 'steps': return <StepsField {...props} />;
     default:
       if (value !== null && typeof value === 'object') return <JsonField {...props} />;
       return <TextField {...props} />;

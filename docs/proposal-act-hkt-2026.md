@@ -140,7 +140,7 @@ quy định, và là người gộp bảng công ra file lương."*
 
 | Việc | Trước | Sau |
 |---|---|---|
-| Đổi quota đi muộn / hạn nộp đơn / bán kính GPS / ngưỡng khuôn mặt | gọi dev sửa code, chờ deploy | **19 quy định trên 1 trang form** — đổi xong có ngày hiệu lực, có lịch sử phiên bản, **hoàn tác 1 chạm** |
+| Đổi quota đi muộn / hạn nộp đơn / bán kính GPS / ngưỡng khuôn mặt | gọi dev sửa code, chờ deploy | **13 quy định trên 1 trang form** — đổi xong có ngày hiệu lực, có lịch sử phiên bản, **hoàn tác 1 chạm** |
 | Sửa 1 ô sai trong bảng công | export → sửa Excel → import lại → dễ mất dữ liệu | **Bấm thẳng vào ô** → nhập ký hiệu mới, bắt buộc lý do, ô tô đỏ, giữ nguyên audit |
 | Gộp bảng công ra file lương | làm tay từng bảng | **Export 1 click**, đúng **53 cột** khớp file `Pine team_T10.2026` — mở bằng Excel là chạy |
 | Theo dõi ai sửa gì | không có | **Nhật ký kiểm toán append-only** — 2.199 dòng sẵn có, xóa là bị từ chối (HTTP 405) |
@@ -177,8 +177,8 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 
 **Nội dung:**
 
-* **19 quy định · 103 trường cấu hình** — chia 5 nhóm: Đơn từ · Chấm công & bảng công ·
-  Nghỉ phép · OKR · Thông báo.
+* **13 quy định · 45 trường cấu hình** — chia 4 nhóm: Đơn từ · Chấm công & bảng công ·
+  Nghỉ phép · Dùng chung & Thông báo.
 * **Mỗi quy định có 1 form** sinh từ cùng một catalog → HR sửa → nhân viên đọc được
   ngay ở trang *"Nội quy & quy chế"* (câu thông báo điền sẵn giá trị đang áp dụng).
 * **Versioning + rollback**: mỗi lần sửa tạo phiên bản mới, có lý do bắt buộc, có
@@ -225,7 +225,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 | Nguồn gốc của công ty | Hệ thống đã làm gì |
 |---|---|
 | `Pine team_T10.2026_Timekeeping Report.xlsx` (53 cột, ký hiệu R/AL/S/1.00) | Lưới bảng công **53 cột** (5 thông tin + 31 ngày + 17 tổng hợp), **17 cột tổng hợp tự tính** theo đúng công thức gốc (`AY=AM`, `AZ=SUM(...)`, `BA=SUM(...)`), export ra đúng cấu trúc đó |
-| `Rule chấm công.xlsx` — sheet "Rule về chấm công" | 19 quy định mã hoá thành catalog có schema; sheet "Mẫu bảng chấm công" → lưới 53 cột; bảng tra ký hiệu 22 dòng → chú giải ký hiệu trong UI |
+| `Rule chấm công.xlsx` — sheet "Rule về chấm công" | 13 quy định mã hoá thành catalog có schema; sheet "Mẫu bảng chấm công" → lưới 53 cột; bảng tra ký hiệu 22 dòng → chú giải ký hiệu trong UI |
 | `2026 OKR _ Guidance.pdf` + `OKR Form.csv` | Form **4 Box** (Box 1 hồ sơ · Box 2 Business · Box 3 People · Box 4 Self proposal), thang điểm **1–5 nguyên**, điểm TB tự tính, quy trình 5 bước, bảng tổng hợp HR **9 trường** |
 | `06.2025_ACT Org chart` (PDF) | **21 nhóm lồng nhau** với trưởng nhóm, cấu quản lý suy ra từ cây nhóm — không có khái niệm "phòng ban" vì **file gốc cũng không có** |
 | `OKR_doc.md` (quy trình 5 bước + 9 trường báo cáo) | Đúng thứ tự bước, đúng cửa sổ thời gian, đúng bảng tổng hợp |
@@ -242,7 +242,7 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 **Nội dung:** 3 dòng, 3 ảnh thumbnail:
 * Nhân viên (136ACT) — 1 chạm chấm công
 * Quản lý (05ACT) — duyệt hàng loạt + lịch nhóm
-* HR (01HR) — bảng công 53 cột + 19 quy định
+* HR (01HR) — bảng công 53 cột + 13 quy định
 
 > "Bây giờ em sẽ vào thẳng hệ thống đang chạy. Em đăng nhập 3 vai trò khác nhau,
 > mỗi vai trò 1 kịch bản đúng painpoint vừa nói ở trên."
@@ -260,13 +260,13 @@ lớp nào chặn và cách khắc phục** — không phải "Chấm công th�
 | 4 loại đơn từ (đi muộn · bổ sung công · nghỉ phép · WFH) | Review giữa năm + coaching | **Cmd+K** tra cứu toàn hệ thống |
 | Quota + hạn nộp theo ngày | Đánh giá cuối năm (4 box) | Thông báo đa kênh (web · email · **push**) |
 | 16 loại nghỉ **cấu hình được** | Duyệt OKR nhóm + trả lại kèm góp ý | Truyền thống duyệt đa cấp + SLA |
-| Sổ phép + cộng phép tự động | Chu kỳ OKR cấu hình được | 19 quy định + versioning + rollback |
+| Sổ phép + cộng phép tự động | Chu kỳ OKR cấu hình được | 13 quy định + versioning + rollback |
 | Bảng công **53 cột** + sửa ô tại chỗ | Báo cáo HR 9 trường + export | Nhật ký kiểm toán append-only |
 | Khiếu nại 2 ngày → chốt → khoá kỳ công | Điểm TB tự tính, **không xếp loại** | Cấu trúc nhóm lồng nhau linh hoạt |
 | Xuất Excel đúng 53 cột | | 3 theme giao diện, mobile-first |
 
-**Con số nói to:** *45 màn hình · 220 API endpoint · 40 bảng CSDL · 88 migration Flyway ·
-19 quy định / 103 trường · 69 file kiểm thử (54 Python · 13 Node · 1 TS · 1 shell
+**Con số nói to:** *45 màn hình · 220 API endpoint · 40 bảng CSDL · 92 migration Flyway ·
+13 quy định / 45 trường · 69 file kiểm thử (54 Python · 13 Node · 1 TS · 1 shell
 + 10 lớp JUnit) · 58 check nhất quán tài liệu — tất cả đều chạy xanh.*
 
 ---
@@ -442,12 +442,12 @@ kịch bản này, vẫn chứng minh được đúng painpoint:
 |---|---|---|
 | 1 | *"AI đặt ở đâu? Có dùng AI để chấm điểm OKR không?"* | **Không.** Toàn bộ nghiệp vụ là rule. AI chỉ ở xác thực khuôn mặt (YuNet + SFace), chỉ trả **điểm khớp**, ngưỡng do HR cấu hình, kết quả cuối vẫn là rule đạt/không đạt. Lý do: dữ liệu đi vào lương & đánh giá nhân sự — cần tất định & truy vết. |
 | 2 | *"Chấm công hộ thì sao? Ai chấm giúp?"* | 3 lớp: (1) đối chiếu khuôn mặt 1:1 với **chính người đang đăng nhập** — A dùng camera của B là bị chặn; (2) thiết bị đã đăng ký, tối đa 2 máy, máy thứ 3 phải HR duyệt; (3) audit log ghi rõ. **Chúng tôi không hứa chặn được 100% gian lận** — chúng tôi hứa là 5 lớp độc lập cùng lúc và luôn có dấu vết. |
-| 3 | *"Nhân viên mất mạng thì sao?"* | Hiện tại **chấm công offline đã bị bỏ có chủ ý**: dữ liệu client gửi lên không kiểm chứng được, ảnh hưởng thẳng bảng công — nên server từ chối rõ ràng và hướng nhân viên tạo đơn bổ sung công (có quota, có hạn). Nếu HR muốn bật lại offline, đó là **1 rule** trong bộ 19 quy định — cấu hình được, không cần đụng code. |
-| 4 | *"Đổi quy định có phải gọi dev không?"* | **Không.** 19 quy định / 103 trường, có form, có versioning, có rollback 1 chạm. Lưu ý thẳng: phần CMS (thông báo/chính sách/biểu mẫu) là P1 — hiện đang phục vụ bằng trang "Nội quy & quy chế" sinh từ chính bộ quy định đó. |
+| 3 | *"Nhân viên mất mạng thì sao?"* | Hiện tại **chấm công offline đã bị bỏ có chủ ý**: dữ liệu client gửi lên không kiểm chứng được, ảnh hưởng thẳng bảng công — nên server từ chối rõ ràng và hướng nhân viên tạo đơn bổ sung công (có quota, có hạn). Nếu HR muốn bật lại offline, cần bổ sung logic đồng bộ ở backend trước — không phải bật một công tắc có sẵn. |
+| 4 | *"Đổi quy định có phải gọi dev không?"* | **Không.** 13 quy định / 45 trường, có form, có versioning, có rollback 1 chạm. Lưu ý thẳng: phần CMS (thông báo/chính sách/biểu mẫu) là P1 — hiện đang phục vụ bằng trang "Nội quy & quy chế" sinh từ chính bộ quy định đó. |
 | 5 | *"Bảng công có khớp file lương thật không?"* | **Đúng 53 cột**, đối chiếu từng cột với `doc/Pine team_T10.2026_Timekeeping Report.xlsx` bằng openpyxl (script kiểm tra tự động, không so tay). Ký hiệu gốc R/AL/S/1.00, 17 cột tổng hợp theo đúng công thức `AY=AM`, `AZ=SUM(AN,AO,AP,AQ,AS)`, `BA=SUM(AR,AT,AU,AV)`. |
 | 6 | *"OKR có đúng form của công ty không?"* | Đúng `2026 OKR _ Guidance.pdf` + form CSV: 4 Box (Box 1 hồ sơ · Box 2 Business · Box 3 People · Box 4 Self proposal), thang **1–5 nguyên**, điểm TB tự tính, quy trình 5 bước, bảng tổng hợp HR 9 trường, export Excel. **Không xếp loại A/B/C/D** vì form gốc không có. |
 | 7 | *"Có mở rộng cho chi nhánh/phòng ban khác không?"* | Có — cấu trúc **nhóm lồng nhau**, số tầng không fix cứng (công ty chỉ cần 2 tầng cũng được), quyền xem suy ra từ cây quản lý + thành viên nhóm. Nhưng hệ thống **không có khái niệm "phòng ban"/"chi nhánh"** vì file gốc của công ty không có — nếu HR cần thì thêm 1 bảng, không đụng nghiệp vụ đang chạy. |
-| 8 | *"Dữ liệu lưu ở đâu? An toàn không?"* | PostgreSQL 16 + pgvector, 40 bảng, 88 migration Flyway, mọi thao tác sửa dữ liệu công/điểm đều ghi audit append-only. Bảo mật: bcrypt(12), JWT HS512 access 15' + refresh 7 ngày (xoay vòng, thu hồi khi đổi mật khẩu), OTP thật 6 số 15' tối đa 5 lần, khoá 5 lần sai → 10' → vĩnh viễn, chặn IDOR, HS512 cho lời gọi nội bộ Core↔AI, CSP + security headers, `X-Internal-Token` bị Nginx strip. |
+| 8 | *"Dữ liệu lưu ở đâu? An toàn không?"* | PostgreSQL 16 + pgvector, 40 bảng, 92 migration Flyway, mọi thao tác sửa dữ liệu công/điểm đều ghi audit append-only. Bảo mật: bcrypt(12), JWT HS512 access 15' + refresh 7 ngày (xoay vòng, thu hồi khi đổi mật khẩu), OTP thật 6 số 15' tối đa 5 lần, khoá 5 lần sai → 10' → vĩnh viễn, chặn IDOR, HS512 cho lời gọi nội bộ Core↔AI, CSP + security headers, `X-Internal-Token` bị Nginx strip. |
 | 9 | *"Nhân viên có phải cài app không?"* | **Không** — web responsive, mở bằng Safari/Chrome trên điện thoại là chạy, cùng URL với desktop. Không có PWA/app riêng, không lên App Store. |
 | 10 | *"Chi phí vận hành? Cần hạ tầng gì?"* | Postgres + Redis + 2 backend + 1 frontend, Docker Compose sẵn (`hkt/deploy/docker/docker-compose.yml`), có manifest K8s. AI Face chạy CPU được — YuNet + SFace là model nhẹ, không cần GPU. |
 | 11 | *"Còn thiếu gì?"* | Nói thẳng slide 14: CMS (P1), offline queue (P1), device binding phần cứng cần MDM, export trực tiếp ra phiếu lương (P2 — HR đã chốt hiện chỉ cần bảng công). |
@@ -466,7 +466,7 @@ kịch bản này, vẫn chứng minh được đúng painpoint:
 | **Số đếm tăng** (easing cubic) | Cảnh 2 — 160 thao tác, 2 ngày, 40+ tin nhắn, 4 ngày |
 | **Dòng "trước → sau" hiện lần lượt** | Cảnh 3 (nhân viên), 5 (quản lý), 6 (HR) |
 | **Demo 5 lớp xác thực chạy tuần tự** | Cảnh 4 — từng lớp chuyển xanh, lớp cuối hiện "✓ Khớp — ghi nhận công" |
-| **19 quy định highlight lan toả** | Cảnh 7 — rule grid sáng dần theo thứ tự |
+| **13 quy định highlight lan toả** | Cảnh 7 — rule grid sáng dần theo thứ tự |
 | **Timeline 20 ngày có chấm mốc** | Cảnh 15 — 11/11 → 30/11, điểm cuối xanh |
 | **Ken Burns** (ảnh bìa chậm rội ra) | Cảnh 1 |
 | **Nền gradient + lưới chạy chậm** | Cảnh 1, 7, 10, 16 |
@@ -552,7 +552,7 @@ cwebp -q 82 ảnh.png -o mockups/deck/img/w-<tên>.webp
 | Bảng CSDL | 40 | `information_schema.tables` (`pulse_db`) |
 | Migration Flyway | 88 | `db/migration/*.sql` |
 | Quy định | 19 | `GET /api/v1/rules` |
-| Trường cấu hình của 19 quy định | 103 | `GET /api/v1/rules` → `currentValue` |
+| Trường cấu hình của 13 quy định | 103 | `GET /api/v1/rules` → `currentValue` |
 | Controller / Entity | 21 / 43 | đếm file trong core-service |
 | Loại nghỉ phép | 16 (đều là loại hệ thống, HR thêm/sửa được) | `GET /api/v1/leave-types` + bảng `leave_types` |
 | Nhóm tổ chức | 21 | `GET /api/v1/admin/teams/tree` |

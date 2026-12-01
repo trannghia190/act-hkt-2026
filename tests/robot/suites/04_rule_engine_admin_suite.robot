@@ -1,5 +1,5 @@
 *** Settings ***
-Documentation    Suite 04: Dynamic Rule Engine (19 Rules), Rollback, Dry-Run Simulation & Administration
+Documentation    Suite 04: Dynamic Rule Engine (13 Rules), Rollback, Dry-Run Simulation & Administration
 Resource         ../resources/rule_keywords.robot
 Suite Setup      Authenticate Rule Suite
 
@@ -13,14 +13,14 @@ Authenticate Rule Suite
     Set Global Variable    ${COMMON_HEADERS}    ${new_headers}
 
 *** Test Cases ***
-TC20: Verify Catalog Of 19 Dynamic System Rules
-    [Documentation]    Lấy đầy đủ danh mục 19 quy định động toàn hệ thống (S16 / S18)
-    ${resp}=    Get All 19 Dynamic Rules
+TC20: Verify Catalog Of 13 Dynamic System Rules
+    [Documentation]    Lấy đầy đủ danh mục 13 quy định động toàn hệ thống (S16 / S18)
+    ${resp}=    Get All Dynamic Rules
     Should Be Equal As Integers    ${resp.status_code}    200
     ${json}=    Set Variable    ${resp.json()}
     Should Be True    ${json['success']}
     ${rules}=    Set Variable    ${json['data']}
-    Length Should Be    ${rules}    19
+    Length Should Be    ${rules}    13
 
 TC21: Verify Rule Parameter Update And Versioning
     [Documentation]    Cập nhật tham số quy định động & tăng version (S18-E)

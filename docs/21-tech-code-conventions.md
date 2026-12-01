@@ -186,7 +186,7 @@ hkt/frontend/src/
 │   │   ├── approvals/              # Phê duyệt đơn nhóm của Quản lý & HR (S12/S13)
 │   │   ├── leaves/                 # Số dư phép & Sổ cái phép cá nhân (S09/S34)
 │   │   ├── timesheet/              # Lưới tổng hợp bảng công 53 cột & chốt lương (S15)
-│   │   └── rules/                  # Rule Engine 19 luật linh hoạt (S16/S17)
+│   │   └── rules/                  # Rule Engine 13 luật linh hoạt (S16/S17)
 │   │
 │   ├── okr/                        # 2. PHÂN HỆ MỤC TIÊU & ĐÁNH GIÁ HIỆU SUẤT:
 │   │   ├── dashboard/              # Tổng quan Dashboard OKR toàn công ty (S20)

@@ -52,7 +52,7 @@ psql(f"delete from timesheet_cells where work_date='{MO}-07' or work_date='{MO}-
 # ---------- E3 Cấu hình quy định ----------
 c,j=call('GET','/rules',H)
 rules=j['data']; keys={r['ruleKey'] for r in rules}
-chk('E3.1 Đủ 19 quy định', c==200 and len(rules)>=19, len(rules))
+chk('E3.1 Đủ 13 quy định', c==200 and len(rules)==13, len(rules))
 chk('E3.2 Mỗi luật có tên/nhóm/giá trị hiện tại', all(r.get('name') and r.get('category') and 'currentValue' in r for r in rules))
 chk('E3.3 Không có scope ghi đè theo nhóm', all('scope' not in r and 'targetGroup' not in r for r in rules))
 c,j=call('GET','/rules/late_early/versions',H)

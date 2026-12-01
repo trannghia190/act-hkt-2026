@@ -140,7 +140,7 @@ Tài liệu này là **bản ghi sống (Living Document)** duy nhất của d�
   - Mỗi phân hệ độc lập hoàn toàn về mặt ngữ cảnh:
     - **Chấm Công**: 10 mục (Chấm công, Lịch công, Bảng công của tôi, Đơn từ, Số dư phép, Duyệt đơn, Lịch nhóm, Bảng công 53 cột, Sổ cái phép).
     - **OKR**: 8 mục (Dashboard, Thiết lập/Check-in, Đánh giá 4 Box, Duyệt OKR nhóm, Review giữa năm, Team Board, báo cáo điểm, Bảng tổng hợp HR).
-    - **Hệ Thống**: 8 mục (Quản lý nhân viên/tài khoản, Sơ đồ tổ chức/nhóm lồng nhau, Ca trực & nghỉ lễ, Đăng ký khuôn mặt 3 góc, Rule Engine 19 quy định, Tra cứu nội quy, Nhật ký audit).
+    - **Hệ Thống**: 8 mục (Quản lý nhân viên/tài khoản, Sơ đồ tổ chức/nhóm lồng nhau, Ca trực & nghỉ lễ, Đăng ký khuôn mặt 3 góc, Rule Engine 13 quy định, Tra cứu nội quy, Nhật ký audit).
 - **Phân Quyền Hiển Thị Menu Động (Role-Based Dynamic Menu)**:
   - Menu tự động lọc theo quyền của người dùng đăng nhập (`ADMIN`, `HR_ADMIN`, `MANAGER`, `EMPLOYEE`).
   - Nhân viên thông thường chỉ thấy các chức năng thuộc về cá nhân mình. Khi dùng role switcher trên Header chuyển sang Manager/HR/Admin, danh mục mở rộng tự động theo đúng quyền hạn mà không cần tải lại trang.
@@ -261,7 +261,7 @@ Tài liệu này là **bản ghi sống (Living Document)** duy nhất của d�
 | 8 | `[S02]` | Màn hình trung tâm Todo Inbox (3 mức ưu tiên) | 🟢 Ready for Test | Vào `/todo`, xem danh sách P0, P1, P2 |
 | 9 | `[S03]` | Thanh tìm kiếm toàn năng Command Palette (Ctrl+K) | 🟢 Ready for Test | Bấm `Ctrl+K` hoặc nút tìm kiếm trên Header |
 | 10 | `[S04/S04m]` | Trung tâm thông báo đa kênh & Gộp chống spam | 🟢 Ready for Test | Bấm biểu tượng thông báo và xem toast popup |
-| 12 | `[S16/S17]` | Trình cấu hình 19 quy định bằng Form (Rule Builder) | 🟢 Ready for Test | Vào `/attendance/rules`, chỉnh sửa tham số quy định |
+| 12 | `[S16/S17]` | Trình cấu hình 13 quy định bằng Form (Rule Builder) | 🟢 Ready for Test | Vào `/attendance/rules`, chỉnh sửa tham số quy định |
 | 13 | `[S17]` | Lịch sử phiên bản quy định & Hoàn tác 1-chạm | 🟢 Ready for Test | Xem lịch sử phiên bản ngay trong màn cấu hình và bấm `Hoàn tác` |
 | 15 | `[S19]` | Trang tra cứu nội quy tự động cho nhân viên | 🟢 Ready for Test | Vào `/attendance/policy-doc` |
 | 16 | `[S41]` | Cây sơ đồ tổ chức & Quản lý phân cấp nhóm | 🟢 Ready for Test | Vào `/admin/org-tree`, thêm/sửa/xóa nhóm lồng nhau |

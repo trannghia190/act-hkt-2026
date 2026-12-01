@@ -46,7 +46,7 @@ const api = (path: string, init?: RequestInit) =>
   });
 
 /**
- * S16/S17 — Trình cấu hình 19 quy định (docs/06).
+ * S16/S17 — Trình cấu hình 13 quy định (docs/06).
  * - Không dry-run: bấm Lưu → hộp xác nhận → PUT tạo phiên bản mới.
  * - Chỉ scope toàn công ty; không badge trạng thái; có nút "Lịch sử thay đổi".
  */
@@ -172,10 +172,9 @@ export const RuleEnginePage: React.FC = () => {
     if (key === 'office_wifi_keywords' || key === 'office_ip_prefixes') {
       return Boolean(values.require_internal_network);
     }
-    if (key === 'face_match_threshold' || key === 'require_liveness' || key === 'face_max_attempts') {
+    if (key === 'face_match_threshold' || key === 'face_max_attempts') {
       return Boolean(values.require_face_verification);
     }
-    if (key.startsWith('flexible_')) return Boolean(values.is_flexible);
     if (key === 'self_approval_min_role' || key === 'self_approval_scope') return Boolean(values.allow_self_approval);
     return true;
   };
@@ -239,7 +238,7 @@ export const RuleEnginePage: React.FC = () => {
           <Badge variant="accent">S16</Badge>
         </div>
         <p className="mt-1 text-xs text-ink-muted">
-          {rules.length || 19} quy định đang áp dụng cho toàn công ty — mỗi lần lưu tạo phiên bản mới có ngày hiệu lực và lý do.
+          {rules.length || 13} quy định đang áp dụng cho toàn công ty — mỗi lần lưu tạo phiên bản mới có ngày hiệu lực và lý do.
         </p>
       </div>
 
@@ -418,7 +417,7 @@ export const RuleEnginePage: React.FC = () => {
         </>
       )}
 
-      {loading && <div className="text-sm text-ink-muted">Đang tải {rules.length || 19} quy định…</div>}
+      {loading && <div className="text-sm text-ink-muted">Đang tải {rules.length || 13} quy định…</div>}
 
       {/* Modal sửa quy định */}
       <Modal

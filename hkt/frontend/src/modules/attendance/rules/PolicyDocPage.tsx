@@ -19,7 +19,6 @@ const EXAMPLES: Record<string, string> = {
   wfh: 'Đăng ký WFH thứ Sáu → tối đa 2 ngày/tuần; ngày thứ 3 bị chặn.',
   attendance_security: 'Camera khớp 98% + trong Wi-Fi công ty + trong 150m → chấm công hợp lệ.',
   leave_carryover: 'Qua mốc giữ tối đa → phần tồn vượt bị cắt; qua mốc hết hạn → toàn bộ tồn về 0.',
-  okr_evaluation: 'Business 4 + People 5 → điểm TB 4.5, không xếp loại A/B/C/D.',
   notification: 'Quá 3 push/ngày → dồn vào email digest 08:00 hôm sau.',
 };
 
@@ -114,7 +113,7 @@ export const PolicyDocPage: React.FC = () => {
           <Badge variant="accent">S19</Badge>
         </div>
         <p className="mt-1 text-xs text-ink-muted">
-          Sinh tự động từ {rules.length || 19} quy định HR đang áp dụng — không lệch với phần mềm.
+          Sinh tự động từ {rules.length || 13} quy định HR đang áp dụng — không lệch với phần mềm.
         </p>
       </div>
 

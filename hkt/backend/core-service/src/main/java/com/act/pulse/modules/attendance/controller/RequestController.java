@@ -45,7 +45,8 @@ import java.util.stream.Collectors;
 
 /**
  * 4 loại đơn từ — **duyệt 1 cấp bởi quản lý trực tiếp** (docs/02 §2.3, quyết định #25).
- * Nghỉ phép KHÔNG chuyển HR; chỉ đi muộn/bổ sung/WFH của CA+Mobile mới có bước HR (rule hr_approval).
+ * Nghỉ phép KHÔNG chuyển HR. Bước HR bổ sung cho CA+Mobile từng dự kiến ở rule `hr_approval` nhưng
+ * chưa triển khai — rule đã gỡ khỏi catalog (V91), mọi đơn hiện duyệt 1 cấp.
  */
 @RestController
 @RequestMapping("/requests")

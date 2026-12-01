@@ -348,7 +348,7 @@ Các phần này **chưa có trong ERD** nhưng cần cho D2. Bổ sung ở đâ
 | Trường | Ý nghĩa | Ràng buộc / giá trị |
 |---|---|---|
 | `id` | Định danh phiên bản | Khóa chính |
-| `rule_key` | Mã quy định | Bắt buộc — 19 quy định trong catalog |
+| `rule_key` | Mã quy định | Bắt buộc — 13 quy định trong catalog |
 | `scope_type` | Phạm vi áp dụng | `global` \| `team` \| `position` \| `shift` |
 | `scope_ref_id` | Thực thể cụ thể trong phạm vi | Bỏ trống khi phạm vi = toàn công ty |
 | `value` | Giá trị đang áp dụng | Bắt buộc — có kiểu & kiểm tra hợp lệ theo catalog |
@@ -580,7 +580,7 @@ Công ty (nhóm gốc, parent = None)
 | `"leave_types"` — Loại nghỉ | 8 | NL, AL, S, RO, CL, ML, PL, UP (khớp cột bảng công) |
 | `"office_locations"` — Văn phòng | 2 | 2 văn phòng + geofence + dải IP |
 | `"devices"` — Thiết bị | 30 | Thiết bị đăng ký sẵn |
-| `"rule_configs"` — Quy định | 19 | 19 rule, giá trị mặc định đúng Mục 7 |
+| `"rule_configs"` — Quy định | 13 | 13 rule, giá trị mặc định đúng Mục 7 |
 | `"rule_versions"` — Phiên bản quy định | 22 | Có lịch sử phiên bản (2 rule có 3 phiên bản) để demo lịch sử + rollback |
 | `"documents"` — Tài liệu | 8 | Quy định + chính sách (cho trang tra cứu C7) |
 | `"saved_views"` — View đã lưu | 6 | View mặc định: Cần duyệt, Đi muộn T11, ... (C5) |

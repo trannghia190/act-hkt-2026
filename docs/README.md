@@ -5,7 +5,7 @@
 > **Phiên bản:** v2.2.0 Production-Ready Architecture  
 > **Nguyên tắc cốt lõi:**
 > 1. Hợp nhất Chấm công, Đơn từ & OKR trên một nền tảng duy nhất (ACT-HKT 2026).
-> 2. 100% quy tắc nghiệp vụ cấu hình động qua Rule Engine (19 quy tắc, Versioning, Rollback, hộp thoại xác nhận khi lưu — không có dry-run).
+> 2. 100% quy tắc nghiệp vụ cấu hình động qua Rule Engine (13 quy tắc, Versioning, Rollback, hộp thoại xác nhận khi lưu — không có dry-run).
 > 3. Chấm công 5 lớp xác thực song song: nhận diện khuôn mặt + liveness, thiết bị đã đăng ký, WiFi nội bộ, Geofence 150m, đúng ca.
 > 4. Đăng nhập bằng **tài khoản nội bộ** (HR cấp → email kích hoạt → bắt buộc đổi mật khẩu → đăng ký khuôn mặt); vai trò tự xác định từ tài khoản — không chọn vai trò.
 > 5. Gửi email thông báo thật qua Gmail SMTP doanh nghiệp.
@@ -25,7 +25,7 @@ Danh mục toàn bộ 22 tài liệu kỹ thuật và đặc tả nghiệp vụ 
 | **03** | [03-business-okr-performance.md](03-business-okr-performance.md) | Bài toán 2 Quản trị OKR & Đánh giá hiệu suất: Chu kỳ 4 giai đoạn, Form 4 Box (20% Company + 80% Individual), Thang điểm 1-5 nguyên ở tầng nhóm, Báo cáo 9 trường chuẩn HR và Calibration Board. |
 | **04** | [04-business-convenience-features.md](04-business-convenience-features.md) | 15 tính năng tiện ích theo vai trò (C1–C15): Todo Inbox, nhắc việc theo actor, Ctrl+K, sửa bảng công tại chỗ, duyệt hàng loạt, cấu hình quy định, chấm công 1 chạm + khuôn mặt… |
 | **05** | [05-business-data-model.md](05-business-data-model.md) | Mô hình dữ liệu nghiệp vụ tổng thể: Sơ đồ thực thể quan hệ (ERD), từ điển dữ liệu các bảng Core, Attendance, Leave, OKR, Audit Log và pgvector. |
-| **06** | [06-business-rule-builder.md](06-business-rule-builder.md) | Đặc tả Trình cấu hình quy định (Rule Builder): S16/S17, 19 luật chấm công/phép/OKR, Versioning, Rollback, xác nhận khi lưu (không dry-run) và trang tra cứu nội quy S19. |
+| **06** | [06-business-rule-builder.md](06-business-rule-builder.md) | Đặc tả Trình cấu hình quy định (Rule Builder): S16/S17, 13 luật chấm công/phép, Versioning, Rollback, xác nhận khi lưu (không dry-run) và trang tra cứu nội quy S19. |
 | **07** | [07-business-mobile-punch.md](07-business-mobile-punch.md) | Đặc tả chấm công trên điện thoại (S05m): web responsive — không có app riêng; camera + khuôn mặt + liveness, 1 chạm < 4s, offline 24h và đồng bộ khi có mạng. |
 | **08** | [08-business-tasks-checklist.md](08-business-tasks-checklist.md) | Danh mục bảng kiểm tra nhiệm vụ chi tiết (Checklist P0/P1/P2) phân theo từng giai đoạn phát triển và tiêu chí nghiệm thu acceptance criteria. |
 | **09** | [09-business-ba-po-guidelines.md](09-business-ba-po-guidelines.md) | Hướng dẫn cho BA & PO: hành trình người dùng 2 module, 15 tính năng C1–C15, 28 quyết định đã chốt và tiêu chí nghiệm thu. |
@@ -66,7 +66,7 @@ Danh mục toàn bộ 22 tài liệu kỹ thuật và đặc tả nghiệp vụ 
 2. **Khởi động môi trường phát triển cục bộ:** Chạy script `./start-dev.sh` tại thư mục gốc để khởi chạy toàn bộ 6 dịch vụ hệ thống (PostgreSQL, Redis, Keycloak, Spring Boot Core, FastAPI AI Face, React Frontend).
 3. **Khởi tạo cơ sở dữ liệu:** Đọc kỹ [20-tech-api-spec-and-db-schema.md](20-tech-api-spec-and-db-schema.md) để chạy các câu lệnh DDL tạo bảng và quan hệ Foreign Key.
 4. **Theo dõi tiến độ dự án (3 Tabs chuyên biệt):** Tệp Excel [`ACT_HR_2026_Project_Tracking.xlsx`](../ACT_HR_2026_Project_Tracking.xlsx) được chia thành 3 tab độc lập:
-   * **Tab 1 — Nền Tảng Dùng Chung:** Đăng nhập tài khoản nội bộ (HR cấp → email kích hoạt → đổi mật khẩu → đăng ký khuôn mặt) + vai trò tự xác định, FaceProfile, Todo Inbox, Command Palette Ctrl+K, thông báo, Rule Engine (19 luật, Versioning, Rollback, xác nhận khi lưu), tổ chức linh hoạt và audit log.
+   * **Tab 1 — Nền Tảng Dùng Chung:** Đăng nhập tài khoản nội bộ (HR cấp → email kích hoạt → đổi mật khẩu → đăng ký khuôn mặt) + vai trò tự xác định, FaceProfile, Todo Inbox, Command Palette Ctrl+K, thông báo, Rule Engine (13 luật, Versioning, Rollback, xác nhận khi lưu), tổ chức linh hoạt và audit log.
    * **Tab 2 — Chấm Công & Đơn Từ:** Chấm công 1 chạm trên web responsive + khuôn mặt/liveness, WiFi/Geofence, 4 loại đơn từ, Quota engine, ma trận duyệt động, Auto-escalation SLA 48h, phép năm & luật phép tồn, bảng công 53 cột, sửa ô tại chỗ, khiếu nại 2 ngày và khóa kỳ công.
    * **Tab 3 — Quản Trị & Đánh Giá OKR:** Thiết lập OKR đầu năm (20% Company + 80% Individual), Form 4 Box, chấm điểm 1–5 ở tầng nhóm, chu kỳ cấu hình được, quy trình 5 bước, báo cáo 9 trường; không xếp loại A/B/C/D.
 

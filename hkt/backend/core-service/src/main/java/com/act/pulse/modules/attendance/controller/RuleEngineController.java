@@ -28,13 +28,13 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Trình cấu hình quy định — **19 rule trong catalog business** (docs/06 §3.1).
+ * Trình cấu hình quy định — **13 rule trong catalog business** (docs/06 §3.1).
  * <p>Quy tắc: mọi lần lưu tạo **phiên bản mới** (không ghi đè), bắt buộc có lý do và ngày hiệu lực</p>
  */
 @RestController
 @RequestMapping({"/rules", "/admin/rules"})
 @RequiredArgsConstructor
-@Tag(name = "2. Rule Engine API", description = "19 quy định động — versioning, rollback, xác nhận khi lưu (S16–S19)")
+@Tag(name = "2. Rule Engine API", description = "13 quy định động — versioning, rollback, xác nhận khi lưu (S16–S19)")
 public class RuleEngineController {
 
     private final RuleRepository ruleRepository;
@@ -89,7 +89,7 @@ public class RuleEngineController {
     }
 
     @GetMapping
-    @Operation(summary = "Danh sách 19 quy định đang cấu hình (S16)")
+    @Operation(summary = "Danh sách 13 quy định đang cấu hình (S16)")
     public ApiResponse<List<RuleItem>> getAllRules() {
         List<RuleItem> items = ruleRepository.findAll().stream()
                 .sorted((a, b) -> a.getRuleKey().compareTo(b.getRuleKey()))
@@ -274,22 +274,11 @@ public class RuleEngineController {
         opt = ruleRepository.findByRuleKey(ruleKey.toLowerCase());
         if (opt.isPresent()) return opt.get();
 
-        // 19 Catalog Rules Alias Map
+        // Alias tương thích API cũ → ruleKey hiện hành trong catalog.
         Map<String, String> aliases = Map.ofEntries(
                 Map.entry("ATTENDANCE_GEOFENCE_RADIUS", "attendance_security"),
-                Map.entry("FLEX_TIME_GRACE_PERIOD", "grace_period"),
-                Map.entry("MISSING_PUNCH_DEADLINE", "missing_punch_deadline"),
-                Map.entry("LATE_EARLY_MONTHLY_QUOTA", "late_early_quota"),
                 Map.entry("MONTHLY_LEAVE_ACCRUAL_DATE", "leave_accrual"),
-                Map.entry("WFH_WEEKLY_QUOTA", "wfh_quota"),
-                Map.entry("LEAVE_EXPIRY_DATE_PHASE1", "leave_cleanup_p1"),
-                Map.entry("LEAVE_EXPIRY_DATE_PHASE2", "leave_cleanup_p2"),
-                Map.entry("OKR_RATING_SCALE", "okr_rating_scale"),
-                Map.entry("OKR_RATING_SCALE_INTEGER", "okr_rating_scale"),
-                Map.entry("OKR_COMPANY_RATIO", "okr_alignment_ratio"),
-                Map.entry("OKR_COMPANY_ALIGNMENT_RATIO", "okr_alignment_ratio"),
-                Map.entry("CALIBRATION_BELL_CURVE", "calibration_bell_curve"),
-                Map.entry("APPROVAL_SLA_HOURS", "approval_sla"),
+                Map.entry("APPROVAL_SLA_HOURS", "approval_flow"),
                 Map.entry("TIMESHEET_LOCK_DAY", "payroll_period")
         );
 

@@ -21,10 +21,10 @@ test('S01 không còn nút đăng nhập nhanh theo vai trò', async ({ page }) 
   await expect(page.getByRole('button', { name: /đăng nhập/i })).toBeVisible();
 });
 
-test('S16 hiển thị19 quy định từ API', async ({ page }) => {
+test('S16 hiển thị 13 quy định từ API', async ({ page }) => {
   await login(page);
   await page.goto(BASE + '/attendance/rules');
-  await expect(page.getByRole('heading', { name: /19 quy định/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /13 quy định/i })).toBeVisible();
   await expect(page.getByText('late_early')).toBeVisible();
 });
 

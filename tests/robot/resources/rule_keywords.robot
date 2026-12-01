@@ -5,7 +5,7 @@ Library          Collections
 Resource         variables.robot
 
 *** Keywords ***
-Get All 19 Dynamic Rules
+Get All Dynamic Rules
     Create Session    rule_sess    ${CORE_BASE_URL}    headers=${COMMON_HEADERS}
     ${resp}=    Get Request    rule_sess    /rules
     [Return]    ${resp}

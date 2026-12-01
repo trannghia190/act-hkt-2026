@@ -123,7 +123,7 @@ if (!all.isEmpty()) return all.get(0);   // ← rơi về rule đầu tiên tron
 
 Gõ sai rule key → **sửa nhầm rule khác** (kèm audit log ghi sai), API vẫn trả 200. Loại bug rất khó phát hiện.
 
-**Sửa:** ném lỗi khi không khớp; chỉ map alias nằm trong catalog 19 rule.
+**Sửa:** ném lỗi khi không khớp; chỉ map alias nằm trong catalog 13 rule.
 
 ### 🟡 MEDIUM 9 — `updateRule()` bỏ validate JSON và bắt buộc lý do
 

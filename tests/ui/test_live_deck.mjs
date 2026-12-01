@@ -14,7 +14,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.DECK_BASE || 'http://127.0.0.1:8899';
 const LIVE = `${BASE}/deck/live.html`;
-const SCENES = 16;
+const SCENES = 21;
 
 const fail = (msg) => { console.error('FAIL ' + msg); process.exitCode = 1; };
 const pass = (msg) => console.log('PASS ' + msg);
@@ -98,7 +98,12 @@ const counted = await page.evaluate(() => {
 counted && counted !== '0' ? pass(`số đếm chạy (giá trị = ${counted})`) : fail(`số đếm không chạy: ${counted}`);
 
 // ── 5 lớp xác thực chuyển trạng thái ───────────────────────────────────
-await page.evaluate(() => { location.hash = '#4'; });
+// Tìm theo data-title để không phụ thuộc thứ tự scene
+await page.evaluate(() => {
+  const idx = [...document.querySelectorAll('.scene')]
+    .findIndex((s) => s.dataset.title === 'Chấm công 1 chạm');
+  location.hash = '#' + (idx + 1);
+});
 await page.waitForTimeout(3600);
 const layersPassed = await page.evaluate(() =>
   document.querySelectorAll('.scene.active #layers .layer.passed').length

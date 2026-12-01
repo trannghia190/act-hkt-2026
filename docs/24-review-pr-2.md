@@ -94,7 +94,7 @@ const targetEmpCode = (isAdminOrManager && detectedCode) ? detectedCode : (logge
 
 Với tài khoản Admin/HR: **được phép chấm công hộ bất kỳ ai**, và `employeeCode` gửi lên Core là **người đứng trước camera**, không phải người đang đăng nhập.
 
-Đây là đường đi trực tiếp để ghi công cho người khác — chính xác là thứ `docs/01` §2 (`share_account`) và tiêu chí B1 cấm. Việc "test bằng role admin" có thể là ý đồ tốt, nhưng **phải là chế độ test được bật/tắt rõ ràng**, không phải nhánh mặc định trong luồng chấm công thật.
+Đây là đường đi trực tiếp để ghi công cho người khác — chính xác là thứ `docs/01` §2 (`attendance_security` — giới hạn thiết bị) và tiêu chí B1 cấm. Việc "test bằng role admin" có thể là ý đồ tốt, nhưng **phải là chế độ test được bật/tắt rõ ràng**, không phải nhánh mặc định trong luồng chấm công thật.
 
 **Sửa:** bỏ nhánh admin này khỏi luồng chấm công. Nếu cần test thì để nút "mô phỏng" chỉ gọi API AI (`verify-json`) để xem kết quả, **không** gọi `/attendance/check-in`. `employeeCode` luôn lấy từ token.
 

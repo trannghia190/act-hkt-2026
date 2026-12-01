@@ -86,7 +86,7 @@ try:
     psql(f"""insert into users (id, employee_code, full_name, email, password_hash, role, team_id,
               manager_id, shift_id, joined_date, status, position_name)
               select '{UID}','{EMP}','Nguyễn "Test", CSV & Export','zzexp01@test.local', password_hash,
-                     'EMPLOYEE','b0000000-0000-0000-0000-000000000011',
+                     'EMPLOYEE','b0000000-0000-0000-0000-000000000001',
                      'd0000000-0000-0000-0000-000000000002','c0000000-0000-0000-0000-000000000001',
                      '2024-01-01','ACTIVE','QA "Lead", Export'
               from users where employee_code='05ACT'""")
