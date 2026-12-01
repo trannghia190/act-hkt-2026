@@ -129,3 +129,22 @@ app:
       public-key: ${VAPID_PUBLIC_KEY:}
       private-key: ${VAPID_PRIVATE_KEY:}
       subject: ${VAPID_SUBJECT:mailto:it@act-corp.internal}
+
+# Actuator: bật probe liveness/readiness. Docker healthcheck dùng
+# /actuator/health/liveness (chỉ phản ánh app còn sống) thay vì /health — vì
+# /health gộp cả DB/Redis/Mail, hễ SMTP Gmail chớp nháy hay DB chậm là DOWN (503)
+# khiến autoheal restart core vô cớ và làm gián đoạn dịch vụ đang chạy ổn.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      # Liveness chỉ gồm livenessState, KHÔNG kéo theo db/redis/mail/diskSpace.
+      group:
+        liveness:
+          include: livenessState
+      show-details: never

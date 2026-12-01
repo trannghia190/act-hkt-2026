@@ -70,9 +70,10 @@ services:
     labels:
       autoheal: "true"
     healthcheck:
-      # Image chạy Alpine JRE (không có curl) nên dùng busybox wget; endpoint
-      # /actuator/health đã được permitAll. Trả non-2xx (vd DB DOWN) -> exit 1.
-      test: ["CMD-SHELL", "wget -q -T 3 -O /dev/null http://localhost:8080/api/v1/actuator/health || exit 1"]
+      # Dùng probe LIVENESS (chỉ livenessState) thay vì /health tổng hợp — tránh
+      # DB/Redis/Gmail SMTP chớp nháy làm container bị coi là hỏng và autoheal
+      # restart core vô cớ. Image dùng Alpine JRE nên dùng busybox wget.
+      test: ["CMD-SHELL", "wget -q -T 3 -O /dev/null http://localhost:8080/api/v1/actuator/health/liveness || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 4

@@ -53,6 +53,9 @@ public class SecurityConfig {
             "/swagger-ui.html",
             "/v3/api-docs/**",
             "/actuator/health",
+            // Cho phép cả probe con (/actuator/health/liveness ...) mà Docker
+            // healthcheck dùng; không thì liveness trả 401 và bị coi là hỏng.
+            "/actuator/health/**",
             "/error"
     };
 
