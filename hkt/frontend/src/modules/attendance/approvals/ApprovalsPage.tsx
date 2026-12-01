@@ -14,6 +14,7 @@ import {
   Paperclip,
   RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 
 export const ApprovalsPage: React.FC = () => {
@@ -30,6 +31,10 @@ export const ApprovalsPage: React.FC = () => {
   // Reject modal state
   const [rejectingItem, setRejectingItem] = useState<AttendanceRequestItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  // Bulk reject modal state — lý do chung áp cho mọi đơn đã chọn
+  const [bulkRejectOpen, setBulkRejectOpen] = useState(false);
+  const [bulkRejectReason, setBulkRejectReason] = useState('');
 
   // Approve modal state with comment
   const [approvingItem, setApprovingItem] = useState<AttendanceRequestItem | null>(null);
@@ -104,6 +109,48 @@ export const ApprovalsPage: React.FC = () => {
       .catch(e => showToast(e?.message || 'Duyệt hàng loạt thất bại'));
     setSelectedIds([]);
     showToast(`Đã duyệt thành công ${selectedIds.length} đơn yêu cầu`);
+  };
+
+  const handleBulkReject = (e: React.FormEvent) => {
+    e.preventDefault();
+    const reason = bulkRejectReason.trim();
+    if (!reason || selectedIds.length === 0) return;
+    const ids = [...selectedIds];
+    const approverText = `${user?.fullName || 'Manager'} (${user?.role || 'MANAGER'})`;
+
+    fetch('/api/v1/requests/bulk-reject', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ ids, comment: reason }),
+    })
+      .then(r => r.json())
+      .then(j => {
+        if (!j?.success) throw new Error(j?.message);
+        // Chỉ gửi email sau khi server đã từ chối thật — tránh báo nhầm cho nhân viên.
+        ids.forEach(id => {
+          const item = requests.find(r => r.id === id);
+          if (!item?.requesterEmail) return;
+          fetch('/api/v1/auth/send-notification', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              toEmail: item.requesterEmail,
+              fullName: item.requesterName,
+              requestId: item.id,
+              requestType: item.typeName,
+              decision: 'REJECTED',
+              approverName: approverText,
+              approverComment: reason,
+            }),
+          }).catch(() => undefined);
+        });
+        showToast(`Đã từ chối ${ids.length} đơn đã chọn`);
+        setSelectedIds([]);
+        setBulkRejectOpen(false);
+        setBulkRejectReason('');
+        loadInbox();
+      })
+      .catch(err => showToast(err?.message || 'Từ chối hàng loạt thất bại'));
   };
 
   const handleSingleApprove = () => {
@@ -205,11 +252,20 @@ export const ApprovalsPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {selectedIds.length > 0 && activeTab === 'PENDING' && (
-            <Button variant="primary" size="md" onClick={handleBulkApprove}
-              title={`Duyệt ${selectedIds.length} đơn đã chọn — chỉ ghi 1 dòng audit cho cả lô`}>
-              <Check className="h-4 w-4" />
-              Duyệt {selectedIds.length} đơn đã chọn
-            </Button>
+            <>
+              <Button variant="outline" size="md"
+                onClick={() => { setBulkRejectOpen(true); setBulkRejectReason(''); }}
+                className="text-status-danger border-status-danger hover:bg-status-danger/10"
+                title={`Từ chối ${selectedIds.length} đơn đã chọn — áp dụng một lý do chung cho cả lô`}>
+                <X className="h-4 w-4" />
+                Từ chối {selectedIds.length} đơn đã chọn
+              </Button>
+              <Button variant="primary" size="md" onClick={handleBulkApprove}
+                title={`Duyệt ${selectedIds.length} đơn đã chọn — chỉ ghi 1 dòng audit cho cả lô`}>
+                <Check className="h-4 w-4" />
+                Duyệt {selectedIds.length} đơn đã chọn
+              </Button>
+            </>
           )}
           <Button variant="outline" size="md" onClick={loadInbox} disabled={refreshing}
             title="Tải lại danh sách đơn từ server">
@@ -603,6 +659,45 @@ export const ApprovalsPage: React.FC = () => {
               </Button>
               <Button variant="outline" size="sm" type="submit" disabled={!rejectReason.trim()} className="text-status-danger border-status-danger hover:bg-status-danger/10">
                 Xác nhận từ chối
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal Từ chối hàng loạt đơn đã chọn */}
+      {bulkRejectOpen && (
+        <Modal
+          isOpen={true}
+          onClose={() => setBulkRejectOpen(false)}
+          title={`Từ chối ${selectedIds.length} đơn đã chọn`}
+        >
+          <form onSubmit={handleBulkReject} className="space-y-4 text-xs">
+            <div className="p-3 bg-canvas rounded-lg space-y-1">
+              <div>Số đơn sẽ từ chối: <strong className="text-ink">{selectedIds.length}</strong></div>
+              <div className="text-ink-muted">
+                Lý do bên dưới áp dụng chung cho tất cả đơn đã chọn và được gửi tới từng nhân viên.
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-ink-muted mb-1">Lý do từ chối (Bắt buộc để gửi thông báo cho nhân viên)</label>
+              <textarea
+                rows={3}
+                required
+                value={bulkRejectReason}
+                onChange={e => setBulkRejectReason(e.target.value)}
+                placeholder="VD: Tuần này team có lịch release lớn, đề nghị dời lịch sang tuần sau..."
+                className="w-full px-3 py-2 rounded-lg border border-line bg-surface text-ink"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-line">
+              <Button variant="outline" size="sm" type="button" onClick={() => setBulkRejectOpen(false)}>
+                Hủy
+              </Button>
+              <Button variant="outline" size="sm" type="submit" disabled={!bulkRejectReason.trim()} className="text-status-danger border-status-danger hover:bg-status-danger/10">
+                Xác nhận từ chối {selectedIds.length} đơn
               </Button>
             </div>
           </form>
