@@ -43,12 +43,19 @@
 #   --repo <url>      Repo git để clone
 #   --tunnel          Bật Cloudflare Quick Tunnel: URL public dạng
 #                     https://<random>.trycloudflare.com (miễn phí, không cần tài khoản).
-#                     URL đổi mỗi lần container cloudflared restart.
+#                     URL ĐỔI mỗi lần cloudflared restart (reboot/restart) — không ghim được.
+#   --tunnel-token <token>
+#                     Bật Named Tunnel bằng token (Cloudflare Zero Trust > Tunnels >
+#                     Install connector). URL = hostname bạn route trên dashboard,
+#                     CỐ ĐỊNH qua mọi lần server reboot/restart.
+#   --tunnel-host <hostname>
+#                     Hostname public của Named Tunnel (chỉ để hiển thị), vd hr.example.com
 #   --no-tunnel       Tắt Cloudflare tunnel đã bật trước đó
 #   --yes             Không hỏi xác nhận (dùng cho destroy)
 #   -h, --help
 #
-# BIẾN MÔI TRƯỜNG tương đương: DOMAIN, ACME_EMAIL, HTTP_PORT, APP_DIR, BRANCH, REPO_URL
+# BIẾN MÔI TRƯỜNG tương đương: DOMAIN, ACME_EMAIL, HTTP_PORT, APP_DIR, BRANCH,
+# REPO_URL, ENABLE_TUNNEL, CLOUDFLARE_TUNNEL_TOKEN, TUNNEL_HOSTNAME
 # ==============================================================================
 set -euo pipefail
 
@@ -64,6 +71,11 @@ INTERNAL_FRONTEND_PORT="${INTERNAL_FRONTEND_PORT:-}"
 ENABLE_TUNNEL="${ENABLE_TUNNEL:-}"
 TUNNEL_FROM_CLI=0
 TUNNEL_URL=""
+# Named Tunnel (URL cố định): token do Cloudflare dashboard cấp. Khi có token,
+# cloudflared chạy `tunnel run --token` và kết nối lại CÙNG hostname sau mọi lần
+# server reboot/docker restart → link không bao giờ nhảy.
+TUNNEL_TOKEN="${TUNNEL_TOKEN:-${CLOUDFLARE_TUNNEL_TOKEN:-}}"
+TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME:-}"
 READY_FAILED=0
 ASSUME_YES=0
 COMMAND="up"
@@ -105,6 +117,8 @@ while [ $# -gt 0 ]; do
     tunnel-off)                COMMAND="tunnel-off" ;;
     --tunnel)                  ENABLE_TUNNEL=1; TUNNEL_FROM_CLI=1 ;;
     --no-tunnel)               ENABLE_TUNNEL=0; TUNNEL_FROM_CLI=1 ;;
+    --tunnel-token)            TUNNEL_TOKEN="${2:?Thiếu token Cloudflare}"; ENABLE_TUNNEL=1; TUNNEL_FROM_CLI=1; shift ;;
+    --tunnel-host)             TUNNEL_HOSTNAME="${2:?Thiếu hostname}"; shift ;;
     --domain)                  DOMAIN="${2:?Thiếu giá trị cho --domain}"; shift ;;
     --email)                   ACME_EMAIL="${2:?Thiếu giá trị cho --email}"; shift ;;
     --port)                    HTTP_PORT="${2:?Thiếu giá trị cho --port}"; HTTP_PORT_EXPLICIT=1; shift ;;
@@ -316,11 +330,15 @@ load_env_defaults() {
   [ -z "$HTTP_PORT" ]  && HTTP_PORT="$(env_get HTTP_PORT)"
   [ -z "$ACME_EMAIL" ] && ACME_EMAIL="$(env_get ACME_EMAIL)"
   [ -z "$INTERNAL_FRONTEND_PORT" ] && INTERNAL_FRONTEND_PORT="$(env_get INTERNAL_FRONTEND_PORT)"
+  [ -z "$TUNNEL_TOKEN" ]    && TUNNEL_TOKEN="$(env_get CLOUDFLARE_TUNNEL_TOKEN)"
+  [ -z "$TUNNEL_HOSTNAME" ] && TUNNEL_HOSTNAME="$(env_get TUNNEL_HOSTNAME)"
   if [ "$TUNNEL_FROM_CLI" != "1" ]; then
     local t
     t="$(env_get ENABLE_TUNNEL)"
     [ -n "$t" ] && ENABLE_TUNNEL="$t"
   fi
+  # Có token Named Tunnel thì tunnel luôn phải bật.
+  [ -n "$TUNNEL_TOKEN" ] && ENABLE_TUNNEL=1
   ENABLE_TUNNEL="${ENABLE_TUNNEL:-0}"
   return 0
 }
@@ -419,6 +437,13 @@ generate_env() {
     echo "# ============================================================================"
     echo "COMPOSE_PROJECT_NAME=act-hkt"
     echo "ENABLE_TUNNEL=${ENABLE_TUNNEL:-0}"
+    echo "# --- Cloudflare Tunnel ---"
+    echo "# Để trống = Quick Tunnel (URL https://<random>.trycloudflare.com, ĐỔI mỗi lần"
+    echo "# cloudflared restart). Điền token Named Tunnel (Cloudflare Zero Trust > Tunnels"
+    echo "# > <tunnel> > Install connector) để có URL CỐ ĐỊNH qua mọi lần reboot."
+    echo "CLOUDFLARE_TUNNEL_TOKEN=${TUNNEL_TOKEN:-}"
+    echo "# Hostname public đã route trên dashboard (chỉ để hiển thị), vd hr.example.com"
+    echo "TUNNEL_HOSTNAME=${TUNNEL_HOSTNAME:-}"
     echo
     echo "# --- Cổng & phơi bày (chỉ frontend mở ra internet) ---"
     echo "PUBLISH_HOST=127.0.0.1"
@@ -490,6 +515,25 @@ build_compose_args() {
   COMPOSE_ARGS=(compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE")
   if [ -n "$DOMAIN" ]; then COMPOSE_ARGS+=(--profile tls); fi
   if [ "${ENABLE_TUNNEL:-0}" = "1" ]; then COMPOSE_ARGS+=(--profile tunnel); fi
+}
+
+is_named_tunnel() {
+  # Named Tunnel = có token. URL do hostname cấu hình trên Cloudflare quyết định,
+  # KHÔNG đổi khi restart (khác Quick Tunnel).
+  [ -n "${TUNNEL_TOKEN:-}" ]
+}
+
+configure_tunnel_command() {
+  # Lưu token vào .env khi truyền qua CLI, và export CLOUDFLARED_CMD cho compose.
+  # Có token  -> `tunnel run --token` (Named, URL cố định).
+  # Không có  -> để compose dùng mặc định Quick Tunnel (URL https://*.trycloudflare.com).
+  if [ -n "${TUNNEL_TOKEN:-}" ]; then
+    [ -f "$ENV_FILE" ] && env_set CLOUDFLARE_TUNNEL_TOKEN "$TUNNEL_TOKEN"
+    [ -n "${TUNNEL_HOSTNAME:-}" ] && [ -f "$ENV_FILE" ] && env_set TUNNEL_HOSTNAME "$TUNNEL_HOSTNAME"
+    export CLOUDFLARED_CMD="tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}"
+  else
+    unset CLOUDFLARED_CMD
+  fi
 }
 
 stop_tunnel_container() {
@@ -597,6 +641,13 @@ wait_ready() {
 }
 
 tunnel_url() {
+  if is_named_tunnel; then
+    # Named Tunnel: URL do hostname trên Cloudflare quyết định (cố định). Đợi
+    # cloudflared báo đã đăng ký kết nối rồi trả hostname cấu hình.
+    dc logs cloudflared 2>/dev/null | grep -q 'Registered tunnel connection' || return 0
+    [ -n "${TUNNEL_HOSTNAME:-}" ] && echo "https://${TUNNEL_HOSTNAME}"
+    return 0
+  fi
   dc logs cloudflared 2>/dev/null \
     | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' \
     | tail -n 1
@@ -615,7 +666,11 @@ wait_tunnel_url() {
     [ $((i % 10)) -eq 0 ] && echo "  … đang chờ tunnel (${i}s)"
     sleep 1
   done
-  warn "Chưa lấy được URL tunnel. Xem log: ./deploy-server.sh logs"
+  if is_named_tunnel; then
+    warn "Named Tunnel chưa báo 'Registered tunnel connection'. Kiểm tra token & route trên Cloudflare dashboard."
+  else
+    warn "Chưa lấy được URL tunnel. Xem log: ./deploy-server.sh logs"
+  fi
   return 1
 }
 
@@ -639,8 +694,16 @@ print_summary() {
   echo "  🌐 ${C_BOLD}Giao diện Web/Mobile PWA:${C_NC}  ${C_CYAN}${url}${C_NC}"
   if [ -n "${TUNNEL_URL:-}" ]; then
     echo "  ☁️  ${C_BOLD}Public (Cloudflare):${C_NC}      ${C_CYAN}${TUNNEL_URL}${C_NC}"
-    echo "     ${C_YELLOW}URL đổi mỗi lần cloudflared restart. Tắt: ./deploy-server.sh tunnel-off${C_NC}"
+    if is_named_tunnel; then
+      echo "     ${C_GREEN}Named Tunnel — URL CỐ ĐỊNH, không đổi khi server/docker restart.${C_NC}"
+      echo "     ${C_YELLOW}Tắt: ./deploy-server.sh tunnel-off${C_NC}"
+    else
+      echo "     ${C_YELLOW}Quick Tunnel — URL đổi mỗi lần cloudflared restart. Tắt: ./deploy-server.sh tunnel-off${C_NC}"
+      echo "     ${C_YELLOW}Muốn URL cố định: dùng --tunnel-token <token Named Tunnel> --tunnel-host <domain>.${C_NC}"
+    fi
     echo "     ${C_YELLOW}Ai có link đều vào được trang đăng nhập — tắt tunnel sau khi demo.${C_NC}"
+  elif is_named_tunnel && [ "$ENABLE_TUNNEL" = "1" ]; then
+    echo "  ☁️  ${C_BOLD}Public (Cloudflare):${C_NC}      ${C_YELLOW}Named Tunnel bật nhưng TUNNEL_HOSTNAME trống.${C_NC}"
   fi
   echo "  📁 ${C_BOLD}Mã nguồn:${C_NC}                  ${APP_DIR}"
   echo "  🔐 ${C_BOLD}Cấu hình & bí mật:${C_NC}          ${ENV_FILE}"
@@ -713,6 +776,7 @@ cmd_up() {
   # Nếu người dùng tắt tunnel (--no-tunnel), dừng container cũ trước khi up.
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
 
+  configure_tunnel_command
   gen_caddyfile
   build_compose_args
   open_firewall_ports
@@ -754,6 +818,7 @@ cmd_update() {
   [ -f "$ENV_FILE" ] || generate_env
   sync_http_port_env
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
+  configure_tunnel_command
   gen_caddyfile
   build_compose_args
 
@@ -780,11 +845,20 @@ cmd_manage() {
   ensure_docker
   load_env_defaults
   apply_defaults
+  configure_tunnel_command
   build_compose_args
 
   case "$COMMAND" in
-    # Nêu rõ --profile tunnel để quản lý cả container cloudflared (nếu có).
-    restart) COMPOSE_ARGS+=(--profile tunnel); dc restart ;;
+    restart)
+      # CHỈ restart tầng ứng dụng. TUYỆT ĐỐI KHÔNG restart cloudflared: khởi động
+      # lại process tunnel sẽ cấp URL Quick Tunnel MỚI (link nhảy). Giữ nguyên
+      # container cloudflared để link cũ còn sống khi server/app khôi phục.
+      # Cũng không restart postgres/redis để khỏi ngắt kết nối DB không cần thiết.
+      local app_svcs=(ai-face-service core-service frontend)
+      [ -n "$DOMAIN" ] && app_svcs+=(caddy)
+      info "Khởi động lại tầng app (giữ nguyên tunnel & DB): ${app_svcs[*]}"
+      dc restart "${app_svcs[@]}"
+      ;;
     stop)    COMPOSE_ARGS+=(--profile tunnel); dc stop ;;
     down)    COMPOSE_ARGS+=(--profile tunnel); dc down --remove-orphans ;;
     logs)    COMPOSE_ARGS+=(--profile tunnel); dc logs -f --tail=200 ;;
