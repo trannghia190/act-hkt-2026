@@ -398,6 +398,35 @@ sync_http_port_env() {
   ok "Đã cập nhật .env theo cổng ${HTTP_PORT}"
 }
 
+sync_webauthn_env() {
+  # Passkey gắn với hostname người dùng truy cập. Host đó phụ thuộc cách phơi bày:
+  #   --domain (Caddy)          -> https://<DOMAIN>
+  #   Named Tunnel (có token)   -> https://<TUNNEL_HOSTNAME>
+  #   Quick tunnel / LAN        -> giữ nguyên (origin pattern tự xử lý tunnel random)
+  # Nếu .env được sinh từ lần chạy IP/cổng (vd --tunnel -Port 8088) rồi chuyển sang
+  # domain/tunnel, RP ID cũ sẽ làm passkey lỗi — hàm này tự cập nhật theo chế độ mới.
+  [ -f "$ENV_FILE" ] || return 0
+
+  local target_host='' target_origin=''
+  if [ -n "${DOMAIN:-}" ]; then
+    target_host="$DOMAIN"
+  elif [ "${ENABLE_TUNNEL:-0}" = "1" ] && [ -n "${TUNNEL_HOSTNAME:-}" ]; then
+    target_host="$TUNNEL_HOSTNAME"
+  fi
+  [ -n "$target_host" ] || return 0
+  target_origin="https://${target_host}"
+
+  local cur_rp cur_origin
+  cur_rp="$(env_get WEBAUTHN_RP_ID)"
+  cur_origin="$(env_get WEBAUTHN_ALLOWED_ORIGINS)"
+  if [ "$cur_rp" = "$target_host" ] && [ "$cur_origin" = "$target_origin" ]; then
+    return 0
+  fi
+  env_set WEBAUTHN_RP_ID "$target_host"
+  env_set WEBAUTHN_ALLOWED_ORIGINS "$target_origin"
+  ok "WebAuthn theo host public: RP_ID=${target_host}, origin=${target_origin}"
+}
+
 gen_secret_hex() {
   # gen_secret_hex <số byte>  -> chuỗi hex 2*n ký tự
   local n="${1:-32}"
@@ -800,6 +829,7 @@ cmd_up() {
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
 
   configure_tunnel_command
+  sync_webauthn_env
   gen_caddyfile
   build_compose_args
   open_firewall_ports
@@ -842,6 +872,7 @@ cmd_update() {
   sync_http_port_env
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
   configure_tunnel_command
+  sync_webauthn_env
   gen_caddyfile
   build_compose_args
 
