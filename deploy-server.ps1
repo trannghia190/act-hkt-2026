@@ -34,6 +34,14 @@
 .PARAMETER NoTunnel
   Tat Cloudflare tunnel da bat truoc do.
 
+.PARAMETER TunnelToken
+  Token Named Tunnel (Cloudflare Zero Trust > Networks > Tunnels >
+  <tunnel> > Install connector). Bat tunnel voi URL CO DINH tren domain
+  cua ban, khong doi khi server/docker restart.
+
+.PARAMETER TunnelHost
+  Hostname public da route tren dashboard (vd hr.example.com) - chi de hien thi.
+
 .PARAMETER WslDistro
   Ten distro WSL danh rieng cho ung dung (mac dinh ACT-HKT-Ubuntu).
   Dat ten rieng de khong dung vao Ubuntu san co tren may ca nhan.
@@ -53,6 +61,10 @@
 .EXAMPLE
   .\deploy-server.ps1 update -Service core-service
   # Chi cap nhat ma nguon + build lai core-service, giu nguyen frontend/DB/tunnel.
+
+.EXAMPLE
+  .\deploy-server.ps1 -TunnelToken 'eyJ...' -TunnelHost hr.example.com
+  # Named Tunnel: URL co dinh tren domain Cloudflare, khong nhay link.
 
 .EXAMPLE
   .\deploy-server.ps1 status
@@ -78,6 +90,8 @@ param(
 
   [switch]$Tunnel,
   [switch]$NoTunnel,
+  [string]$TunnelToken = '',
+  [string]$TunnelHost = '',
 
   [switch]$SkipPortProxy,
   [switch]$SkipFirewall,
@@ -378,7 +392,8 @@ function Read-DeployEnv {
   $http = Invoke-WslCapture "grep '^HTTP_PORT=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $tls = Invoke-WslCapture "grep '^TLS_ENABLED=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $tunnel = Invoke-WslCapture "grep '^ENABLE_TUNNEL=' '$envFile' 2>/dev/null | cut -d= -f2-"
-  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls"; Tunnel = "$tunnel" }
+  $tunnelHost = Invoke-WslCapture "grep '^TUNNEL_HOSTNAME=' '$envFile' 2>/dev/null | cut -d= -f2-"
+  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls"; Tunnel = "$tunnel"; TunnelHost = "$tunnelHost" }
 }
 
 # ------------------------------ Buoc 4: mang Windows --------------------------
@@ -558,7 +573,11 @@ function Show-Summary {
     $tun = Invoke-WslCapture "cd '$AppDir' && ./deploy-server.sh tunnel-url 2>/dev/null || true"
     if ($tun) {
       Write-Host "  Public (Cloudflare): $tun" -ForegroundColor Cyan
-      Write-Host "     URL doi moi lan cloudflared restart. Tat: .\deploy-server.ps1 tunnel-off" -ForegroundColor Yellow
+      if ($envInfo.TunnelHost) {
+        Write-Host "     Named Tunnel - URL CO DINH, khong doi khi server/docker restart." -ForegroundColor Green
+      } else {
+        Write-Host "     URL doi moi lan cloudflared restart. Tat: .\deploy-server.ps1 tunnel-off" -ForegroundColor Yellow
+      }
     } else {
       Write-Host "  Public (Cloudflare): dang bat nhung chua co URL - xem .\deploy-server.ps1 logs" -ForegroundColor Yellow
     }
@@ -595,6 +614,9 @@ function Invoke-FullDeploy([bool]$IsUpdate) {
   if ($Email)  { $common += @('--email', $Email) }
   if ($Tunnel) { $common += '--tunnel' }
   elseif ($NoTunnel) { $common += '--no-tunnel' }
+  # Named Tunnel: token + hostname duoc ghi vao .env, cac lan sau khong can truyen lai.
+  if ($TunnelToken) { $common += @('--tunnel-token', $TunnelToken) }
+  if ($TunnelHost)  { $common += @('--tunnel-host', $TunnelHost) }
   if (-not $Domain -and $script:PortExplicit) { $common += @('--port', [string]$Port) }
 
   if ($IsUpdate) {
