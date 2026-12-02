@@ -48,8 +48,10 @@
 #                     Bật Named Tunnel bằng token (Cloudflare Zero Trust > Tunnels >
 #                     Install connector). URL = hostname bạn route trên dashboard,
 #                     CỐ ĐỊNH qua mọi lần server reboot/restart.
-#   --tunnel-host <hostname>
-#                     Hostname public của Named Tunnel (chỉ để hiển thị), vd hr.example.com
+#   --tunnel-host <hostname>[,<hostname>...]
+#                     Hostname public đã route trên dashboard. Có thể nhiều host
+#                     (1 tunnel hỗ trợ nhiều Public Hostname). Host ĐẦU TIÊN là
+#                     WebAuthn RP ID; CORS tự thêm origin mọi host.
 #   --no-tunnel       Tắt Cloudflare tunnel đã bật trước đó
 #   --yes             Không hỏi xác nhận (dùng cho destroy)
 #   -h, --help
@@ -118,7 +120,7 @@ while [ $# -gt 0 ]; do
     --tunnel)                  ENABLE_TUNNEL=1; TUNNEL_FROM_CLI=1 ;;
     --no-tunnel)               ENABLE_TUNNEL=0; TUNNEL_FROM_CLI=1 ;;
     --tunnel-token)            TUNNEL_TOKEN="${2:?Thiếu token Cloudflare}"; ENABLE_TUNNEL=1; TUNNEL_FROM_CLI=1; shift ;;
-    --tunnel-host)             TUNNEL_HOSTNAME="${2:?Thiếu hostname}"; shift ;;
+    --tunnel-host)             TUNNEL_HOSTNAME="${2:?Thiếu hostname}"; shift ;;  # có thể "a,b"
     --domain)                  DOMAIN="${2:?Thiếu giá trị cho --domain}"; shift ;;
     --email)                   ACME_EMAIL="${2:?Thiếu giá trị cho --email}"; shift ;;
     --port)                    HTTP_PORT="${2:?Thiếu giá trị cho --port}"; HTTP_PORT_EXPLICIT=1; shift ;;
@@ -355,12 +357,20 @@ apply_defaults() {
   if [ -n "${TUNNEL_TOKEN:-}" ]; then
     TUNNEL_TOKEN="$(printf '%s' "$TUNNEL_TOKEN" | tr -d '[:space:]')"
   fi
-  # Cho phép dán nguyên URL từ dashboard; chỉ giữ hostname.
+  # Cho phép danh sách host (phân tách phẩy) và dán nguyên URL từ dashboard;
+  # chỉ giữ hostname, bỏ khoảng trắng/trùng lặp.
   if [ -n "${TUNNEL_HOSTNAME:-}" ]; then
-    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME#https://}"
-    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME#http://}"
-    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME%%/*}"
-    TUNNEL_HOSTNAME="$(printf '%s' "$TUNNEL_HOSTNAME" | tr -d '[:space:]')"
+    local _norm='' _item
+    for _item in ${TUNNEL_HOSTNAME//,/ }; do
+      _item="${_item#https://}"
+      _item="${_item#http://}"
+      _item="${_item%%/*}"
+      _item="$(printf '%s' "$_item" | tr -d '[:space:]')"
+      [ -n "$_item" ] || continue
+      case ",${_norm}," in *",${_item},"*) continue ;; esac
+      if [ -z "$_norm" ]; then _norm="$_item"; else _norm="${_norm},${_item}"; fi
+    done
+    TUNNEL_HOSTNAME="$_norm"
   fi
   if [ -z "$DOMAIN" ]; then
     case "$HTTP_PORT" in
@@ -398,6 +408,35 @@ sync_http_port_env() {
   ok "Đã cập nhật .env theo cổng ${HTTP_PORT}"
 }
 
+csv_add() {
+  # csv_add <csv> <item> -> in CSV mới, bỏ qua nếu item đã có.
+  if [ -z "$1" ]; then printf '%s' "$2"; return; fi
+  case ",$1," in
+    *",$2,"*) printf '%s' "$1" ;;
+    *)        printf '%s,%s' "$1" "$2" ;;
+  esac
+}
+
+tunnel_compute() {
+  # TUNNEL_HOSTNAME có thể là danh sách host phân tách bằng phẩy (1 tunnel hỗ trợ
+  # nhiều Public Hostname). Tính ra:
+  #   __tunnel_primary           host đầu tiên -> dùng làm WebAuthn RP ID
+  #   __tunnel_webauthn_origins  các origin hợp lệ với RP ID (host chính + subdomain)
+  #   __tunnel_cors              mọi origin + wildcard subdomain cho CORS
+  __tunnel_primary=''; __tunnel_cors=''; __tunnel_webauthn_origins=''
+  local raw="${TUNNEL_HOSTNAME:-}" h
+  [ -n "$raw" ] || return 0
+  for h in ${raw//,/ }; do
+    [ -n "$h" ] || continue
+    [ -n "$__tunnel_primary" ] || __tunnel_primary="$h"
+    __tunnel_cors="$(csv_add "$__tunnel_cors" "https://${h}")"
+    __tunnel_cors="$(csv_add "$__tunnel_cors" "https://*.${h}")"
+    if [ "$h" = "$__tunnel_primary" ] || [ "${h%."$__tunnel_primary"}" != "$h" ]; then
+      __tunnel_webauthn_origins="$(csv_add "$__tunnel_webauthn_origins" "https://${h}")"
+    fi
+  done
+}
+
 sync_public_origin_env() {
   # Hostname người dùng truy cập phụ thuộc cách phơi bày:
   #   --domain (Caddy)          -> https://<DOMAIN>
@@ -414,12 +453,16 @@ sync_public_origin_env() {
   local target_host='' target_origin='' target_cors=''
   if [ -n "${DOMAIN:-}" ]; then
     target_host="$DOMAIN"
+    target_origin="https://${target_host}"
+    target_cors="https://${target_host},https://*.${target_host}"
   elif [ "${ENABLE_TUNNEL:-0}" = "1" ] && [ -n "${TUNNEL_HOSTNAME:-}" ]; then
-    target_host="$TUNNEL_HOSTNAME"
+    # Tunnel có thể route nhiều hostname; RP ID lấy host đầu tiên, CORS cover tất cả.
+    tunnel_compute
+    target_host="$__tunnel_primary"
+    target_origin="$__tunnel_webauthn_origins"
+    target_cors="$__tunnel_cors"
   fi
   [ -n "$target_host" ] || return 0
-  target_origin="https://${target_host}"
-  target_cors="https://${target_host},https://*.${target_host}"
 
   local cur_rp cur_origin cur_cors
   cur_rp="$(env_get WEBAUTHN_RP_ID)"
@@ -467,13 +510,15 @@ generate_env() {
     PUBLIC_URL="https://${domain_value}"
   elif [ -n "${TUNNEL_HOSTNAME:-}" ]; then
     # Named Tunnel (không dùng Caddy): người dùng vào qua https://<hostname>.
-    # RP ID phải đúng host đó, nếu là IP/localhost thì passkey sẽ lỗi.
+    # Có thể nhiều hostname — RP ID lấy host đầu tiên (passkey chỉ dùng được trên
+    # host đó + subdomain của nó), CORS cover mọi host.
     tls=0
     frontend_publish="0.0.0.0:${HTTP_PORT}:80"
-    origin="https://${TUNNEL_HOSTNAME}"
-    rp_id="${TUNNEL_HOSTNAME}"
-    cors_patterns="https://${TUNNEL_HOSTNAME},https://*.${TUNNEL_HOSTNAME}"
-    PUBLIC_URL="https://${TUNNEL_HOSTNAME}"
+    tunnel_compute
+    origin="$__tunnel_webauthn_origins"
+    rp_id="$__tunnel_primary"
+    cors_patterns="$__tunnel_cors"
+    PUBLIC_URL="https://${__tunnel_primary}"
   else
     tls=0
     frontend_publish="0.0.0.0:${HTTP_PORT}:80"
@@ -505,7 +550,7 @@ generate_env() {
     echo "# cloudflared restart). Điền token Named Tunnel (Cloudflare Zero Trust > Tunnels"
     echo "# > <tunnel> > Install connector) để có URL CỐ ĐỊNH qua mọi lần reboot."
     echo "CLOUDFLARE_TUNNEL_TOKEN=${TUNNEL_TOKEN:-}"
-    echo "# Hostname public đã route trên dashboard (chỉ để hiển thị), vd hr.example.com"
+    echo "# Hostname public đã route trên dashboard (có thể nhiều, cách nhau bằng phẩy)."
     echo "TUNNEL_HOSTNAME=${TUNNEL_HOSTNAME:-}"
     echo
     echo "# --- Cổng & phơi bày (chỉ frontend mở ra internet) ---"
@@ -710,7 +755,10 @@ tunnel_url() {
     # Named Tunnel: URL do hostname trên Cloudflare quyết định (cố định). Đợi
     # cloudflared báo đã đăng ký kết nối rồi trả hostname cấu hình.
     dc logs cloudflared 2>/dev/null | grep -q 'Registered tunnel connection' || return 0
-    [ -n "${TUNNEL_HOSTNAME:-}" ] && echo "https://${TUNNEL_HOSTNAME}"
+    local h
+    for h in ${TUNNEL_HOSTNAME//,/ }; do
+      [ -n "$h" ] && echo "https://${h}"
+    done
     return 0
   fi
   dc logs cloudflared 2>/dev/null \

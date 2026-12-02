@@ -40,7 +40,9 @@
   cua ban, khong doi khi server/docker restart.
 
 .PARAMETER TunnelHost
-  Hostname public da route tren dashboard (vd hr.example.com) - chi de hien thi.
+  Hostname public da route tren dashboard (vd hr.example.com). Co the nhap nhieu
+  host cach nhau bang dau phay (vd hr.example.com,www.hr.example.com): host dau
+  tien la WebAuthn RP ID, CORS tu them origin cua moi host.
 
 .PARAMETER WslDistro
   Ten distro WSL danh rieng cho ung dung (mac dinh ACT-HKT-Ubuntu).
@@ -572,10 +574,16 @@ function Show-Summary {
   }
   if ($envInfo.Tunnel -eq '1') {
     $tun = Invoke-WslCapture "cd '$AppDir' && ./deploy-server.sh tunnel-url 2>/dev/null || true"
-    if ($tun) {
-      Write-Host "  Public (Cloudflare): $tun" -ForegroundColor Cyan
+    $tunLines = @($tun -split "`r?`n" | Where-Object { $_.Trim() })
+    if ($tunLines.Count -gt 0) {
+      foreach ($u in $tunLines) {
+        Write-Host "  Public (Cloudflare): $u" -ForegroundColor Cyan
+      }
       if ($envInfo.TunnelHost) {
         Write-Host "     Named Tunnel - URL CO DINH, khong doi khi server/docker restart." -ForegroundColor Green
+        if ($tunLines.Count -gt 1) {
+          Write-Host "     Passkey (RP ID) chi dung duoc tren $($tunLines[0].Replace('https://','')) (+subdomain); domain khac dang nhap bang mat khau." -ForegroundColor DarkGray
+        }
       } else {
         Write-Host "     URL doi moi lan cloudflared restart. Tat: .\deploy-server.ps1 tunnel-off" -ForegroundColor Yellow
       }
@@ -583,8 +591,10 @@ function Show-Summary {
       Write-Host "  Public (Cloudflare): dang bat nhung chua co URL - xem .\deploy-server.ps1 logs" -ForegroundColor Yellow
     }
   }
-  if ($envInfo.Tunnel -eq '1' -and $envInfo.TunnelHost -and $envInfo.RpId -and $envInfo.RpId -ne $envInfo.TunnelHost) {
-    Write-Host "  [!] Passkey se loi: WEBAUTHN_RP_ID=$($envInfo.RpId) khac domain tunnel $($envInfo.TunnelHost)." -ForegroundColor Yellow
+  $primaryHost = ''
+  if ($envInfo.TunnelHost) { $primaryHost = ($envInfo.TunnelHost -split ',')[0].Trim() }
+  if ($envInfo.Tunnel -eq '1' -and $primaryHost -and $envInfo.RpId -and $envInfo.RpId -ne $primaryHost) {
+    Write-Host "  [!] Passkey se loi: WEBAUTHN_RP_ID=$($envInfo.RpId) khac domain tunnel $primaryHost." -ForegroundColor Yellow
     Write-Host "      Sua WEBAUTHN_RP_ID/WEBAUTHN_ALLOWED_ORIGINS trong .env roi chay: update -Service core-service" -ForegroundColor Yellow
   }
   Write-Host "  Ma nguon:       $AppDir (trong WSL: $WslDistro)"
