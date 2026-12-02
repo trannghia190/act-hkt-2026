@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="midnight-rail">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="../mockups/redesign/assets/favicon.png" />
+<title>ACT-HKT 2026 — Slide Thuyết Trình Hackathon Ascend Tech</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+/* ── Ascend Tech Design Tokens ────────────────────────────────────────── */
+:root,
+[data-theme='midnight-rail'] {
+  color-scheme: light;
+  --canvas: 247 248 251;
+  --surface: 255 255 255;
+  --surface-2: 242 244 248;
+  --ink: 18 20 26;
+  --ink-2: 72 77 90;
+  --ink-muted: 115 121 135;
+  --line: 228 231 238;
+  --accent: 227 29 26;
+  --accent-dark: 185 20 18;
+  --accent-soft: 253 237 236;
+  --accent-line: 247 196 193;
+  --ok: 16 118 66;
+  --ok-soft: 232 247 239;
+  --ok-line: 181 228 202;
+  --warn: 162 94 0;
+  --warn-soft: 254 245 230;
+  --warn-line: 242 213 166;
+  --info: 29 78 216;
+  --info-soft: 235 241 255;
+  --info-line: 194 212 252;
+  --on-accent: 255 255 255;
+}
+[data-theme='bento-studio'] {
+  color-scheme: dark;
+  --canvas: 12 14 19;
+  --surface: 20 23 30;
+  --surface-2: 27 31 41;
+  --ink: 244 245 248;
+  --ink-2: 183 188 200;
+  --ink-muted: 136 143 158;
+  --line: 39 44 56;
+  --accent: 255 82 72;
+  --accent-dark: 255 130 122;
+  --accent-soft: 54 31 34;
+  --accent-line: 145 72 70;
+  --ok: 62 214 140;
+  --ok-soft: 22 48 39;
+  --ok-line: 42 118 82;
+  --warn: 245 168 38;
+  --warn-soft: 50 40 24;
+  --warn-line: 130 92 32;
+  --info: 125 168 255;
+  --info-soft: 30 38 56;
+  --info-line: 74 98 150;
+  --on-accent: 26 11 10;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: #090b10;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: rgb(var(--ink));
+}
+.font-display { font-family: 'Plus Jakarta Sans', Inter, sans-serif; }
+.font-mono { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+
+/* ── Top Control Bar & Progress Track ─────────────────────────────────── */
+.bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  height: 50px; display: flex; align-items: center; gap: 8px;
+  background: rgba(11, 13, 18, .94); backdrop-filter: blur(12px);
+  padding: 0 18px; border-bottom: 1px solid rgba(255, 255, 255, .08);
+  color: #e6e7ea; font-size: 12.5px;
+}
+.bar button, .bar select, .bar a.dl-btn {
+  font: inherit; font-weight: 600; font-size: 12px; color: #e2e4e9; cursor: pointer;
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .13);
+  border-radius: 8px; padding: 5px 11px; transition: all .16s ease; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.bar button:hover, .bar select:hover, .bar a.dl-btn:hover { background: rgba(255, 255, 255, .15); transform: translateY(-1px); }
+.bar button[aria-pressed="true"], .bar a.dl-btn.primary { background: #e31d1a; border-color: #e31d1a; color: #fff; }
+.bar a.dl-btn.primary:hover { background: #c51714; }
+.bar .sp { flex: 1; }
+.bar .dots { display: flex; gap: 5px; align-items: center; }
+.bar .dot {
+  width: 7px; height: 7px; border-radius: 999px; border: 0; padding: 0;
+  background: rgba(255, 255, 255, .24); cursor: pointer; transition: all .22s ease;
+}
+.bar .dot.active { width: 20px; background: #e31d1a; }
+.bar .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #9ea2ad; min-width: 50px; text-align: right; }
+
+.progress-line {
+  position: fixed; top: 50px; left: 0; right: 0; height: 3px; z-index: 59;
+  background: rgba(255, 255, 255, .06);
+}
+.progress-fill {
+  height: 100%; width: 6.25%; background: linear-gradient(90deg, #e31d1a, #ff6b63);
+  transition: width .42s cubic-bezier(.16, 1, .3, 1);
+}
+
+/* ── Stage & Responsive Auto-Scale ────────────────────────────────────── */
+.stage-wrap {
+  position: fixed; inset: 53px 0 0 0;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; padding: 14px;
+}
+.stage {
+  width: 1440px; height: 810px;
+  transform-origin: center center;
+  position: relative;
+}
+
+/* ── Slide Base & Motion Choreography ─────────────────────────────────── */
+.slide {
+  position: absolute; inset: 0;
+  width: 1440px; height: 810px;
+  background: rgb(var(--canvas));
+  color: rgb(var(--ink));
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .6);
+  display: flex; flex-direction: column;
+  padding: 44px 58px 46px;
+  opacity: 0; pointer-events: none; visibility: hidden;
+  transform: translate3d(38px, 0, 0) scale(.985);
+  transition: opacity .40s cubic-bezier(.16, 1, .3, 1),
+              transform .46s cubic-bezier(.16, 1, .3, 1),
+              visibility 0s linear .44s;
+}
+.slide.exit-left { transform: translate3d(-38px, 0, 0) scale(.985); }
+.slide.active {
+  opacity: 1; pointer-events: auto; visibility: visible;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity .40s cubic-bezier(.16, 1, .3, 1),
+              transform .46s cubic-bezier(.16, 1, .3, 1),
+              visibility 0s linear 0s;
+}
+.slide::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: linear-gradient(90deg, rgb(var(--accent)) 0%, rgb(var(--accent)) 32%, transparent 100%);
+}
+.slide::after {
+  content: 'ASCEND TECH  ·  ACT-HKT 2026   |   ' attr(data-n) ' / 16';
+  position: absolute; right: 44px; bottom: 18px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+  color: rgb(var(--ink-muted)); opacity: .72;
+}
+
+.slide .anim {
+  opacity: 0; transform: translateY(15px);
+  transition: opacity .46s cubic-bezier(.16, 1, .3, 1), transform .50s cubic-bezier(.16, 1, .3, 1);
+}
+.slide.active .anim { opacity: 1; transform: translateY(0); }
+.slide.active .d1 { transition-delay: .05s; }
+.slide.active .d2 { transition-delay: .11s; }
+.slide.active .d3 { transition-delay: .17s; }
+.slide.active .d4 { transition-delay: .23s; }
+.slide.active .d5 { transition-delay: .29s; }
+.slide.active .d6 { transition-delay: .35s; }
+
+/* Slide Typography */
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 11.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+  color: rgb(var(--accent));
+}
+.eyebrow::before { content: ''; width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--accent)); }
+h1.title {
+  font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800;
+  letter-spacing: -.024em; font-size: 35px; line-height: 1.15; margin: 8px 0 0;
+}
+p.sub {
+  font-size: 15px; line-height: 1.48; color: rgb(var(--ink-2));
+  margin: 8px 0 0; max-width: 1120px;
+}
+.body {
+  flex: 1; margin-top: 20px; min-height: 0;
+  display: flex; flex-direction: column; justify-content: center;
+}
+
+/* ── Layouts & Components ─────────────────────────────────────────────── */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid2-60 { display: grid; grid-template-columns: 1.30fr .70fr; gap: 24px; align-items: center; }
+.grid2-40 { display: grid; grid-template-columns: .72fr 1.28fr; gap: 24px; align-items: center; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+
+.card {
+  background: rgb(var(--surface)); border: 1px solid rgb(var(--line));
+  border-radius: 14px; padding: 20px 22px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .04);
+}
+.card-soft {
+  background: rgb(var(--surface-2)); border: 1px solid rgb(var(--line));
+  border-radius: 14px; padding: 15px 20px;
+}
+.card h3 {
+  font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800;
+  font-size: 16.5px; margin: 10px 0 0; line-height: 1.28;
+}
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+}
+.chip-accent { background: rgb(var(--accent-soft)); color: rgb(var(--accent-dark)); border: 1px solid rgb(var(--accent-line)); }
+.chip-ok { background: rgb(var(--ok-soft)); color: rgb(var(--ok)); border: 1px solid rgb(var(--ok-line)); }
+.chip-warn { background: rgb(var(--warn-soft)); color: rgb(var(--warn)); border: 1px solid rgb(var(--warn-line)); }
+.chip-info { background: rgb(var(--info-soft)); color: rgb(var(--info)); border: 1px solid rgb(var(--info-line)); }
+.chip-muted { background: rgb(var(--surface-2)); color: rgb(var(--ink-2)); border: 1px solid rgb(var(--line)); }
+
+ul.punch {
+  margin: 10px 0 0; padding: 0; list-style: none;
+  font-size: 13.8px; line-height: 1.5; color: rgb(var(--ink-2));
+}
+ul.punch li { position: relative; padding-left: 16px; margin-bottom: 7px; }
+ul.punch li::before {
+  content: ''; position: absolute; left: 0; top: 8px;
+  width: 6px; height: 6px; border-radius: 999px; background: rgb(var(--accent));
+}
+ul.punch li b { color: rgb(var(--ink)); }
+
+/* ── Screenshot Frames ────────────────────────────────────────────────── */
+.shot {
+  position: relative; border-radius: 13px; overflow: hidden;
+  border: 1px solid rgb(var(--line)); background: #0f1218;
+  box-shadow: 0 18px 46px rgba(10, 14, 24, .15);
+  cursor: zoom-in; display: flex; flex-direction: column;
+  transition: transform .25s cubic-bezier(.16, 1, .3, 1), box-shadow .25s ease;
+}
+.shot:hover { transform: translateY(-3px); box-shadow: 0 24px 56px rgba(10, 14, 24, .22); }
+.shot .img-wrap { flex: 1; min-height: 0; overflow: hidden; background: #11141c; }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.shot .cap {
+  padding: 9px 14px; font-size: 12px; font-weight: 600;
+  color: rgb(var(--ink-2)); background: rgb(var(--surface));
+  border-top: 1px solid rgb(var(--line));
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.shot .cap .zh { font-size: 10.5px; color: rgb(var(--ink-muted)); font-weight: 500; white-space: nowrap; }
+
+.phone-frame {
+  position: absolute; border-radius: 22px; overflow: hidden;
+  border: 5px solid #181b22; background: #0d0f14;
+  box-shadow: 0 22px 52px rgba(0, 0, 0, .42);
+  cursor: zoom-in; transition: transform .25s ease;
+}
+.phone-frame:hover { transform: translateY(-4px) scale(1.03); }
+.phone-frame img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+
+/* ── Cover Slide & Closing Slide ──────────────────────────────────────── */
+.cover { padding: 0; flex-direction: row; }
+.cover::before { display: none; }
+.cover .left {
+  width: 630px; flex: 0 0 630px; padding: 56px 46px 56px 66px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.logo-light { height: 38px; display: block; }
+.logo-dark { height: 38px; display: none; }
+[data-theme='bento-studio'] .logo-light { display: none; }
+[data-theme='bento-studio'] .logo-dark { display: block; }
+.cover h1 {
+  font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800;
+  font-size: 46px; line-height: 1.08; letter-spacing: -.026em; margin: 22px 0 0;
+}
+.cover .lede { font-size: 17px; line-height: 1.5; color: rgb(var(--ink-2)); margin: 16px 0 0; }
+.cover .right {
+  flex: 1; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 30% 20%, rgba(227, 29, 26, .24), transparent 56%),
+              linear-gradient(145deg, #10131a 0%, #171b26 100%);
+  border-left: 1px solid rgb(var(--line));
+  display: flex; align-items: center; justify-content: center; padding: 36px;
+}
+@keyframes kenBurns { 0% { transform: scale(1); } 100% { transform: scale(1.05); } }
+.slide.active .kb-img { animation: kenBurns 14s ease-out forwards; }
+
+/* ── Slide 03: Mindmap / Interactive System Graph ─────────────────────── */
+.mm-stage {
+  position: relative; width: 100%; height: 590px;
+}
+.mm-svg {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+.mm-node {
+  position: absolute; border-radius: 13px;
+  background: rgb(var(--surface)); border: 1px solid rgb(var(--line));
+  padding: 11px 14px; box-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+}
+.mm-center {
+  left: 50%; top: 205px; transform: translate(-50%, -50%);
+  width: 214px; text-align: center; padding: 18px 16px;
+  background: linear-gradient(135deg, #b91c1c 0%, #e31d1a 100%);
+  color: #fff; border: 0; border-radius: 18px;
+  box-shadow: 0 18px 42px rgba(227, 29, 26, .32);
+}
+.mm-mod {
+  width: 190px; text-align: center; padding: 12px 14px; border-radius: 14px; font-weight: 800;
+}
+.mm-leaf {
+  width: 325px; padding: 10px 14px;
+}
+.mm-leaf .mh { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: center; gap: 6px; }
+.mm-leaf .mb { font-size: 12px; color: rgb(var(--ink-2)); margin-top: 4px; line-height: 1.42; }
+.mm-leaf .mb b { color: rgb(var(--ink)); }
+.mm-shared-bar {
+  position: absolute; left: 26px; right: 26px; bottom: 8px;
+  background: rgb(var(--surface)); border: 1.5px solid rgb(var(--accent-line));
+  border-radius: 15px; padding: 13px 20px;
+  box-shadow: 0 10px 26px rgba(227, 29, 26, .08);
+  display: flex; align-items: center; gap: 16px;
+}
+.mm-pills { display: flex; flex: 1; gap: 10px; justify-content: space-between; }
+.mm-pill {
+  flex: 1; background: rgb(var(--surface-2)); border: 1px solid rgb(var(--line));
+  border-radius: 10px; padding: 8px 11px; text-align: center;
+}
+.mm-pill .pt { font-size: 12px; font-weight: 800; color: rgb(var(--ink)); }
+.mm-pill .pd { font-size: 10.8px; color: rgb(var(--ink-muted)); margin-top: 2px; }
+
+/* ── 5-Layer Sequential Animation ─────────────────────────────────────── */
+.layer-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 11px 15px; border-radius: 12px;
+  background: rgb(var(--surface)); border: 1px solid rgb(var(--line));
+  transition: border-color .32s ease, background .32s ease;
+}
+.layer-dot {
+  width: 30px; height: 30px; border-radius: 8px; flex: 0 0 30px;
+  background: rgb(var(--surface-2)); color: rgb(var(--ink-muted));
+  font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 12px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all .32s ease;
+}
+.layer-status {
+  margin-left: auto; font-size: 11px; font-weight: 800; padding: 3px 9px;
+  border-radius: 999px; background: rgb(var(--surface-2)); color: rgb(var(--ink-muted));
+  transition: all .32s ease; white-space: nowrap;
+}
+.layer-row.lit { border-color: rgb(var(--ok-line)); background: rgb(var(--ok-soft)); }
+.layer-row.lit .layer-dot, .layer-row.lit .layer-status { background: rgb(var(--ok)); color: #fff; }
+.layer-row.lit.ai-layer { border-color: rgb(var(--accent-line)); background: rgb(var(--accent-soft)); }
+.layer-row.lit.ai-layer .layer-dot, .layer-row.lit.ai-layer .layer-status { background: rgb(var(--accent)); color: #fff; }
+
+.prob-icon {
+  width: 44px; height: 44px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; font-weight: 800;
+}
+
+/* ── Slide 16: Dedicated Closing / Thank You & Q&A ────────────────────── */
+.closing {
+  background: radial-gradient(circle at 82% 24%, rgba(227, 29, 26, .16), transparent 48%),
+              radial-gradient(circle at 18% 82%, rgba(29, 78, 216, .12), transparent 45%),
+              rgb(var(--canvas));
+  align-items: center; justify-content: center; text-align: center;
+}
+
+/* ── Lightbox & Notes ─────────────────────────────────────────────────── */
+.lightbox {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(7, 9, 14, .92); backdrop-filter: blur(8px);
+  display: none; align-items: center; justify-content: center;
+  padding: 28px; cursor: zoom-out;
+}
+.lightbox.open { display: flex; }
+.lightbox img {
+  max-width: 94vw; max-height: 88vh; border-radius: 12px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .7); border: 1px solid rgba(255, 255, 255, .15);
+}
+.lightbox .lb-cap {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: rgba(20, 22, 28, .92); color: #f3f4f6; padding: 8px 18px;
+  border-radius: 999px; font-size: 13px; border: 1px solid rgba(255, 255, 255, .14);
+}
+.notes-panel {
+  position: fixed; right: 18px; bottom: 18px; z-index: 80;
+  width: 460px; max-height: 230px; overflow-y: auto;
+  background: rgba(15, 17, 24, .95); backdrop-filter: blur(12px);
+  color: #f1f3f7; border: 1px solid rgba(255, 255, 255, .14);
+  border-left: 4px solid #e31d1a; border-radius: 12px;
+  padding: 13px 17px; font-size: 13px; line-height: 1.58;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .55); display: none;
+}
+body.show-notes .notes-panel { display: block; }
+.notes-panel .nt-head {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+  color: #ff7b74; margin-bottom: 5px;
+}
+.slide .note-src { display: none; }
+
+/* ── Print / Export PDF 16:9 ──────────────────────────────────────────── */
+@media print {
+  html, body { background: #fff; height: auto; }
+  .bar, .progress-line, .notes-panel, .lightbox { display: none !important; }
+  .stage-wrap { position: static; inset: auto; padding: 0; display: block; overflow: visible; }
+  .stage { width: auto; height: auto; transform: none !important; }
+  .slide {
+    position: relative !important; inset: auto !important;
+    display: flex !important; opacity: 1 !important; visibility: visible !important;
+    transform: none !important; border-radius: 0; box-shadow: none;
+    page-break-after: always; break-after: page;
+  }
+  .slide .anim { opacity: 1 !important; transform: none !important; }
+  .layer-row { border-color: rgb(var(--ok-line)) !important; background: rgb(var(--ok-soft)) !important; }
+  .layer-row .layer-dot, .layer-row .layer-status { background: rgb(var(--ok)) !important; color: #fff !important; }
+  .layer-row.ai-layer { border-color: rgb(var(--accent-line)) !important; background: rgb(var(--accent-soft)) !important; }
+  .layer-row.ai-layer .layer-dot, .layer-row.ai-layer .layer-status { background: rgb(var(--accent)) !important; color: #fff !important; }
+  @page { size: 1440px 810px; margin: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <button id="prev">← Trước</button>
+  <button id="next">Sau →</button>
+  <button id="btn-notes" aria-pressed="false">Lời dẫn (G)</button>
+  <button id="btn-fs">Toàn màn (F)</button>
+  <a class="dl-btn primary" href="ACT-HKT-2026-Presentation.pptx" download="ACT-HKT-2026-Presentation.pptx">⬇ Tải PowerPoint (.pptx)</a>
+  <a class="dl-btn" href="ACT-HKT-2026-Presentation.pdf" download="ACT-HKT-2026-Presentation.pdf">⬇ Tải PDF</a>
+  <select id="theme-pick" aria-label="Giao diện">
+    <option value="midnight-rail">Sáng (Ascend)</option>
+    <option value="bento-studio">Tối (Dark)</option>
+  </select>
+  <span class="sp"></span>
+  <div class="dots" id="dots"></div>
+  <span class="cnt" id="cnt">1 / 16</span>
+</div>
+<div class="progress-line"><div class="progress-fill" id="pfill"></div></div>
+
+<div class="stage-wrap" id="wrap">
+  <div class="stage" id="stage">
+
+    <!-- ═══════════════ 01 · BÌA ═══════════════ -->
+    <section class="slide cover active" data-n="01">
+      <div class="left">
+        <div class="anim d1">
+          <img class="logo-light" src="../mockups/redesign/assets/ascend_lockup.png" alt="Ascend Technology" />
+          <img class="logo-dark" src="../mockups/redesign/assets/ascend_lockup_white.png" alt="Ascend Technology" />
+        </div>
+        <div class="anim d2" style="margin-top:22px;display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="chip chip-accent">HACKATHON ASCEND TECH · ACT-HKT 2026</span>
+        </div>
+        <h1 class="anim d3">Hệ thống Chấm công<br />&amp; OKR nội bộ</h1>
+        <p class="lede anim d4">
+          2 Module cốt lõi (<b>Chấm công</b> &amp; <b>OKR</b>) tổ chức theo <b>3 phân hệ người dùng</b> (Nhân viên · Quản lý · HR/Admin) trên một nền tảng duy nhất.
+        </p>
+        <div class="anim d5" style="margin-top:28px;display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="chip chip-muted">1. Vấn đề</span>
+          <span class="chip chip-muted">2. Module Chấm công</span>
+          <span class="chip chip-muted">3. Module OKR</span>
+          <span class="chip chip-muted">4. Live Demo &amp; Hiệu quả</span>
+        </div>
+      </div>
+      <div class="right">
+        <div style="position:relative;width:100%;max-width:680px;">
+          <div class="shot anim d3" style="height:490px;" data-zoom="../mockups/deck/img/w-emp-todo.webp" data-cap="Desktop: Màn hình 'Cần làm' hợp nhất việc của cả Chấm công & OKR">
+            <div class="img-wrap"><img class="kb-img" src="../mockups/deck/img/w-emp-todo.webp" alt="Cần làm" /></div>
+          </div>
+          <div class="phone-frame anim d5" style="width:184px;height:362px;left:-20px;bottom:-24px;" data-zoom="../mockups/deck/img/w-m-checkin.webp" data-cap="Mobile: Chấm công trực tiếp trên trình duyệt — không cần cài app">
+            <img src="../mockups/deck/img/w-m-checkin.webp" alt="Chấm công Mobile" />
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Chào Ban Giám khảo và anh/chị Ascend Tech. Hôm nay đội em trình bày hệ thống ACT-HKT 2026 — gồm 2 module chính là Hệ thống Chấm công và Hệ thống OKR, tổ chức xuyên suốt theo 3 phân hệ người dùng: Nhân viên, Quản lý và HR/Admin.</div>
+    </section>
+
+    <!-- ═══════════════ 02 · THỰC TRẠNG & 3 VẤN ĐỀ ═══════════════ -->
+    <section class="slide" data-n="02">
+      <div class="eyebrow anim d1">01 · Thực trạng &amp; Vấn đề</div>
+      <h1 class="title anim d2">Ba bất cập thực tế công ty đang gặp ở Chấm công &amp; OKR</h1>
+      <div class="body">
+        <div class="grid3">
+          <div class="card anim d2" style="padding:26px 24px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--accent-soft));color:rgb(var(--accent));">01</div>
+              <span class="chip chip-accent">Chấm công &amp; Phần cứng</span>
+            </div>
+            <h3 style="font-size:19px;margin-top:18px;">Máy vân tay chập chờn,<br />dễ thiếu công cuối tháng</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li><b>Vân tay thi thoảng không ăn,</b> ghi nhận bị <b>delay</b>, máy trục trặc.</li>
+              <li>Kết nối <b>phần cứng – phần mềm</b> thiếu ổn định.</li>
+              <li><b>Quên chấm công</b> &amp; quản lý <b>miss đơn</b> → cuối tháng thiếu công.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d3" style="padding:26px 24px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--warn-soft));color:rgb(var(--warn));">02</div>
+              <span class="chip chip-warn">Quy định &amp; Thông báo</span>
+            </div>
+            <h3 style="font-size:19px;margin-top:18px;">Cấu hình phụ thuộc đối tác<br />&amp; thông báo chậm trễ</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li>Cấu hình <b>rule, quy định</b> chưa linh hoạt theo thực tế.</li>
+              <li>Đổi quy định phải nhờ <b>đối tác / vận hành</b> hỗ trợ chỉnh sửa.</li>
+              <li><b>Thông báo nhắc việc</b> đến nhân viên bị chậm.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d4" style="padding:26px 24px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--info-soft));color:rgb(var(--info));">03</div>
+              <span class="chip chip-info">Quy trình OKR</span>
+            </div>
+            <h3 style="font-size:19px;margin-top:18px;">Rời rạc trên Form,<br />Excel &amp; kênh Chat</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li>Làm qua <b>form rời, file Excel</b> rồi gửi qua <b>chat</b> cho quản lý.</li>
+              <li><b>Thiếu sự tập trung,</b> khó quản lý nhóm đông thành viên.</li>
+              <li>Không có <b>tương tác phản hồi</b> &amp; <b>thông báo kết quả tự động</b>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card-soft anim d5" style="margin-top:24px;display:flex;align-items:center;gap:14px;border-left:4px solid rgb(var(--accent));">
+          <span class="chip chip-accent">MỤC TIÊU</span>
+          <div style="font-size:15px;font-weight:600;color:rgb(var(--ink));">
+            Xây dựng 1 hệ thống nội bộ chủ động: bỏ phụ thuộc máy vân tay &amp; đối tác, gom Chấm công và OKR tập trung, tự động hóa nhắc việc &amp; đối soát.
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Trình bày ngắn gọn đúng 3 nút thắt thật: (1) Máy vân tay không ăn/delay, kết nối phần cứng–phần mềm không ổn định, quên chấm và quản lý miss đơn dẫn đến thiếu công; (2) Đổi rule phải nhờ đối tác/vận hành và thông báo chậm; (3) OKR qua form/Excel/chat rời rạc, thiếu phản hồi & báo kết quả tự động.</div>
+    </section>
+
+    <!-- ═══════════════ 03 · MINDMAP CẤU TRÚC HỆ THỐNG ═══════════════ -->
+    <section class="slide" data-n="03">
+      <div class="eyebrow anim d1">02 · Cấu trúc Hệ thống (Mindmap)</div>
+      <h1 class="title anim d2">Bản đồ tính năng: 2 Module chính × 3 Phân hệ &amp; Nền tảng dùng chung</h1>
+      <div class="body" style="margin-top:10px;">
+        <div class="mm-stage anim d3">
+          <!-- Curved Mindmap Branches SVG (1324 x 590 coordinate space) -->
+          <svg class="mm-svg" viewBox="0 0 1324 590" preserveAspectRatio="none">
+            <!-- Center to Module 1 (Left) -->
+            <path d="M 555 205 C 520 205, 515 205, 488 205" stroke="#e31d1a" stroke-width="3.5" fill="none" />
+            <!-- Center to Module 2 (Right) -->
+            <path d="M 769 205 C 804 205, 809 205, 836 205" stroke="#1d4ed8" stroke-width="3.5" fill="none" />
+            <!-- Center to Shared Platform (Bottom) -->
+            <path d="M 662 272 C 662 365, 662 420, 662 478" stroke="#64748b" stroke-width="3" stroke-dasharray="6 5" fill="none" />
+
+            <!-- Module 1 to 3 Role Leaves (Left) -->
+            <path d="M 380 170 C 360 120, 355 72, 330 72" stroke="#e31d1a" stroke-width="2.4" fill="none" opacity="0.85" />
+            <path d="M 380 205 C 360 205, 350 205, 330 205" stroke="#e31d1a" stroke-width="2.4" fill="none" opacity="0.85" />
+            <path d="M 380 240 C 360 290, 355 342, 330 342" stroke="#e31d1a" stroke-width="2.4" fill="none" opacity="0.85" />
+
+            <!-- Module 2 to 3 Role Leaves (Right) -->
+            <path d="M 944 170 C 964 120, 969 72, 994 72" stroke="#1d4ed8" stroke-width="2.4" fill="none" opacity="0.85" />
+            <path d="M 944 205 C 964 205, 974 205, 994 205" stroke="#1d4ed8" stroke-width="2.4" fill="none" opacity="0.85" />
+            <path d="M 944 240 C 964 290, 969 342, 994 342" stroke="#1d4ed8" stroke-width="2.4" fill="none" opacity="0.85" />
+          </svg>
+
+          <!-- CENTER HUB -->
+          <div class="mm-node mm-center">
+            <div style="font-size:10.5px;font-weight:800;letter-spacing:.12em;opacity:.88;">ASCEND TECH</div>
+            <div class="font-display" style="font-size:21px;font-weight:800;margin-top:4px;">ACT-HKT 2026</div>
+            <div style="font-size:11.5px;margin-top:5px;opacity:.92;">2 Module · 3 Phân hệ</div>
+          </div>
+
+          <!-- MODULE 1 NODE (LEFT) -->
+          <div class="mm-node mm-mod" style="left:372px;top:158px;width:154px;border-color:rgb(var(--accent-line));background:rgb(var(--accent-soft));">
+            <div style="font-size:10px;color:rgb(var(--accent-dark));letter-spacing:.08em;">MODULE 1</div>
+            <div class="font-display" style="font-size:16px;color:rgb(var(--accent-dark));margin-top:3px;">Hệ thống<br />Chấm công</div>
+          </div>
+
+          <!-- MODULE 1 LEAVES (3 ROLES) -->
+          <div class="mm-node mm-leaf" style="left:4px;top:14px;border-left:4px solid rgb(var(--accent));">
+            <div class="mh" style="color:rgb(var(--accent-dark));">● Nhân viên</div>
+            <div class="mb"><b>Chấm công 5 lớp &amp; AI Face</b> · Tạo 4 loại đơn (Auto-fill) · Lịch công &amp; Quỹ phép · Xem bảng công &amp; Khiếu nại 2 ngày.</div>
+          </div>
+          <div class="mm-node mm-leaf" style="left:4px;top:150px;border-left:4px solid rgb(var(--info));">
+            <div class="mh" style="color:rgb(var(--info));">● Quản lý</div>
+            <div class="mb"><b>Duyệt đơn tập trung</b> &amp; Duyệt hàng loạt · Cảnh báo <b>quá hạn SLA</b> · <b>Lịch nhóm</b> tránh trùng lịch nghỉ / WFH.</div>
+          </div>
+          <div class="mm-node mm-leaf" style="left:4px;top:286px;border-left:4px solid rgb(var(--ok));">
+            <div class="mh" style="color:rgb(var(--ok));">● HR / Admin</div>
+            <div class="mb"><b>Tổng hợp Bảng công &amp; Xuất Excel</b> · Xử lý khiếu nại · Sổ phép toàn công ty · Duyệt <b>khuôn mặt 4 mắt</b>, thiết bị, ca &amp; lễ.</div>
+          </div>
+
+          <!-- MODULE 2 NODE (RIGHT) -->
+          <div class="mm-node mm-mod" style="right:372px;top:158px;width:154px;border-color:rgb(var(--info-line));background:rgb(var(--info-soft));">
+            <div style="font-size:10px;color:rgb(var(--info));letter-spacing:.08em;">MODULE 2</div>
+            <div class="font-display" style="font-size:16px;color:rgb(var(--info));margin-top:3px;">Hệ thống<br />OKR</div>
+          </div>
+
+          <!-- MODULE 2 LEAVES (3 ROLES) -->
+          <div class="mm-node mm-leaf" style="right:4px;top:14px;border-right:4px solid rgb(var(--accent));">
+            <div class="mh" style="color:rgb(var(--accent-dark));">● Nhân viên</div>
+            <div class="mb">Xem <b>Mục tiêu công ty</b> · Thiết lập <b>OKR Form 4 Box</b> (chép 1-chạm từ sếp) · <b>Check-in</b> kèm minh chứng · Tự đánh giá 1–5.</div>
+          </div>
+          <div class="mm-node mm-leaf" style="right:4px;top:150px;border-right:4px solid rgb(var(--info));">
+            <div class="mh" style="color:rgb(var(--info));">● Quản lý</div>
+            <div class="mb"><b>Duyệt OKR nhóm</b> · Ghi <b>biên bản Coaching 1-on-1</b> giữa năm · <b>Review &amp; chấm điểm</b> cả đội trên 1 màn hình.</div>
+          </div>
+          <div class="mm-node mm-leaf" style="right:4px;top:286px;border-right:4px solid rgb(var(--ok));">
+            <div class="mh" style="color:rgb(var(--ok));">● HR / Admin</div>
+            <div class="mb">Quản trị <b>Chu kỳ OKR</b> &amp; tự nhắc hạn · <b>Báo cáo tổng hợp &amp; phân bố điểm</b> xuất Excel · Cổng <b>OKR Cấp cao</b> trình BGĐ.</div>
+          </div>
+
+          <!-- SHARED PLATFORM BAR (BOTTOM) -->
+          <div class="mm-shared-bar">
+            <div style="flex:0 0 172px;">
+              <span class="chip chip-accent">NỀN TẢNG DÙNG CHUNG</span>
+              <div style="font-size:11px;color:rgb(var(--ink-muted));margin-top:5px;">Phục vụ xuyên suốt cả 2 Module</div>
+            </div>
+            <div class="mm-pills">
+              <div class="mm-pill">
+                <div class="pt">Cần làm (Todo Inbox)</div>
+                <div class="pd">Gom việc Chấm công &amp; OKR</div>
+              </div>
+              <div class="mm-pill">
+                <div class="pt">Thông báo đa kênh</div>
+                <div class="pd">Web · Email · Web Push · Digest</div>
+              </div>
+              <div class="mm-pill">
+                <div class="pt">Cấu hình Quy tắc</div>
+                <div class="pd">Rule Engine · Rollback · Nội quy</div>
+              </div>
+              <div class="mm-pill">
+                <div class="pt">Tổ chức &amp; Phân quyền</div>
+                <div class="pd">Cây nhóm · 2 trục quyền · Import</div>
+              </div>
+              <div class="mm-pill">
+                <div class="pt">Bảo mật &amp; Audit Log</div>
+                <div class="pd">Passkey · JWT · Lưu vết bất biến</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Bản đồ Mindmap tóm trọn toàn bộ hệ thống trên 1 màn hình: từ trung tâm tách thành 2 nhánh lớn là Module Chấm công (trái) và Module OKR (phải), mỗi module phân rõ tính năng cho 3 phân hệ Nhân viên – Quản lý – HR/Admin, và kết nối xuống thanh Nền tảng dùng chung ở phía dưới.</div>
+    </section>
+
+    <!-- ═══════════════ 04 · MODULE 1 (NHÂN VIÊN): CHẤM CÔNG 5 LỚP & AI FACE ═══════════════ -->
+    <section class="slide" data-n="04">
+      <div class="eyebrow anim d1">03 · Module 1 · Hệ thống Chấm công · Phân hệ Nhân viên</div>
+      <h1 class="title anim d2">Chấm công trực tiếp 5 lớp — thay thế hoàn toàn máy vân tay</h1>
+      <div class="body">
+        <div class="grid2-60">
+          <div style="position:relative;padding-right:18px;">
+            <div class="shot anim d2" style="height:490px;" data-zoom="../mockups/deck/img/w-emp-checkin.webp" data-cap="Màn hình Chấm công 5 lớp trên Desktop">
+              <div class="img-wrap"><img src="../mockups/deck/img/w-emp-checkin.webp" alt="Chấm công Desktop" /></div>
+              <div class="cap"><span>Chấm công trực tiếp trên trình duyệt — ghi ngay lên server (không delay)</span><span class="zh">Bấm phóng to</span></div>
+            </div>
+            <div class="phone-frame anim d4" style="width:162px;height:316px;right:-2px;bottom:-16px;" data-zoom="../mockups/deck/img/w-m-checkin.webp" data-cap="Chấm công 1 chạm trên trình duyệt Mobile">
+              <img src="../mockups/deck/img/w-m-checkin.webp" alt="Chấm công Mobile" />
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="layer-row" data-layer="1">
+              <div class="layer-dot">01</div>
+              <div><b style="font-size:13.5px;">Thiết bị</b><div style="font-size:11.8px;color:rgb(var(--ink-2));">Khóa <code>deviceKey</code> · tối đa 2 máy</div></div>
+              <span class="layer-status">✓ Đạt</span>
+            </div>
+            <div class="layer-row" data-layer="2">
+              <div class="layer-dot">02</div>
+              <div><b style="font-size:13.5px;">Mạng nội bộ</b><div style="font-size:11.8px;color:rgb(var(--ink-2));">IP thật server / Wi-Fi <i>(miễn WFH)</i></div></div>
+              <span class="layer-status">✓ Đạt</span>
+            </div>
+            <div class="layer-row" data-layer="3">
+              <div class="layer-dot">03</div>
+              <div><b style="font-size:13.5px;">Vị trí GPS</b><div style="font-size:11.8px;color:rgb(var(--ink-2));">Bán kính 150m · sai số ≤ 100m</div></div>
+              <span class="layer-status">✓ Đạt</span>
+            </div>
+            <div class="layer-row" data-layer="4">
+              <div class="layer-dot">04</div>
+              <div><b style="font-size:13.5px;">Ca làm việc</b><div style="font-size:11.8px;color:rgb(var(--ink-2));">Giờ chuẩn Server <code>UTC+7</code></div></div>
+              <span class="layer-status">✓ Đạt</span>
+            </div>
+            <div class="layer-row ai-layer" data-layer="5">
+              <div class="layer-dot">05</div>
+              <div><b style="font-size:13.5px;">Khuôn mặt AI</b><div style="font-size:11.8px;color:rgb(var(--ink-2));">YuNet + SFace 128D · Liveness 3 frame</div></div>
+              <span class="layer-status">✓ Khớp</span>
+            </div>
+            <div class="card-soft anim d5" style="margin-top:4px;padding:11px 14px;font-size:12px;line-height:1.45;color:rgb(var(--ink-2));">
+              <b style="color:rgb(var(--accent-dark));">Bảo mật:</b> Duyệt mặt 4 mắt → <b>xóa sạch ảnh thô</b> (chỉ lưu vector). Bắt chấm công hộ 1:N. AI chỉ trả % khớp, <b>không tính lương</b>.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Mở đầu Module 1 ở phân hệ Nhân viên: thay máy vân tay bằng chấm công trực tiếp trên điện thoại/máy tính, 5 lớp kiểm tra song song ghi thẳng về server nên hết lỗi phần cứng và delay đồng bộ. Lớp nào sai báo rõ lớp đó.</div>
+    </section>
+
+    <!-- ═══════════════ 05 · MODULE 1 (NHÂN VIÊN): ĐƠN TỪ, PHÉP & BẢNG CÔNG CÁ NHÂN ═══════════════ -->
+    <section class="slide" data-n="05">
+      <div class="eyebrow anim d1">03 · Module 1 · Hệ thống Chấm công · Phân hệ Nhân viên</div>
+      <h1 class="title anim d2">Chủ động đơn từ, quỹ phép &amp; theo dõi công từng ngày</h1>
+      <div class="body">
+        <div class="grid2" style="gap:20px;">
+          <div class="shot anim d2" style="height:372px;" data-zoom="../mockups/deck/img/w-emp-requests.webp" data-cap="Đơn của tôi: Hạn mức minh bạch & nút gợi ý Auto-fill từ log thật">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-emp-requests.webp" alt="Đơn của tôi" /></div>
+            <div class="cap"><span>Đơn của tôi · 4 loại đơn (Nghỉ phép, WFH, Đi muộn, Bổ sung)</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+          <div class="shot anim d3" style="height:372px;" data-zoom="../mockups/deck/img/w-emp-mytimesheet.webp" data-cap="Bảng công của tôi: Theo dõi từng ngày, ô HR sửa tô đỏ rõ lý do">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-emp-mytimesheet.webp" alt="Bảng công cá nhân" /></div>
+            <div class="cap"><span>Bảng công của tôi · Theo dõi từng ngày &amp; Khiếu nại trong 2 ngày</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+        </div>
+
+        <div class="grid3 anim d4" style="margin-top:18px;">
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-accent">Giảm quên chấm công</span>
+            <div style="margin-top:8px;font-size:13.2px;color:rgb(var(--ink-2));line-height:1.45;">
+              Tự động nhắc sau <b>30 phút</b> chưa chấm vào/ra và cảnh báo quên 2 ngày liên tiếp.
+            </div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-info">Tạo đơn Auto-fill từ log thật</span>
+            <div style="margin-top:8px;font-size:13.2px;color:rgb(var(--ink-2));line-height:1.45;">
+              Hệ thống tự điền sẵn ngày &amp; số phút đi muộn / thiếu giờ ra; chặn trùng buổi &amp; hiện số dư phép.
+            </div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-ok">Hết thiếu công cuối tháng</span>
+            <div style="margin-top:8px;font-size:13.2px;color:rgb(var(--ink-2));line-height:1.45;">
+              Xem công ngay trong tháng; ô sửa tô đỏ hiện rõ lý do; gửi <b>khiếu nại trong 2 ngày</b> sau chốt công.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Hai màn hình giải quyết thẳng nỗi đau "quên chấm → cuối tháng thiếu công": bên trái là Đơn của tôi có auto-fill từ log chấm công thật; bên phải là Bảng công cá nhân cho phép nhân viên kiểm tra công từng ngày và khiếu nại ngay trong cửa sổ 2 ngày.</div>
+    </section>
+
+    <!-- ═══════════════ 06 · MODULE 1 (QUẢN LÝ): DUYỆT ĐƠN & LỊCH NHÓM ═══════════════ -->
+    <section class="slide" data-n="06">
+      <div class="eyebrow anim d1">03 · Module 1 · Hệ thống Chấm công · Phân hệ Quản lý</div>
+      <h1 class="title anim d2">Duyệt đơn tập trung không miss yêu cầu &amp; nắm rõ lịch vắng cả nhóm</h1>
+      <div class="body">
+        <div class="grid2" style="gap:20px;">
+          <div class="shot anim d2" style="height:375px;" data-zoom="../mockups/deck/img/w-mgr-approvals.webp" data-cap="Duyệt đơn tập trung: Chọn nhiều đơn duyệt 1 lần + cảnh báo quá hạn SLA">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-mgr-approvals.webp" alt="Duyệt đơn Quản lý" /></div>
+            <div class="cap"><span>Duyệt đơn · Duyệt hàng loạt (Bulk Approve) &amp; badge quá hạn SLA</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+          <div class="shot anim d3" style="height:375px;" data-zoom="../mockups/deck/img/w-mgr-team.webp" data-cap="Lịch nhóm: Thấy ngay ai vắng mặt/WFH & cảnh báo xung đột">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-mgr-team.webp" alt="Lịch nhóm" /></div>
+            <div class="cap"><span>Lịch nhóm · Cảnh báo trùng lịch nghỉ / WFH trong đội</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+        </div>
+
+        <div class="grid3 anim d4" style="margin-top:18px;">
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Không bỏ sót đơn chờ:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Gom toàn bộ yêu cầu về 1 chỗ, tự cảnh báo đơn treo quá <b>SLA 48 giờ</b>.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Duyệt hàng loạt nhanh gọn:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Tick nhiều đơn duyệt 1 lần (ghi 1 dòng Audit Log); hỗ trợ tự duyệt cho cấp cao.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Phân quyền 2 trục linh hoạt:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Trưởng nhóm duyệt được đơn của đội mà không cần mang chức danh Manager.</div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Sang phân hệ Quản lý của Module Chấm công: 2 màn hình giúp quản lý không còn miss yêu cầu — bên trái là Duyệt đơn tập trung có cảnh báo SLA 48h và duyệt hàng loạt; bên phải là Lịch nhóm giúp điều phối nhân sự khi nhiều người xin nghỉ trùng ngày.</div>
+    </section>
+
+    <!-- ═══════════════ 07 · MODULE 1 (HR / ADMIN): TỔNG HỢP BẢNG CÔNG & QUỸ PHÉP ═══════════════ -->
+    <section class="slide" data-n="07">
+      <div class="eyebrow anim d1">03 · Module 1 · Hệ thống Chấm công · Phân hệ HR / Admin</div>
+      <h1 class="title anim d2">Tổng hợp Bảng công chuẩn tính lương &amp; Quản lý Quỹ phép tự động</h1>
+      <div class="body">
+        <div class="grid2" style="gap:20px;">
+          <div class="shot anim d2" style="height:375px;" data-zoom="../mockups/deck/img/w-hr-timesheet.webp" data-cap="Bảng công toàn công ty: Tự động tính công, sửa ô có lý do, khóa kỳ & xuất Excel">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-hr-timesheet.webp" alt="Bảng công HR" /></div>
+            <div class="cap"><span>Bảng công toàn công ty · Tự tính công · Khóa kỳ &amp; Xuất Excel tính lương</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+          <div class="shot anim d3" style="height:375px;" data-zoom="../mockups/deck/img/w-hr-leavetable.webp" data-cap="Bảng phép toàn công ty: Tự động cộng phép tháng, thâm niên & hoàn phép khi đổi lễ">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-hr-leavetable.webp" alt="Bảng phép toàn công ty" /></div>
+            <div class="cap"><span>Quản lý Quỹ phép · Tự cộng hằng tháng &amp; tự hoàn phép khi đổi ngày lễ</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+        </div>
+
+        <div class="grid3 anim d4" style="margin-top:18px;">
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Tổng hợp công chính xác, 1 click ra Excel:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Tự động gom công, phép, WFH theo đúng mẫu tính lương công ty; chỉnh sửa có lý do &amp; khóa kỳ an toàn.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Quỹ phép minh bạch, không cần tính tay:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Tự cộng phép định kỳ, phép thâm niên, phép tồn và <b>tự động hoàn phép</b> khi HR điều chỉnh lịch nghỉ lễ.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Kiểm soát vận hành tập trung:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Duyệt khuôn mặt 4 mắt, duyệt thiết bị, cấu hình ca làm việc, ngày lễ &amp; xử lý khiếu nại công tập trung.</div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Khép lại Module 1 ở phân hệ HR: HR theo dõi bảng công tổng hợp theo đúng mẫu tính lương công ty, sửa ô minh bạch có lý do, khóa kỳ và xuất Excel 1 click; đồng thời quản lý quỹ phép hoàn toàn tự động từ cộng phép định kỳ đến tự hoàn phép khi đổi lịch nghỉ lễ.</div>
+    </section>
+
+    <!-- ═══════════════ 08 · MODULE 2 (NHÂN VIÊN): TỔNG QUAN OKR & OKR CỦA TÔI ═══════════════ -->
+    <section class="slide" data-n="08">
+      <div class="eyebrow anim d1">04 · Module 2 · Hệ thống OKR · Phân hệ Nhân viên</div>
+      <h1 class="title anim d2">Thiết lập &amp; Check-in OKR tập trung — bỏ hẳn Form rời &amp; Excel</h1>
+      <div class="body">
+        <div class="grid2" style="gap:20px;">
+          <div class="shot anim d2" style="height:375px;" data-zoom="img/okr-dashboard.png" data-cap="Trang Tổng quan OKR: Mục tiêu chiến lược công ty, tiến độ chu kỳ & việc cần làm OKR">
+            <div class="img-wrap"><img src="img/okr-dashboard.png" alt="Tổng quan OKR" /></div>
+            <div class="cap"><span>Tổng quan OKR · Mục tiêu công ty &amp; tiến độ chu kỳ hiện tại</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+          <div class="shot anim d3" style="height:375px;" data-zoom="img/okr-my-okr.png" data-cap="Trang OKR của tôi: Thiết lập 2 nhóm Business / People, chép 1-chạm & Check-in minh chứng">
+            <div class="img-wrap"><img src="img/okr-my-okr.png" alt="OKR của tôi" /></div>
+            <div class="cap"><span>OKR của tôi · Thiết lập Form 4 Box, Check-in tiến độ &amp; Tự đánh giá</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+        </div>
+
+        <div class="grid3 anim d4" style="margin-top:18px;">
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-info">Bước 1 · Thiết lập (Form 4 Box)</span>
+            <div style="margin-top:7px;font-size:13px;color:rgb(var(--ink-2));line-height:1.45;">Gắn <b>Mục tiêu công ty</b> + 2 nhóm <i>Business / People</i>; hỗ trợ <b>chép 1-chạm</b> từ mục tiêu Quản lý.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-warn">Bước 2 · Check-in định kỳ</span>
+            <div style="margin-top:7px;font-size:13px;color:rgb(var(--ink-2));line-height:1.45;">Tự điền sẵn số kỳ trước, cập nhật % mới và <b>đính kèm minh chứng</b> trực tiếp trên hệ thống.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <span class="chip chip-ok">Bước 3 · Tự đánh giá cuối năm</span>
+            <div style="margin-top:7px;font-size:13px;color:rgb(var(--ink-2));line-height:1.45;">Tự chấm thang <b>1–5 nguyên</b>, theo dõi nhận xét và <b>nhận thông báo kết quả tự động</b>.</div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Chuyển sang Module 2 — Hệ thống OKR ở phân hệ Nhân viên: bên trái là trang Tổng quan OKR giúp nắm rõ mục tiêu công ty và việc cần làm; bên phải là trang OKR của tôi để thiết lập mục tiêu, chép 1-chạm từ sếp, check-in đính kèm minh chứng và tự đánh giá — thay thế hoàn toàn form rời & Excel.</div>
+    </section>
+
+    <!-- ═══════════════ 09 · MODULE 2 (QUẢN LÝ): COACHING & REVIEW OKR NHÓM ═══════════════ -->
+    <section class="slide" data-n="09">
+      <div class="eyebrow anim d1">04 · Module 2 · Hệ thống OKR · Phân hệ Quản lý</div>
+      <h1 class="title anim d2">Quản lý OKR đội đông người tập trung — có Coaching &amp; phản hồi 2 chiều</h1>
+      <div class="body">
+        <div class="grid2-60">
+          <div class="shot anim d2" style="height:495px;" data-zoom="../mockups/deck/img/w-mgr-okrreview.webp" data-cap="Review OKR cả nhóm: So sánh điểm Business / People / TB và sắp theo rủi ro">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-mgr-okrreview.webp" alt="Review OKR nhóm" /></div>
+            <div class="cap"><span>Review OKR cả nhóm · Sắp xếp theo rủi ro · Chấm song song 1–5 nguyên</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="card anim d2">
+              <span class="chip chip-info">Duyệt mục tiêu đầu kỳ</span>
+              <h3>Phê duyệt hoặc trả lại kèm góp ý</h3>
+              <ul class="punch">
+                <li>Xem rõ mục tiêu Business / People của từng thành viên, không phải mở hàng chục file Excel.</li>
+              </ul>
+            </div>
+            <div class="card anim d3">
+              <span class="chip chip-warn">Review &amp; Coaching giữa năm</span>
+              <h3>Tương tác trực tiếp trên hệ thống</h3>
+              <ul class="punch">
+                <li>Ghi <b>biên bản Coaching 1-on-1</b> lưu vết rõ ràng.</li>
+                <li><b>Điều chỉnh / bớt mục tiêu</b> có lý do, hoặc mở lại cho nhân viên tự bổ sung.</li>
+              </ul>
+            </div>
+            <div class="card anim d4">
+              <span class="chip chip-ok">Chấm điểm cuối năm</span>
+              <h3>Khách quan &amp; So sánh đồng nhất</h3>
+              <ul class="punch">
+                <li>Chấm độc lập <b>1–5 nguyên</b>, tự tính điểm TB (không xếp loại A/B/C/D), hỗ trợ chấm nhanh cả nhóm.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Ở phân hệ Quản lý của Module OKR: toàn bộ thành viên trong đội nằm gọn trên 1 bảng so sánh, xếp nhân viên rủi ro lên đầu. Quản lý duyệt mục tiêu, ghi biên bản Coaching 1-on-1 giữa năm và chấm điểm cuối năm ngay trên hệ thống, kết quả tự báo về cho nhân viên.</div>
+    </section>
+
+    <!-- ═══════════════ 10 · MODULE 2 (HR / ADMIN): BÁO CÁO & QUẢN TRỊ OKR CHO HR ═══════════════ -->
+    <section class="slide" data-n="10">
+      <div class="eyebrow anim d1">04 · Module 2 · Hệ thống OKR · Phân hệ HR / Admin</div>
+      <h1 class="title anim d2">Quản trị Chu kỳ &amp; Báo cáo tổng hợp OKR cho HR</h1>
+      <div class="body">
+        <div class="grid2-60">
+          <div class="shot anim d2" style="height:495px;" data-zoom="../mockups/deck/img/w-hr-okr-report.webp" data-cap="Trang Báo cáo tổng hợp OKR cho HR: KPI tiến độ, phân bố điểm, tra cứu chi tiết & Xuất Excel">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-hr-okr-report.webp" alt="Báo cáo OKR cho HR" /></div>
+            <div class="cap"><span>Trang Báo cáo OKR HR · Theo dõi tiến độ, phân bố điểm &amp; Xuất Excel</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:11px;">
+            <div class="card anim d2" style="padding:15px 18px;">
+              <span class="chip chip-info">Theo dõi tiến độ &amp; Thống kê điểm</span>
+              <ul class="punch" style="margin-top:8px;">
+                <li><b>4 chỉ số KPI tổng quan:</b> Tỷ lệ đã nộp, đã chấm, chưa hoàn thành &amp; điểm TB toàn công ty.</li>
+                <li><b>Biểu đồ phân bố điểm (1–5)</b> theo nhóm và cảnh báo danh sách nhân sự chưa nộp.</li>
+              </ul>
+            </div>
+            <div class="card anim d3" style="padding:15px 18px;">
+              <span class="chip chip-accent">Tra cứu, Ghi chú &amp; Xuất báo cáo</span>
+              <ul class="punch" style="margin-top:8px;">
+                <li>Lọc theo phòng/nhóm, <b>xem chi tiết từng phiếu</b> &amp; thêm <b>ghi chú HR</b> trực tiếp.</li>
+                <li><b>Xuất Excel báo cáo tổng hợp</b> 1 click &amp; bấm <b>Chốt &amp; khóa chu kỳ OKR</b> khi hoàn tất.</li>
+              </ul>
+            </div>
+            <div class="card anim d4" style="padding:15px 18px;">
+              <span class="chip chip-ok">Điều phối Chu kỳ &amp; OKR Cấp cao</span>
+              <ul class="punch" style="margin-top:8px;">
+                <li>Tự khởi tạo phiếu đầu kỳ, tự nhắc hạn &amp; gom riêng <b>OKR Quản lý cấp cao</b> trình Ban Giám đốc.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Trang Báo cáo OKR của HR gom đầy đủ công cụ quản trị: 4 KPI tiến độ, biểu đồ phân bố điểm theo nhóm, lọc tra cứu chi tiết từng phiếu kèm ghi chú HR, chốt khóa chu kỳ, xuất Excel tổng hợp và cổng OKR cấp cao trình Ban Giám đốc — chấm dứt cảnh gộp file cuối kỳ.</div>
+    </section>
+
+    <!-- ═══════════════ 11 · NỀN TẢNG DÙNG CHUNG (1): HR CHỦ ĐỘNG CẤU HÌNH QUY ĐỊNH ═══════════════ -->
+    <section class="slide" data-n="11">
+      <div class="eyebrow anim d1">05 · Nền tảng Dùng chung · Tự chủ Cấu hình</div>
+      <h1 class="title anim d2">HR chủ động cấu hình quy định — không còn phụ thuộc đối tác</h1>
+      <div class="body">
+        <div class="grid2" style="gap:20px;">
+          <div class="shot anim d2" style="height:372px;" data-zoom="../mockups/deck/img/w-hr-rules.webp" data-cap="Bộ quy tắc vận hành: HR chỉnh sửa trực tiếp, có phiên bản & Rollback 1 chạm">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-hr-rules.webp" alt="Bộ quy tắc vận hành" /></div>
+            <div class="cap"><span>HR sửa trực tiếp: Hạn mức đơn, GPS, ngưỡng mặt, phép, chốt kỳ, thông báo</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+          <div class="shot anim d3" style="height:372px;" data-zoom="../mockups/deck/img/w-hr-policy.webp" data-cap="Trang Nội quy & Quy chế của Nhân viên tự cập nhật ngay con số HR vừa lưu">
+            <div class="img-wrap"><img src="../mockups/deck/img/w-hr-policy.webp" alt="Nội quy tự đồng bộ" /></div>
+            <div class="cap"><span>Nhân viên thấy ngay: Trang Nội quy &amp; <code>Ctrl+K</code> tự đồng bộ tức thì</span><span class="zh">Bấm phóng to</span></div>
+          </div>
+        </div>
+
+        <div class="grid3 anim d4" style="margin-top:18px;">
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--accent-dark));">Chủ động hoàn toàn:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Đổi quy định ngay trên giao diện — không cần chờ đối tác hay đội vận hành hỗ trợ chỉnh sửa.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Versioning &amp; Rollback 1 chạm:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Bắt buộc ngày hiệu lực &amp; lý do thay đổi; có thể hoàn tác ngay về phiên bản trước.</div>
+          </div>
+          <div class="card-soft" style="padding:14px 18px;">
+            <b style="font-size:13.5px;color:rgb(var(--ink));">Cơ cấu tổ chức &amp; Import Excel:</b>
+            <div style="margin-top:5px;font-size:13px;color:rgb(var(--ink-2));">Đổi sếp/nhóm tự bàn giao đơn chờ; hỗ trợ Import nhân sự hàng loạt &amp; chuyển Thử việc → Chính thức.</div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Cặp ảnh minh họa rõ cơ chế "1 nguồn sự thật": bên trái HR tự điều chỉnh quy định trực tiếp trên form, bên phải trang Nội quy & tra cứu Ctrl+K của nhân viên lập tức cập nhật — không còn chờ đối tác hỗ trợ.</div>
+    </section>
+
+    <!-- ═══════════════ 12 · NỀN TẢNG DÙNG CHUNG (2): THÔNG BÁO, BẢO MẬT & KIẾN TRÚC ═══════════════ -->
+    <section class="slide" data-n="12">
+      <div class="eyebrow anim d1">05 · Nền tảng Dùng chung · Thông báo &amp; An toàn Dữ liệu</div>
+      <h1 class="title anim d2">Thông báo tức thời không làm phiền · Kiến trúc gọn &amp; Kiểm toán bất biến</h1>
+      <div class="body">
+        <div class="grid2-40">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="card anim d2">
+              <span class="chip chip-accent">Giải quyết thông báo chậm</span>
+              <h3>Đa kênh tự động &amp; Chống làm phiền</h3>
+              <ul class="punch">
+                <li><b>Web + Email Ascend Tech + Web Push OS</b> gửi bất đồng bộ tức thì.</li>
+                <li><b>Giờ yên lặng 21h–07h</b> · hạn mức Push · <b>Bản tin sáng 08:00</b>.</li>
+                <li>HR tự cấu hình &amp; reset Gmail doanh nghiệp ngay trên giao diện.</li>
+              </ul>
+            </div>
+            <div class="card anim d3">
+              <span class="chip chip-info">Kiến trúc thực dụng &amp; Bảo mật</span>
+              <h3>Nhẹ · Không cài App · Dễ vận hành</h3>
+              <ul class="punch">
+                <li><b>Spring Boot 3</b> + <b>React 18</b> (3 Theme Sáng/Tối, Passkey) + <b>PostgreSQL <code>pgvector</code></b>.</li>
+                <li><b>AI FastAPI</b> tách riêng chạy <b>CPU thường</b>; chặn API nội bộ tại Nginx.</li>
+                <li><b>Audit Log bất biến</b> (chặn xóa <code>HTTP 405</code>) · đóng gói sẵn Docker.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div style="position:relative;padding-right:18px;">
+            <div class="shot anim d3" style="height:490px;" data-zoom="../mockups/deck/img/w-hr-audit.webp" data-cap="Nhật ký kiểm toán bất biến Append-Only — mọi thay đổi công, phép, quy định, OKR đều lưu vết">
+              <div class="img-wrap"><img src="../mockups/deck/img/w-hr-audit.webp" alt="Nhật ký kiểm toán" /></div>
+              <div class="cap"><span>Nhật ký kiểm toán Append-Only · Chặn sửa/xóa tuyệt đối (HTTP 405)</span><span class="zh">Bấm phóng to</span></div>
+            </div>
+            <div class="phone-frame anim d5" style="width:160px;height:312px;right:-2px;bottom:-16px;" data-zoom="../mockups/deck/img/w-m-todo.webp" data-cap="Giao diện Mobile 'Cần làm' — mở bằng trình duyệt, không cần cài app">
+              <img src="../mockups/deck/img/w-m-todo.webp" alt="Mobile Todo" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Giải quyết triệt để vấn đề thông báo chậm bằng hệ thống thông báo 3 kênh chạy ngầm, tôn trọng giờ nghỉ 21h–07h. Bên phải là Nhật ký kiểm toán bất biến (chặn xóa HTTP 405) và giao diện Mobile Web không cần cài app.</div>
+    </section>
+
+    <!-- ═══════════════ 13 · LIVE DEMO ═══════════════ -->
+    <section class="slide" data-n="13">
+      <div class="eyebrow anim d1">06 · Trải nghiệm thực tế</div>
+      <h1 class="title anim d2" style="font-size:44px;">Live Demo</h1>
+      <p class="sub anim d2">Trình diễn trực tiếp 3 phân hệ người dùng trên cả 2 Module Chấm công &amp; OKR (<code>localhost:3000</code> · mật khẩu: <code>123456</code>).</p>
+      <div class="body">
+        <div class="grid3">
+          <div class="card anim d2" style="padding:24px 22px;">
+            <span class="chip chip-accent font-mono">136ACT · Nhân viên</span>
+            <h3 style="margin-top:14px;">Tác nghiệp hằng ngày</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li>Màn <b>Cần làm</b> gom việc Chấm công &amp; OKR.</li>
+              <li><b>Chấm công 5 lớp</b> trực tiếp trên trình duyệt.</li>
+              <li>Xem <b>Bảng công</b>, tạo đơn <b>Auto-fill</b> &amp; thao tác <b>OKR của tôi</b>.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d3" style="padding:24px 22px;">
+            <span class="chip chip-info font-mono">05ACT · Quản lý</span>
+            <h3 style="margin-top:14px;">Phê duyệt &amp; Điều phối nhóm</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li><b>Duyệt đơn hàng loạt</b> + xem cảnh báo quá hạn SLA.</li>
+              <li>Mở <b>Lịch nhóm</b> phát hiện lịch nghỉ trùng.</li>
+              <li><b>Duyệt OKR</b>, Coaching giữa năm &amp; <b>Review OKR cả nhóm</b>.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d4" style="padding:24px 22px;">
+            <span class="chip chip-ok font-mono">01HR · HR / Admin</span>
+            <h3 style="margin-top:14px;">Vận hành &amp; Tự chủ cấu hình</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li><b>Bảng công:</b> Sửa ô có lý do, khóa kỳ &amp; <b>Xuất Excel</b>.</li>
+              <li><b>Bộ Quy Tắc:</b> Sửa, <b>Rollback 1 chạm</b> &amp; tra cứu <code>Ctrl+K</code>.</li>
+              <li><b>Duyệt mặt 4 mắt</b>, <b>Báo cáo OKR</b> &amp; <b>Audit Log</b>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card-soft anim d5" style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:13.5px;color:rgb(var(--ink-2));">
+            <b style="color:rgb(var(--ink));">Minh họa phân quyền 2 trục:</b> Tài khoản <code class="font-mono">138ACT</code> (role <code>EMPLOYEE</code>, Trưởng nhóm) vẫn có phân hệ Quản lý để duyệt đơn nhóm mà không nhận nhầm phép chức vụ.
+          </div>
+          <span class="chip chip-accent font-mono">8–10 phút Demo</span>
+        </div>
+      </div>
+      <div class="note-src">Chuyển sang trình duyệt đã đăng nhập sẵn 3 phân hệ người dùng: 136ACT → 05ACT → 01HR để chạy Live Demo cả 2 module Chấm công và OKR.</div>
+    </section>
+
+    <!-- ═══════════════ 14 · HẠN CHẾ HIỆN TẠI (ĐÃ CẬP NHẬT THEO YÊU CẦU) ═══════════════ -->
+    <section class="slide" data-n="14">
+      <div class="eyebrow anim d1">07 · Đánh giá thẳng thắn · Hạn chế hiện tại</div>
+      <h1 class="title anim d2">Ba điểm còn hạn chế — khoanh vùng rõ trước khi vận hành thật</h1>
+      <div class="body">
+        <div class="grid3">
+          <div class="card anim d2" style="padding:24px 22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--warn-soft));color:rgb(var(--warn));">⚠</div>
+              <span class="chip chip-warn">Mạng &amp; Thiết bị</span>
+            </div>
+            <h3 style="margin-top:16px;">Chưa Offline &amp; chưa MDM</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li><b>Tắt chấm công offline có chủ ý</b> (mất mạng tạo đơn Bổ sung công).</li>
+              <li>Định danh thiết bị mức <b>trình duyệt</b>, chưa khóa cứng qua MDM.</li>
+              <li>GPS trong tòa nhà kín đôi khi sai số <b>&gt; 100m</b>.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d3" style="padding:24px 22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--accent-soft));color:rgb(var(--accent));">◎</div>
+              <span class="chip chip-accent">AI Khuôn mặt</span>
+            </div>
+            <h3 style="margin-top:16px;">Liveness nền tảng &amp; Ánh sáng</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li>Liveness <b>3 frame trên CPU</b> — cần ánh sáng tốt, chưa 3D depth.</li>
+              <li>UI đăng ký đang ưu tiên <b>1 góc chính diện</b> (3 góc đang tinh chỉnh).</li>
+              <li>Bộ đếm sai khuôn mặt hiện theo phiên giao diện, chưa lưu server.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d4" style="padding:24px 22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="prob-icon" style="background:rgb(var(--info-soft));color:rgb(var(--info));">✦</div>
+              <span class="chip chip-info">Trợ lý AI &amp; Kiểm thử</span>
+            </div>
+            <h3 style="margin-top:16px;">Chưa có Chat Bot &amp; Chưa verify hết các luồng</h3>
+            <ul class="punch" style="margin-top:14px;">
+              <li><b>Chưa hỗ trợ Chat Bot thông minh</b> để hỏi đáp nội quy, tra cứu phép/công hay tạo đơn nhanh qua hội thoại.</li>
+              <li><b>Chưa kiểm thử &amp; xác minh (test &amp; verify) toàn bộ các luồng</b> chạy ổn định trên thực tế và tải cao điểm.</li>
+              <li>Cần thêm giai đoạn <b>chạy thử song song</b> kiểm chứng toàn diện trước khi Go-Live.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card-soft anim d5" style="margin-top:22px;display:flex;align-items:center;gap:14px;border-left:4px solid rgb(var(--warn));">
+          <span class="chip chip-warn">MINH BẠCH</span>
+          <div style="font-size:14.5px;font-weight:600;color:rgb(var(--ink));">
+            Đội thi chủ động nêu rõ các giới hạn hiện tại để có kế hoạch kiểm thử kỹ lưỡng và bổ sung tính năng phù hợp trước khi áp dụng rộng rãi.
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Nêu thẳng 3 nhóm hạn chế: (1) chưa hỗ trợ chấm offline & chưa gắn MDM; (2) AI Liveness chạy CPU ở mức 3 frame và UI 3 góc đang tinh chỉnh; (3) chưa tích hợp hệ thống Chat Bot thông minh và do thời gian Hackathon ngắn nên chưa test & verify hết mọi luồng thực tế.</div>
+    </section>
+
+    <!-- ═══════════════ 15 · HIỆU QUẢ ĐEM LẠI ═══════════════ -->
+    <section class="slide" data-n="15">
+      <div class="eyebrow anim d1">08 · Hiệu quả đem lại</div>
+      <h1 class="title anim d2">Ổn định vận hành · Chủ động cấu hình · Minh bạch toàn diện</h1>
+      <p class="sub anim d2">Giá trị thiết thực mang lại cho đúng 3 phân hệ người dùng tại Ascend Tech.</p>
+      <div class="body">
+        <div class="grid3">
+          <div class="card anim d2" style="padding:28px 24px;">
+            <span class="chip chip-accent">Phân hệ Nhân viên</span>
+            <h3 style="font-size:19px;margin-top:16px;">An tâm &amp; Hết lo thiếu công</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li><b>Chấm dứt lỗi vân tay &amp; delay</b> đồng bộ phần cứng.</li>
+              <li>Nhắc quên chấm kịp thời, đơn <b>Auto-fill</b> &amp; theo dõi công từng ngày.</li>
+              <li>Quản lý trọn vẹn Chấm công, Quỹ phép &amp; OKR trên <b>1 ứng dụng duy nhất</b>.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d3" style="padding:28px 24px;">
+            <span class="chip chip-info">Phân hệ Quản lý</span>
+            <h3 style="font-size:19px;margin-top:16px;">Tập trung &amp; Không miss việc</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li>Thông báo kịp thời, <b>cảnh báo SLA</b> &amp; duyệt hàng loạt nhanh gọn.</li>
+              <li>Quản lý <b>OKR đội đông người tập trung</b>, có phản hồi coaching 1-on-1.</li>
+              <li>Nắm rõ <b>Lịch nhóm</b> để chủ động điều phối nhân sự.</li>
+            </ul>
+          </div>
+
+          <div class="card anim d4" style="padding:28px 24px;">
+            <span class="chip chip-ok">Phân hệ HR / Admin</span>
+            <h3 style="font-size:19px;margin-top:16px;">Tự chủ &amp; Tiết kiệm chi phí</h3>
+            <ul class="punch" style="margin-top:16px;font-size:14.5px;">
+              <li><b>Chủ động cấu hình quy định</b> — không còn phụ thuộc đối tác bên ngoài.</li>
+              <li>Bỏ chi phí máy chấm công phần cứng, <b>xuất báo cáo Excel</b> công &amp; OKR 1 click.</li>
+              <li><b>Kiểm toán bất biến</b> mọi thay đổi công, phép, quy định &amp; OKR.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card-soft anim d5" style="margin-top:24px;display:flex;align-items:center;gap:14px;border-left:4px solid rgb(var(--ok));">
+          <span class="chip chip-ok">ĐỀ XUẤT ÁP DỤNG</span>
+          <div style="font-size:14.5px;font-weight:600;color:rgb(var(--ink));">
+            Triển khai thử nghiệm song song với quy trình hiện tại trong <b>1–2 tuần</b> để kiểm thử, đối chiếu dữ liệu thực tế trước khi chuyển đổi chính thức.
+          </div>
+        </div>
+      </div>
+      <div class="note-src">Tổng kết gọn hiệu quả thực tế cho 3 phân hệ Nhân viên, Quản lý và HR/Admin, đồng thời đề xuất bước chạy thử song song 1–2 tuần để đối chiếu thực tế trước khi Go-Live.</div>
+    </section>
+
+    <!-- ═══════════════ 16 · CẢM ƠN & Q&A (SLIDE RIÊNG) ═══════════════ -->
+    <section class="slide closing" data-n="16">
+      <div class="anim d1" style="margin-bottom:28px;">
+        <img class="logo-light" src="../mockups/redesign/assets/ascend_lockup.png" alt="Ascend Technology" style="height:46px;margin:0 auto;" />
+        <img class="logo-dark" src="../mockups/redesign/assets/ascend_lockup_white.png" alt="Ascend Technology" style="height:46px;margin:0 auto;" />
+      </div>
+      <div class="anim d2">
+        <span class="chip chip-accent" style="font-size:12px;padding:6px 16px;">HACKATHON ASCEND TECH · ACT-HKT 2026</span>
+      </div>
+      <h1 class="font-display anim d3" style="font-size:56px;font-weight:800;letter-spacing:-.028em;margin:24px 0 0;line-height:1.12;color:rgb(var(--ink));">
+        Cảm ơn Ban Giám khảo<br />&amp; Anh/Chị đã lắng nghe!
+      </h1>
+      <p class="anim d4" style="font-size:19px;color:rgb(var(--ink-2));margin:20px 0 0;max-width:760px;line-height:1.55;">
+        Đội thi rất mong nhận được góp ý và sẵn sàng giải đáp mọi câu hỏi về nghiệp vụ, kiến trúc kỹ thuật và kế hoạch triển khai.
+      </p>
+      <div class="anim d5" style="margin-top:38px;display:flex;gap:14px;align-items:center;justify-content:center;">
+        <div style="background:rgb(var(--accent));color:#fff;font-family:'Plus Jakarta Sans',Inter,sans-serif;font-weight:800;font-size:18px;letter-spacing:.08em;padding:14px 36px;border-radius:999px;box-shadow:0 14px 32px rgba(227,29,26,.32);">
+          Q &amp; A
+        </div>
+      </div>
+      <div class="note-src">Cảm ơn Ban Giám khảo và anh/chị đã lắng nghe phần trình bày của đội. Bây giờ đội em xin phép chuyển sang phần Q&A!</div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Click-to-Zoom Lightbox -->
+<div class="lightbox" id="lightbox">
+  <img id="lb-img" src="" alt="Preview" />
+  <div class="lb-cap" id="lb-cap"></div>
+</div>
+
+<!-- Floating Speaker Notes -->
+<div class="notes-panel" id="notes-panel">
+  <div class="nt-head">Ghi chú lời dẫn thuyết trình</div>
+  <div id="notes-body"></div>
+</div>
+
+<script>
+(function () {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const stage = document.getElementById('stage');
+  const wrap = document.getElementById('wrap');
+  const cnt = document.getElementById('cnt');
+  const dotsEl = document.getElementById('dots');
+  const pfill = document.getElementById('pfill');
+  const notesBody = document.getElementById('notes-body');
+  const lightbox = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lb-img');
+  const lbCap = document.getElementById('lb-cap');
+  let idx = 0;
+  let layerTimers = [];
+
+  slides.forEach((_, i) => {
+    const b = document.createElement('button');
+    b.className = 'dot';
+    b.title = 'Slide ' + (i + 1);
+    b.onclick = () => show(i);
+    dotsEl.appendChild(b);
+  });
+  const dots = Array.from(dotsEl.children);
+
+  function fit() {
+    const availW = wrap.clientWidth - 28;
+    const availH = wrap.clientHeight - 28;
+    const scale = Math.min(availW / 1440, availH / 810, 1);
+    stage.style.transform = `scale(${Math.max(0.25, scale)})`;
+  }
+
+  function runLayerSequence(slideEl) {
+    layerTimers.forEach(clearTimeout);
+    layerTimers = [];
+    const rows = slideEl.querySelectorAll('.layer-row');
+    if (!rows.length) return;
+    rows.forEach(r => r.classList.remove('lit'));
+    rows.forEach((r, i) => {
+      layerTimers.push(setTimeout(() => r.classList.add('lit'), 250 + i * 250));
+    });
+  }
+
+  function show(nextIdx) {
+    const target = Math.max(0, Math.min(slides.length - 1, nextIdx));
+    slides.forEach((s, n) => {
+      s.classList.remove('active', 'exit-left');
+      if (n < target) s.classList.add('exit-left');
+      if (n === target) s.classList.add('active');
+    });
+    idx = target;
+    dots.forEach((d, n) => d.classList.toggle('active', n === idx));
+    cnt.textContent = (idx + 1) + ' / ' + slides.length;
+    pfill.style.width = (((idx + 1) / slides.length) * 100).toFixed(2) + '%';
+    const noteEl = slides[idx].querySelector('.note-src');
+    notesBody.textContent = noteEl ? noteEl.textContent.trim() : '';
+    history.replaceState(null, '', '#' + (idx + 1));
+    runLayerSequence(slides[idx]);
+  }
+
+  document.querySelectorAll('[data-zoom]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      lbImg.src = el.getAttribute('data-zoom');
+      lbCap.textContent = el.getAttribute('data-cap') || 'Bấm ESC hoặc click ngoài để đóng';
+      lightbox.classList.add('open');
+    });
+  });
+  lightbox.addEventListener('click', () => lightbox.classList.remove('open'));
+
+  document.getElementById('prev').onclick = () => show(idx - 1);
+  document.getElementById('next').onclick = () => show(idx + 1);
+  document.getElementById('btn-notes').onclick = (e) => {
+    const on = document.body.classList.toggle('show-notes');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+  };
+  document.getElementById('btn-fs').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  };
+
+  const pick = document.getElementById('theme-pick');
+  pick.onchange = () => {
+    document.documentElement.dataset.theme = pick.value;
+    localStorage.setItem('act_pres_theme', pick.value);
+  };
+  const saved = localStorage.getItem('act_pres_theme');
+  if (saved) { pick.value = saved; document.documentElement.dataset.theme = saved; }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && lightbox.classList.contains('open')) {
+      lightbox.classList.remove('open');
+      return;
+    }
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); show(idx + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); show(idx - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f' || e.key === 'F') document.getElementById('btn-fs').click();
+    else if (e.key === 'g' || e.key === 'G') document.getElementById('btn-notes').click();
+  });
+
+  window.addEventListener('resize', fit);
+  document.addEventListener('fullscreenchange', () => setTimeout(fit, 60));
+
+  const hash = parseInt((location.hash || '#1').slice(1), 10);
+  show(Number.isFinite(hash) && hash > 0 ? hash - 1 : 0);
+  fit();
+})();
+</script>
+</body>
+</html>
