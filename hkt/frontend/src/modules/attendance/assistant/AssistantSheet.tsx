@@ -16,7 +16,9 @@ import {
   toLocalIso,
   workingDaysBetween,
 } from './intent';
-import type { HalfDayPeriod, ParsedLeave } from './intent';
+import type { HalfDayPeriod, ParsedLeave, QuotaScope } from './intent';
+import { useAuth } from '../../../context/AuthContext';
+import { useAssistantFeature } from '../../../hooks/useAssistantFeature';
 
 /**
  * Trợ lý ảo — lớp hội thoại gọn trên giao diện web.
@@ -34,6 +36,14 @@ interface Message {
   role: Role;
   text: string;
   link?: { href: string; label: string };
+}
+
+/** Kết quả một tra cứu: text để hiển thị/đọc + link gợi ý (nếu có). */
+interface Reply {
+  text: string;
+  link?: { href: string; label: string };
+  /** Nhãn ngắn của nguồn dữ liệu — dùng khi LLM tổng hợp nhiều tra cứu. */
+  label?: string;
 }
 
 interface DraftLeave {
@@ -110,6 +120,10 @@ export const AssistantSheet: React.FC = () => {
   const [leaveTypes, setLeaveTypes] = useState<{ code: string; name: string }[]>(FALLBACK_LEAVE_TYPES);
   const [speakEnabled, setSpeakEnabled] = useState(true);
 
+  const { user } = useAuth();
+  // Cờ tính năng thử nghiệm do HR/Admin bật/tắt (fail-closed: mặc định ẩn).
+  const featureEnabled = useAssistantFeature(user?.accessToken);
+
   const idRef = useRef(0);
   const recRef = useRef<SpeechRecognition | null>(null);
   const finalTextRef = useRef('');
@@ -143,6 +157,15 @@ export const AssistantSheet: React.FC = () => {
       }
     },
     [speakEnabled, ttsSupported],
+  );
+
+  /** Hiển thị + đọc một kết quả tra cứu. */
+  const deliver = useCallback(
+    (r: Reply) => {
+      push('assistant', r.text, r.link);
+      speak(r.text);
+    },
+    [push, speak],
   );
 
   const leaveTypeName = useCallback(
@@ -232,13 +255,12 @@ export const AssistantSheet: React.FC = () => {
 
   // ── Hành động theo intent ────────────────────────────────────────────────
 
-  const actBalance = useCallback(async () => {
+  const actBalance = useCallback(async (): Promise<Reply> => {
     try {
       const res = await fetch('/api/v1/leaves/my-balance', { headers: authHeaders() });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j?.data) {
-        push('assistant', 'Mình chưa lấy được số phép. Bạn thử lại sau nhé.');
-        return;
+        return { text: 'Mình chưa lấy được số phép. Bạn thử lại sau nhé.' };
       }
       const b = j.data;
       const remaining = Number(b.remaining ?? 0);
@@ -248,12 +270,11 @@ export const AssistantSheet: React.FC = () => {
       if (available !== remaining) text += ` (khả dụng để gửi đơn: ${available} ngày)`;
       if (pending > 0) text += `, đang chờ duyệt ${pending} ngày`;
       text += '.';
-      push('assistant', text);
-      speak(text);
+      return { text, label: 'Số dư phép' };
     } catch {
-      push('assistant', 'Mình chưa lấy được số phép — kiểm tra kết nối giúp mình nhé.');
+      return { text: 'Mình chưa lấy được số phép — kiểm tra kết nối giúp mình nhé.' };
     }
-  }, [push, speak]);
+  }, []);
 
   const actLeave = useCallback(
     (leave: ParsedLeave) => {
@@ -277,33 +298,35 @@ export const AssistantSheet: React.FC = () => {
 
   // ── Tra cứu (read-only, dữ liệu từ endpoint có sẵn + phân quyền) ──────────────
 
-  const actLeaveTypes = useCallback(async () => {
+  const actLeaveTypes = useCallback(async (): Promise<Reply> => {
     try {
       const res = await fetch('/api/v1/leave-types', { headers: authHeaders() });
       const j = await res.json().catch(() => ({}));
       const list: any[] = Array.isArray(j?.data) ? j.data : [];
       if (!res.ok || list.length === 0) {
-        push('assistant', 'Mình chưa lấy được danh mục loại nghỉ. Bạn xem trang Quy chế nhé.', {
-          href: '/attendance/policy-doc',
-          label: 'Mở trang Quy chế',
-        });
-        return;
+        return {
+          text: 'Mình chưa lấy được danh mục loại nghỉ. Bạn xem trang Quy chế nhé.',
+          link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
+          label: 'Loại nghỉ',
+        };
       }
       const lines = list.map((lt) => {
-        const days = num(lt.defaultDays) > 0 ? ` — ${num(lt.defaultDays)} ngày/năm` : '';
+        const days = num(lt.defaultDays) > 0 ? ` — hạn mức ${num(lt.defaultDays)} ngày/năm` : '';
         const attach = lt.requiresAttachment ? ' — cần giấy tờ' : '';
         return `• ${lt.name} (${lt.code})${days}${attach}`;
       });
-      const msg = `Công ty có các loại nghỉ:\n${lines.join('\n')}`;
-      push('assistant', msg, { href: '/attendance/policy-doc', label: 'Xem quy chế chi tiết' });
-      speak('Công ty có các loại nghỉ sau. Chi tiết bạn xem trong trang Quy chế nhé.');
+      return {
+        text: `Công ty có các loại nghỉ:\n${lines.join('\n')}`,
+        link: { href: '/attendance/policy-doc', label: 'Xem quy chế chi tiết' },
+        label: 'Loại nghỉ',
+      };
     } catch {
-      push('assistant', 'Mình chưa lấy được danh mục loại nghỉ.');
+      return { text: 'Mình chưa lấy được danh mục loại nghỉ.' };
     }
-  }, [push, speak]);
+  }, []);
 
   const actPolicy = useCallback(
-    async (text: string) => {
+    async (text: string): Promise<Reply> => {
       setThinking(true);
       try {
         const res = await fetch('/api/v1/assistant/policy', {
@@ -314,32 +337,33 @@ export const AssistantSheet: React.FC = () => {
         const j = await res.json().catch(() => ({}));
         const d = j?.data;
         if (res.ok && d?.matched) {
-          const msg = `${d.question}\n${d.answer}`;
-          push('assistant', msg, { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' });
-          speak(`${d.question} ${d.answer}`);
-          return;
+          return {
+            text: `${d.question}\n${d.answer}`,
+            link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
+            label: 'Quy chế',
+          };
         }
-        const msg =
-          'Mình không tìm thấy quy định này trong quy chế công ty. Bạn xem trang Quy chế hoặc liên hệ HR nhé.';
-        push('assistant', msg, { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' });
-        speak(msg);
+        return {
+          text: 'Mình không tìm thấy quy định này trong quy chế công ty. Bạn xem trang Quy chế hoặc liên hệ HR nhé.',
+          link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
+          label: 'Quy chế',
+        };
       } catch {
-        push('assistant', 'Mình chưa tra được quy chế — kiểm tra kết nối giúp mình nhé.');
+        return { text: 'Mình chưa tra được quy chế — kiểm tra kết nối giúp mình nhé.' };
       } finally {
         setThinking(false);
       }
     },
-    [push, speak],
+    [],
   );
 
-  const actMyStatus = useCallback(async () => {
+  const actMyStatus = useCallback(async (): Promise<Reply> => {
     try {
       const res = await fetch('/api/v1/attendance/today-status', { headers: authHeaders() });
       const j = await res.json().catch(() => ({}));
       const t = j?.data?.today;
       if (!res.ok || !t) {
-        push('assistant', 'Mình chưa lấy được trạng thái chấm công.');
-        return;
+        return { text: 'Mình chưa lấy được trạng thái chấm công.' };
       }
       let msg: string;
       if (!t.hasCheckedIn) {
@@ -349,44 +373,44 @@ export const AssistantSheet: React.FC = () => {
       } else {
         msg = `Hôm nay bạn đã chấm công vào lúc ${fmtTime(t.checkInAt)} và ra lúc ${fmtTime(t.checkOutAt)}.`;
       }
-      push('assistant', msg, { href: '/attendance/checkin', label: 'Mở Chấm công' });
-      speak(msg);
+      return { text: msg, link: { href: '/attendance/checkin', label: 'Mở Chấm công' }, label: 'Chấm công hôm nay' };
     } catch {
-      push('assistant', 'Mình chưa lấy được trạng thái chấm công.');
+      return { text: 'Mình chưa lấy được trạng thái chấm công.' };
     }
-  }, [push, speak]);
+  }, []);
 
-  const actMyShift = useCallback(async () => {
+  const actMyShift = useCallback(async (): Promise<Reply> => {
     try {
       const res = await fetch('/api/v1/attendance/my-shift', { headers: authHeaders() });
       const j = await res.json().catch(() => ({}));
       const d = j?.data;
       if (!res.ok || !d || !d.name) {
-        push('assistant', 'Bạn chưa được gán ca làm việc. Liên hệ HR để được cấu hình ca nhé.', {
-          href: '/attendance/checkin',
-          label: 'Mở Chấm công',
-        });
-        return;
+        return {
+          text: 'Bạn chưa được gán ca làm việc. Liên hệ HR để được cấu hình ca nhé.',
+          link: { href: '/attendance/checkin', label: 'Mở Chấm công' },
+          label: 'Ca làm',
+        };
       }
       const hours = num(d.requiredWorkHours) > 0 ? `, ${num(d.requiredWorkHours)} giờ/ngày` : '';
-      const msg = `Ca của bạn: ${d.name} — vào ${d.checkInStart}–${d.checkInEnd}, tan ${d.checkOutStart}–${d.checkOutEnd}${hours}.`;
-      push('assistant', msg, { href: '/attendance/checkin', label: 'Mở Chấm công' });
-      speak(msg);
+      return {
+        text: `Ca của bạn: ${d.name} — vào ${d.checkInStart}–${d.checkInEnd}, tan ${d.checkOutStart}–${d.checkOutEnd}${hours}.`,
+        link: { href: '/attendance/checkin', label: 'Mở Chấm công' },
+        label: 'Ca làm',
+      };
     } catch {
-      push('assistant', 'Mình chưa lấy được ca làm của bạn.');
+      return { text: 'Mình chưa lấy được ca làm của bạn.' };
     }
-  }, [push, speak]);
+  }, []);
 
   const actMyTimesheet = useCallback(
-    async (month?: string) => {
+    async (month?: string): Promise<Reply> => {
       try {
         const q = month ? `?month=${encodeURIComponent(month)}` : '';
         const res = await fetch(`/api/v1/attendance/my-timesheet${q}`, { headers: authHeaders() });
         const j = await res.json().catch(() => ({}));
         const d = j?.data;
         if (!res.ok || !d) {
-          push('assistant', 'Mình chưa lấy được bảng công.');
-          return;
+          return { text: 'Mình chưa lấy được bảng công.' };
         }
         const m = d.month || month || 'tháng này';
         let msg = `Bảng công ${m}: đi làm ${num(d.actualDays)} ngày`;
@@ -395,28 +419,27 @@ export const AssistantSheet: React.FC = () => {
         if (num(d.lateCount) > 0) msg += `, đi muộn ${num(d.lateCount)} lần`;
         msg += `, còn ${num(d.remainingLeave)} ngày phép.`;
         const href = month ? `/attendance/my-timesheet?month=${encodeURIComponent(month)}` : '/attendance/my-timesheet';
-        push('assistant', msg, { href, label: 'Mở Bảng công' });
-        speak(msg);
+        return { text: msg, link: { href, label: 'Mở Bảng công' }, label: 'Bảng công' };
       } catch {
-        push('assistant', 'Mình chưa lấy được bảng công.');
+        return { text: 'Mình chưa lấy được bảng công.' };
       }
     },
-    [push, speak],
+    [],
   );
 
   const actTeamSchedule = useCallback(
-    async (month?: string) => {
+    async (month?: string): Promise<Reply> => {
       try {
         const q = month ? `?month=${encodeURIComponent(month)}` : '';
         const res = await fetch(`/api/v1/attendance/team-schedule${q}`, { headers: authHeaders() });
         const j = await res.json().catch(() => ({}));
         const d = j?.data;
         if (!res.ok || !d) {
-          push('assistant', 'Mình chưa lấy được lịch nhóm. Có thể bạn chưa có quyền xem.', {
-            href: '/attendance/team-schedule',
-            label: 'Mở Lịch nhóm',
-          });
-          return;
+          return {
+            text: 'Mình chưa lấy được lịch nhóm. Có thể bạn chưa có quyền xem.',
+            link: { href: '/attendance/team-schedule', label: 'Mở Lịch nhóm' },
+            label: 'Lịch nhóm',
+          };
         }
         let msg = `Lịch nhóm ${d.month || ''} (${d.scope || 'nhóm của bạn'}, ${num(d.teamSize)} người).`;
         const conflicts: any[] = Array.isArray(d.conflicts) ? d.conflicts : [];
@@ -426,21 +449,102 @@ export const AssistantSheet: React.FC = () => {
         } else {
           msg += ' Chưa có cảnh báo vắng nhiều.';
         }
-        push('assistant', msg, { href: '/attendance/team-schedule', label: 'Mở Lịch nhóm' });
-        speak(msg);
+        return { text: msg, link: { href: '/attendance/team-schedule', label: 'Mở Lịch nhóm' }, label: 'Lịch nhóm' };
       } catch {
-        push('assistant', 'Mình chưa lấy được lịch nhóm.');
+        return { text: 'Mình chưa lấy được lịch nhóm.' };
       }
     },
-    [push, speak],
+    [],
   );
 
-  // Rule không nhận ra → hỏi backend (fallback LLM, schema chặt). LLM chỉ trả intent,
-  // không trả văn bản tự do; ngoài phạm vi thì hiện câu TỪ CHỐI soạn sẵn.
+  // Hạn mức đã dùng (WFH tuần này / đi muộn & bổ sung công tháng này) — API có sẵn.
+  const actQuota = useCallback(async (scope: QuotaScope): Promise<Reply> => {
+    try {
+      const res = await fetch('/api/v1/requests/my-quota', { headers: authHeaders() });
+      const j = await res.json().catch(() => ({}));
+      const d = j?.data;
+      if (!res.ok || !d) {
+        return { text: 'Mình chưa lấy được hạn mức đã dùng. Bạn thử lại sau nhé.' };
+      }
+      const fmt = (v: unknown) => {
+        const n = num(v);
+        return Number.isInteger(n) ? String(n) : n.toFixed(1);
+      };
+      const wfh = `${fmt(d.wfhWeekUsed)}/${fmt(d.wfhMax)} ngày`;
+      const late = `${fmt(d.lateUsed)}/${fmt(d.lateMax)} lần`;
+      const adjust = `${fmt(d.adjustUsed)}/${fmt(d.adjustMax)} lần`;
+      let text: string;
+      if (scope === 'WFH') text = `Tuần này bạn đã đăng ký WFH ${wfh}.`;
+      else if (scope === 'LATE_EARLY') text = `Tháng này bạn đã gửi ${late} đơn đi muộn/về sớm.`;
+      else if (scope === 'ADJUST') text = `Tháng này bạn đã dùng ${adjust} bổ sung chấm công.`;
+      else
+        text = `Tuần này bạn đã đăng ký WFH ${wfh}. Tháng này: đi muộn/về sớm ${late}, bổ sung chấm công ${adjust}.`;
+      return { text, link: { href: '/attendance/requests', label: 'Mở Đơn của tôi' }, label: 'Hạn mức' };
+    } catch {
+      return { text: 'Mình chưa lấy được hạn mức đã dùng — kiểm tra kết nối giúp mình nhé.' };
+    }
+  }, []);
+
+  // Chạy 1 intent tra cứu → trả kết quả (không push), tái dùng cho cả rule lẫn LLM.
+  const collectRead = useCallback(
+    async (intent: string, opts: { month?: string; quota?: string; text: string }): Promise<Reply | null> => {
+      switch (intent) {
+        case 'BALANCE':
+          return actBalance();
+        case 'LEAVE_TYPES':
+          return actLeaveTypes();
+        case 'POLICY':
+          return actPolicy(opts.text);
+        case 'MY_STATUS':
+          return actMyStatus();
+        case 'MY_SHIFT':
+          return actMyShift();
+        case 'MY_TIMESHEET':
+          return actMyTimesheet(opts.month);
+        case 'TEAM_SCHEDULE':
+          return actTeamSchedule(opts.month);
+        case 'MY_QUOTA': {
+          const q = opts.quota === 'WFH' || opts.quota === 'LATE_EARLY' || opts.quota === 'ADJUST' ? opts.quota : 'ALL';
+          return actQuota(q as QuotaScope);
+        }
+        default:
+          return null;
+      }
+    },
+    [actBalance, actLeaveTypes, actPolicy, actMyStatus, actMyShift, actMyTimesheet, actTeamSchedule, actQuota],
+  );
+
+  // LLM tổng hợp câu trả lời từ dữ liệu đã lấy (grounded). Lỗi/không cấu hình → nối văn bản.
+  const composeReply = useCallback(async (question: string, replies: Reply[]): Promise<Reply> => {
+    const link = replies.find((r) => r.link)?.link;
+    const fallbackText = replies.map((r) => r.text).join('\n');
+    try {
+      const res = await fetch('/api/v1/assistant/compose', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          question,
+          snippets: replies.map((r) => ({ label: r.label || '', text: r.text })),
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      const reply = j?.data?.reply;
+      if (res.ok && typeof reply === 'string' && reply.trim()) {
+        return { text: reply.trim(), link, label: 'Tổng hợp' };
+      }
+    } catch {
+      /* rơi về nối văn bản */
+    }
+    return { text: fallbackText, link, label: 'Tổng hợp' };
+  }, []);
+
+  // Rule không nhận ra → hỏi backend (fallback LLM, schema chặt). LLM chọn các nguồn cần
+  // query (1..n intent) + tham số; dữ liệu do client lấy từ endpoint có sẵn. Nhiều nguồn thì
+  // LLM tổng hợp câu trả lời từ dữ liệu đã lấy (không bịa số). Ngoài phạm vi → câu TỪ CHỐI.
   const actLlmFallback = useCallback(
     async (text: string) => {
       const HELP_SUGGESTION =
-        'Mình chưa hiểu ý này. Bạn thử: “phép còn lại”, “nghỉ phép hôm nay”, “bảng công tháng này”, “quy định nghỉ phép”, “lịch nhóm” — hoặc bấm gợi ý bên dưới.';
+        'Mình chưa hiểu ý này. Bạn thử: “phép còn lại”, “WFH tuần này mấy ngày”, “tháng này đi muộn mấy lần”, “bảng công tháng này”, “quy định nghỉ phép” — hoặc bấm gợi ý bên dưới.';
       setThinking(true);
       try {
         const res = await fetch('/api/v1/assistant/parse-intent', {
@@ -450,11 +554,9 @@ export const AssistantSheet: React.FC = () => {
         });
         const json = await res.json().catch(() => ({}));
         const data = json?.data;
-        if (res.ok && data?.intent === 'BALANCE') {
-          await actBalance();
-          return;
-        }
-        if (res.ok && data?.intent === 'LEAVE' && data.leave) {
+
+        // LEAVE là HÀNH ĐỘNG (mở form điền sẵn) — ưu tiên xử lý trước.
+        if (res.ok && (data?.intent === 'LEAVE' || data?.intents?.some?.((p: any) => p.intent === 'LEAVE')) && data.leave) {
           actLeave({
             startDate: data.leave.startDate,
             endDate: data.leave.endDate,
@@ -465,52 +567,58 @@ export const AssistantSheet: React.FC = () => {
           });
           return;
         }
-        if (res.ok && data?.intent) {
-          switch (data.intent) {
-            case 'LEAVE_TYPES':
-              await actLeaveTypes();
-              return;
-            case 'POLICY':
-              await actPolicy(text);
-              return;
-            case 'MY_STATUS':
-              await actMyStatus();
-              return;
-            case 'MY_SHIFT':
-              await actMyShift();
-              return;
-            case 'MY_TIMESHEET':
-              await actMyTimesheet(data.month);
-              return;
-            case 'TEAM_SCHEDULE':
-              await actTeamSchedule(data.month);
-              return;
+
+        // Chuẩn hoá danh sách intent (mới: intents[]; cũ: intent đơn).
+        const plan: { intent: string; month?: string; quota?: string }[] =
+          Array.isArray(data?.intents) && data.intents.length
+            ? data.intents
+            : data?.intent
+              ? [{ intent: data.intent, month: data.month, quota: data.quota }]
+              : [];
+
+        const reads = plan.filter((p) => p.intent && p.intent !== 'OUT_OF_SCOPE').slice(0, 4);
+        if (reads.length === 0) {
+          if (res.ok && plan.some((p) => p.intent === 'OUT_OF_SCOPE')) {
+            const msg =
+              'Mình chỉ hỗ trợ việc nghỉ phép và tra cứu của công ty thôi (phép còn lại, WFH, đi muộn, hạn mức, quy chế, bảng công, lịch nhóm…). Bạn thử lại nhé.';
+            push('assistant', msg);
+            speak(msg);
+            return;
           }
-        }
-        if (res.ok && data?.intent === 'OUT_OF_SCOPE') {
-          const msg =
-            'Mình chỉ hỗ trợ việc nghỉ phép và tra cứu của công ty thôi (phép còn lại, loại nghỉ, quy chế, bảng công, lịch nhóm…). Bạn thử lại nhé.';
-          push('assistant', msg);
-          speak(msg);
+          // UNAVAILABLE / lỗi / không rõ → gợi ý mặc định
+          push('assistant', HELP_SUGGESTION);
           return;
         }
-        // UNAVAILABLE / lỗi / không rõ → gợi ý mặc định
-        push('assistant', HELP_SUGGESTION);
+
+        const replies: Reply[] = [];
+        for (const item of reads) {
+          const r = await collectRead(item.intent, { month: item.month, quota: item.quota, text });
+          if (r) replies.push(r);
+        }
+        if (replies.length === 0) {
+          push('assistant', HELP_SUGGESTION);
+          return;
+        }
+        if (replies.length === 1) {
+          deliver(replies[0]);
+          return;
+        }
+        deliver(await composeReply(text, replies));
       } catch {
         push('assistant', HELP_SUGGESTION);
       } finally {
         setThinking(false);
       }
     },
-    [actBalance, actLeave, actLeaveTypes, actPolicy, actMyStatus, actMyShift, actMyTimesheet, actTeamSchedule, push, speak],
+    [actLeave, collectRead, composeReply, deliver, push, speak],
   );
 
   const runCommand = useCallback(
-    (text: string) => {
+    async (text: string) => {
       const parsed = parseCommand(text);
       if (parsed.intent === 'BALANCE') {
         push('user', text);
-        void actBalance();
+        deliver(await actBalance());
       } else if (parsed.intent === 'NAME') {
         // Xưng danh DUY NHẤT khi được hỏi tên.
         push('user', text);
@@ -522,25 +630,28 @@ export const AssistantSheet: React.FC = () => {
         actLeave(parsed.leave);
       } else if (parsed.intent === 'LEAVE_TYPES') {
         push('user', text);
-        void actLeaveTypes();
+        deliver(await actLeaveTypes());
       } else if (parsed.intent === 'POLICY') {
         push('user', text);
-        void actPolicy(text);
+        deliver(await actPolicy(text));
       } else if (parsed.intent === 'MY_STATUS') {
         push('user', text);
-        void actMyStatus();
+        deliver(await actMyStatus());
       } else if (parsed.intent === 'MY_SHIFT') {
         push('user', text);
-        void actMyShift();
+        deliver(await actMyShift());
+      } else if (parsed.intent === 'MY_QUOTA') {
+        push('user', text);
+        deliver(await actQuota(parsed.quota ?? 'ALL'));
       } else if (parsed.intent === 'MY_TIMESHEET') {
         push('user', text);
-        void actMyTimesheet(parsed.month);
+        deliver(await actMyTimesheet(parsed.month));
       } else if (parsed.intent === 'TEAM_SCHEDULE') {
         push('user', text);
-        void actTeamSchedule(parsed.month);
+        deliver(await actTeamSchedule(parsed.month));
       } else {
         push('user', text);
-        void actLlmFallback(text);
+        await actLlmFallback(text);
       }
     },
     [
@@ -551,8 +662,10 @@ export const AssistantSheet: React.FC = () => {
       actPolicy,
       actMyStatus,
       actMyShift,
+      actQuota,
       actMyTimesheet,
       actTeamSchedule,
+      deliver,
       push,
       speak,
     ],
@@ -653,6 +766,9 @@ export const AssistantSheet: React.FC = () => {
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
+
+  // Ẩn hẳn trợ lý khi HR/Admin tắt tính năng thử nghiệm.
+  if (!featureEnabled) return null;
 
   return (
     <>
@@ -857,7 +973,8 @@ export const AssistantSheet: React.FC = () => {
             <div className="flex flex-wrap gap-1.5 border-t border-line px-4 pt-2.5">
               {[
                 { label: 'Phép còn lại', cmd: 'phép còn lại bao nhiêu' },
-                { label: 'Nghỉ phép hôm nay', cmd: 'tạo đơn nghỉ phép hôm nay' },
+                { label: 'WFH tuần này', cmd: 'wfh tuần này mấy ngày' },
+                { label: 'Đi muộn tháng này', cmd: 'tháng này đi muộn mấy lần' },
                 { label: 'Nghỉ ốm ngày mai', cmd: 'tạo đơn nghỉ ốm ngày mai' },
               ].map((c) => (
                 <button

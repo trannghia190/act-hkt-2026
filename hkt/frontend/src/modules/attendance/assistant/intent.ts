@@ -20,10 +20,14 @@ export type AssistantIntent =
   | 'MY_TIMESHEET'
   | 'MY_STATUS'
   | 'MY_SHIFT'
+  | 'MY_QUOTA'
   | 'TEAM_SCHEDULE'
   | 'HELP';
 
 export type HalfDayPeriod = 'MORNING' | 'AFTERNOON';
+
+/** Phạm vi quota tra cứu (dữ liệu từ /requests/my-quota). */
+export type QuotaScope = 'WFH' | 'LATE_EARLY' | 'ADJUST' | 'ALL';
 
 export interface ParsedLeave {
   /** yyyy-mm-dd (giờ địa phương, không phải UTC) */
@@ -41,6 +45,8 @@ export interface ParsedCommand {
   leave?: ParsedLeave;
   /** Tháng dạng YYYY-MM cho các intent tra cứu (nếu người dùng nêu). */
   month?: string;
+  /** Phạm vi quota cho intent MY_QUOTA. */
+  quota?: QuotaScope;
 }
 
 /** Bỏ dấu tiếng Việt (kể cả đ/Đ vì NFD không tách được) để so khớp từ khoá bền hơn. */
@@ -196,6 +202,17 @@ export function parseCommand(raw: string): ParsedCommand {
     /(ten (gi|la gi|ban|may|cau|em|cua (ban|may|cau|em))|(ban|may|cau|em) ten|(ban|may|cau|em) la ai|who are you)/.test(t);
   if (isNameAsk) return { intent: 'NAME', raw: text };
 
+  // 0b) Câu hỏi GỘP nhiều chủ đề → nhường cho LLM lập kế hoạch (nhiều nguồn + tổng hợp).
+  //     Chỉ nhận khi có từ nối rõ ràng và ≥2 chủ đề tra cứu khác nhau, tránh nuốt câu đơn.
+  const hasConjunction = /( va | voi | cung luc|dong thoi|kem theo|,)/.test(` ${t} `);
+  const topicCount = [
+    /phep/.test(t),
+    /(wfh|lam viec tu xa|di muon|ve som|bo sung cong)/.test(t),
+    /(bang cong|timesheet|lich cong)/.test(t),
+    /(lich nhom|lich team)/.test(t),
+  ].filter(Boolean).length;
+  if (hasConjunction && topicCount >= 2) return { intent: 'HELP', raw: text };
+
   // 1) Hỏi phép còn lại — phải có "phép" + một cụm hỏi số lượng
   const isPolicyLike = /(quy dinh|quy che|noi quy|chinh sach|bao truoc|ban kinh|gio lam viec|gio vao ca|gio tan ca)/.test(t);
   const isBalance =
@@ -221,6 +238,19 @@ export function parseCommand(raw: string): ParsedCommand {
     return withMonth('MY_TIMESHEET');
   if (/(lich nhom|lich team|lich lam nhom|nhom (minh|toi|em)|ai nghi|dong nghiep.*nghi|lich truc|team.*(nghi|lich))/.test(t))
     return withMonth('TEAM_SCHEDULE');
+
+  // 2b) Hạn mức đã dùng: WFH / đi muộn / bổ sung công (dữ liệu từ /requests/my-quota).
+  //     Chỉ nhận khi có từ khoá chủ đề + cụm hỏi số lượng, để không nuốt lệnh tạo đơn.
+  const quotaTopics: QuotaScope[] = [];
+  if (/(wfh|lam viec tu xa|remote|work from home)/.test(t)) quotaTopics.push('WFH');
+  if (/(di muon|ve som|tre gio|late)/.test(t)) quotaTopics.push('LATE_EARLY');
+  if (/(bo sung cong|bo sung cham cong|cham cong bu|quen cham cong)/.test(t)) quotaTopics.push('ADJUST');
+  const askingCount =
+    /(bao nhieu|may (ngay|lan|luot)|da (dang ky|lam|gui|su dung|dung)|con (may|bao nhieu|luot)|han muc|toi da|muc toi da|het luot|nhu the nao|ra sao|tinh hinh)/.test(t);
+  if (quotaTopics.length > 0 && askingCount) {
+    const quota: QuotaScope = quotaTopics.length > 1 ? 'ALL' : quotaTopics[0];
+    return { intent: 'MY_QUOTA', raw: text, quota };
+  }
 
   // 3) Tạo đơn nghỉ phép
   const isLeave = /(tao don|xin nghi|lam don|gui don|tao yeu cau|dang ky nghi|xin phep|nghi phep|nghi om|nghi bu|nghi hom nay|nghi ngay|nghi sang|nghi chieu|nghi nua ngay|nghi that|don nghi)/.test(t);

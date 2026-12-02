@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { getNavForRole, type NavItem } from '../../config/sidebar.config';
 import { useNavBadges } from '../../hooks/useNavBadges';
+import { useAssistantFeature } from '../../hooks/useAssistantFeature';
 import { useAuth } from '../../context/AuthContext';
 import { ActHktLogo } from '../common/ActHktLogo';
 import {
@@ -142,9 +143,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   };
 
+  // Menu "Trợ lý ảo & LLM" chỉ hiện khi HR/Admin đã bật cờ tính năng thử nghiệm.
+  const assistantEnabled = useAssistantFeature(user?.accessToken);
+
   // Lấy danh sách menu theo vai trò + phạm vi quản lý (Employee ⊂ Manager ⊂ HR).
   // `managerScope` suy ra từ cây quản lý — để 1 tài khoản vừa là HR vừa là sếp thấy cả 2 nhóm.
-  const navGroups = getNavForRole(user?.role, user?.managerScope);
+  const navGroups = useMemo(() => {
+    const groups = getNavForRole(user?.role, user?.managerScope);
+    if (assistantEnabled) return groups;
+    return groups
+      .map((group) => ({ ...group, items: group.items.filter((item) => item.id !== 'assistantcfg') }))
+      .filter((group) => group.items.length > 0);
+  }, [user?.role, user?.managerScope, assistantEnabled]);
 
   // Render Sidebar inner content
   const renderSidebarContent = (collapsed: boolean, isMobile: boolean = false) => {

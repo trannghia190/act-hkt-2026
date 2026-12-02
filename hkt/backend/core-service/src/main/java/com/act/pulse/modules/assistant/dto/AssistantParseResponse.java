@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 /**
  * Kết quả phân loại câu lệnh.
  *
@@ -31,6 +33,11 @@ public class AssistantParseResponse {
     private LeaveDraft leave;
     /** Tham số tháng dạng YYYY-MM cho các intent tra cứu (nếu người dùng nêu). */
     private String month;
+    /**
+     * Kế hoạch nhiều bước: LLM chọn các nguồn cần query (1..n). Client chạy từng nguồn
+     * từ endpoint có sẵn rồi tổng hợp. Với câu đơn giản, danh sách chỉ có 1 phần tử.
+     */
+    private List<PlanItem> intents;
 
     public static AssistantParseResponse unavailable() {
         return AssistantParseResponse.builder().intent("UNAVAILABLE").build();
@@ -38,6 +45,17 @@ public class AssistantParseResponse {
 
     public static AssistantParseResponse outOfScope() {
         return AssistantParseResponse.builder().intent("OUT_OF_SCOPE").build();
+    }
+
+    /** Một bước tra cứu do LLM chọn. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class PlanItem {
+        private String intent;   // BALANCE | LEAVE_TYPES | POLICY | MY_TIMESHEET | MY_STATUS | MY_SHIFT | MY_QUOTA | TEAM_SCHEDULE
+        private String month;    // YYYY-MM | null
+        private String quota;    // MY_QUOTA: WFH | LATE_EARLY | ADJUST | ALL
     }
 
     @Data

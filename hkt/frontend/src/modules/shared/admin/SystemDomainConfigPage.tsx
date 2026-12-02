@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Globe,
+  Settings,
   Save,
   RefreshCw,
   ExternalLink,
@@ -12,7 +12,9 @@ import {
   Copy,
   Info,
   Layers,
-  ArrowRight
+  ArrowRight,
+  FlaskConical,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { isHrLike } from '../../../utils/roles';
@@ -20,12 +22,21 @@ import { Button } from '../../../components/common/Button';
 import { Badge } from '../../../components/common/Badge';
 import { Panel } from '../../../components/common/Panel';
 import { EnterpriseGmailModal } from '../../../components/common/EnterpriseGmailModal';
+import { setAssistantFeatureCache } from '../../../hooks/useAssistantFeature';
 
 interface DomainConfigData {
   domainHost: string;
   defaultHost: string;
   configKey?: string;
   description?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+interface AssistantFeatureData {
+  enabled: boolean;
+  defaultEnabled?: boolean;
+  source?: string;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -45,6 +56,8 @@ export const SystemDomainConfigPage: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [isGmailModalOpen, setIsGmailModalOpen] = useState(false);
+  const [assistantFeature, setAssistantFeature] = useState<AssistantFeatureData | null>(null);
+  const [assistantSaving, setAssistantSaving] = useState(false);
 
   const getAuthHeaders = (): Record<string, string> => {
     try {
@@ -82,9 +95,58 @@ export const SystemDomainConfigPage: React.FC = () => {
     }
   };
 
+  const fetchAssistantFeature = async () => {
+    try {
+      const res = await fetch('/api/v1/admin/system-config/assistant', { headers: getAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.data) {
+        setAssistantFeature(data.data);
+        setAssistantFeatureCache(Boolean(data.data.enabled));
+      }
+    } catch {
+      // Giữ trạng thái cũ; lỗi mạng đã có toast ở phần cấu hình tên miền.
+    }
+  };
+
   useEffect(() => {
     fetchConfig();
+    fetchAssistantFeature();
   }, []);
+
+  const handleToggleAssistant = async (next: boolean) => {
+    if (!isHrOrAdmin) {
+      showToast('Chỉ Quản trị viên (Admin) hoặc HR mới có quyền bật/tắt trợ lý ảo!', 'err');
+      return;
+    }
+    setAssistantSaving(true);
+    try {
+      const res = await fetch('/api/v1/admin/system-config/assistant', {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          enabled: next,
+          reason: next ? 'Bật trợ lý ảo (tính năng thử nghiệm)' : 'Tắt trợ lý ảo',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.data) {
+        setAssistantFeature(data.data);
+        setAssistantFeatureCache(Boolean(data.data.enabled));
+        showToast(
+          next
+            ? 'Đã bật trợ lý ảo — menu "Trợ lý ảo & LLM" đã hiện trong thanh điều hướng'
+            : 'Đã tắt trợ lý ảo — đã ẩn menu và nút trợ lý trên toàn hệ thống',
+          'ok',
+        );
+      } else {
+        showToast(data.message || 'Không cập nhật được trạng thái trợ lý ảo', 'err');
+      }
+    } catch {
+      showToast('Lỗi kết nối tới máy chủ khi cập nhật trạng thái trợ lý ảo', 'err');
+    } finally {
+      setAssistantSaving(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,24 +249,27 @@ export const SystemDomainConfigPage: React.FC = () => {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-accent-dark">
-            <Globe className="h-3.5 w-3.5" />
+            <Settings className="h-3.5 w-3.5" />
             Quản trị hệ thống
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <h1 className="font-display text-xl font-extrabold tracking-tight text-ink sm:text-[23px]">
-              Cấu hình Domain Host
+              Cấu hình hệ thống
             </h1>
             <Badge variant="accent">S48</Badge>
           </div>
           <p className="mt-1 text-xs text-ink-muted">
-            Tên miền gốc để tự sinh liên kết kích hoạt tài khoản, OTP đặt lại mật khẩu và nút duyệt đơn trong email.
+            Tên miền gốc để tự sinh liên kết trong email, và bật/tắt các tính năng thử nghiệm của hệ thống.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchConfig}
+            onClick={() => {
+              void fetchConfig();
+              void fetchAssistantFeature();
+            }}
             disabled={loading}
             className="gap-1.5 text-xs"
             title="Tải lại cấu hình từ Database"
@@ -268,6 +333,55 @@ export const SystemDomainConfigPage: React.FC = () => {
           </dl>
         </div>
       </div>
+
+      {/* Tính năng thử nghiệm: bật/tắt Trợ lý ảo (khi bật mới hiện menu "Trợ lý ảo & LLM") */}
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-status-warn-soft text-status-warn">
+              <FlaskConical className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+                <Bot className="h-4 w-4 text-accent" />
+                <span>Trợ lý ảo — tính năng thử nghiệm</span>
+                <Badge variant={assistantFeature?.enabled ? 'ok' : 'gray'}>
+                  {assistantFeature ? (assistantFeature.enabled ? 'Đang bật' : 'Đang tắt') : 'Đang tải…'}
+                </Badge>
+                {assistantFeature?.source && (
+                  <Badge variant="gray">
+                    {assistantFeature.source === 'database' ? 'Nguồn: Database' : 'Nguồn: Env'}
+                  </Badge>
+                )}
+              </div>
+              <div className="text-[11px] leading-relaxed text-ink-muted">
+                Bật để hiện nút trợ lý cho mọi nhân viên và mở menu “Trợ lý ảo &amp; LLM”. Tắt để ẩn hoàn toàn
+                và chặn các API trợ lý.
+              </div>
+              {assistantFeature?.updatedBy && (
+                <div className="mt-0.5 text-[11px] text-ink-muted">
+                  Cập nhật bởi {assistantFeature.updatedBy}
+                  {assistantFeature.updatedAt
+                    ? ` · ${new Date(assistantFeature.updatedAt).toLocaleString('vi-VN')}`
+                    : ''}
+                </div>
+              )}
+            </div>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={Boolean(assistantFeature?.enabled)}
+              disabled={assistantSaving || !isHrOrAdmin || !assistantFeature}
+              onChange={(e) => void handleToggleAssistant(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            <span className="text-xs font-semibold text-ink">
+              {assistantSaving ? 'Đang lưu…' : assistantFeature?.enabled ? 'Bật' : 'Tắt'}
+            </span>
+          </label>
+        </div>
+      </Panel>
 
       {/* Main Settings Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

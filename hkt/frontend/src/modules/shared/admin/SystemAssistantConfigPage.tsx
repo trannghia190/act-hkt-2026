@@ -221,8 +221,9 @@ export const SystemAssistantConfigPage: React.FC = () => {
           <div>
             <h1 className="font-display text-lg font-extrabold text-ink">Trợ lý ảo &amp; LLM</h1>
             <p className="text-xs text-ink-muted">
-              Cấu hình nhà cung cấp LLM cho fallback phân loại câu lệnh. Dữ liệu nghiệp vụ luôn lấy từ
-              endpoint có phân quyền — LLM không tự tạo dữ liệu.
+              Cấu hình nhà cung cấp LLM cho fallback phân loại câu lệnh. Bật/tắt trợ lý ảo tại
+              “Cấu hình hệ thống”. Dữ liệu nghiệp vụ luôn lấy từ endpoint có phân quyền — LLM không tự
+              tạo dữ liệu.
             </p>
           </div>
         </div>

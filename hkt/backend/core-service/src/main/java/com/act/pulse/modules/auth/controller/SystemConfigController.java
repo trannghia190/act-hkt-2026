@@ -5,6 +5,7 @@ import com.act.pulse.common.entity.SystemConfig;
 import com.act.pulse.common.response.ApiResponse;
 import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.common.service.SystemConfigService;
+import com.act.pulse.modules.assistant.service.AssistantFeatureService;
 import com.act.pulse.modules.assistant.service.AssistantLlmConfigService;
 import com.act.pulse.modules.assistant.service.AssistantLlmService;
 import com.act.pulse.modules.attendance.entity.AuditLog;
@@ -31,6 +32,7 @@ public class SystemConfigController {
     private final AuditLogRepository auditLogRepository;
     private final AssistantLlmConfigService llmConfigService;
     private final AssistantLlmService assistantLlmService;
+    private final AssistantFeatureService assistantFeatureService;
 
     @Data
     public static class UpdateDomainRequest {
@@ -45,6 +47,12 @@ public class SystemConfigController {
         private String model;
         private String apiKey;
         private Long timeoutSeconds;
+        private String reason;
+    }
+
+    @Data
+    public static class UpdateAssistantFeatureRequest {
+        private Boolean enabled;
         private String reason;
     }
 
@@ -159,6 +167,46 @@ public class SystemConfigController {
     public ApiResponse<Map<String, Object>> testLlmConfig() {
         checkAdminOrHr();
         return ApiResponse.ok(assistantLlmService.testConnection(), "Kết quả kiểm tra kết nối LLM");
+    }
+
+    // ── Cờ bật/tắt trợ lý ảo (tính năng thử nghiệm) ──────────────────────────
+
+    @GetMapping("/assistant")
+    @Operation(summary = "Lấy trạng thái bật/tắt trợ lý ảo (tính năng thử nghiệm)")
+    public ApiResponse<Map<String, Object>> getAssistantFeature() {
+        checkAdminOrHr();
+        return ApiResponse.ok(assistantFeatureService.view(), "Trạng thái trợ lý ảo");
+    }
+
+    @PutMapping("/assistant")
+    @Operation(summary = "Bật/tắt trợ lý ảo cho toàn hệ thống (HR/Admin)")
+    public ApiResponse<Map<String, Object>> updateAssistantFeature(@RequestBody UpdateAssistantFeatureRequest request) {
+        checkAdminOrHr();
+        if (request == null || request.getEnabled() == null) {
+            throw new IllegalArgumentException("Vui lòng cung cấp trạng thái bật/tắt trợ lý ảo");
+        }
+        String actor = CurrentUser.employeeCode() != null ? CurrentUser.employeeCode()
+                : (CurrentUser.role() != null ? CurrentUser.role() : "SYSTEM");
+
+        assistantFeatureService.update(request.getEnabled(), actor);
+
+        try {
+            AuditLog audit = AuditLog.builder()
+                    .action("UPDATE_ASSISTANT_FEATURE")
+                    .entityName("SYSTEM_CONFIG")
+                    .entityId(AssistantFeatureService.KEY_ENABLED)
+                    .userId(CurrentUser.userId())
+                    .userCode(actor)
+                    .userName(actor)
+                    .newValue(request.getEnabled() ? "Bật trợ lý ảo (tính năng thử nghiệm)" : "Tắt trợ lý ảo")
+                    .reason(request.getReason() != null ? request.getReason() : "Bật/tắt trợ lý ảo")
+                    .build();
+            auditLogRepository.save(audit);
+        } catch (Exception e) {
+            log.warn("Không ghi được audit log bật/tắt trợ lý ảo: {}", e.getMessage());
+        }
+
+        return ApiResponse.ok(assistantFeatureService.view(), "Đã cập nhật trạng thái trợ lý ảo");
     }
 
     private void checkAdminOrHr() {
