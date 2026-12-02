@@ -71,6 +71,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  /**
+   * Đồng bộ lại cờ khuôn mặt từ server khi mở app. HR có thể vừa duyệt trong lúc
+   * phiên này đang đóng; `localStorage` vẫn giữ cờ cũ nên header/badge báo sai
+   * ("Chờ duyệt mặt" / "Chưa ĐK Mặt") dù hồ sơ đã active.
+   */
+  useEffect(() => {
+    const token = user?.accessToken;
+    if (!token) return;
+    let cancelled = false;
+    fetch('/api/v1/auth/profile', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => res.json())
+      .then((json) => {
+        const profile = json?.data;
+        if (cancelled || !json?.success || !profile) return;
+        setUser((prev) => {
+          if (!prev) return prev;
+          const next = {
+            ...prev,
+            faceEnrolled: profile.faceEnrolled ?? prev.faceEnrolled,
+            facePending: profile.facePending ?? prev.facePending,
+          };
+          if (
+            next.faceEnrolled === prev.faceEnrolled &&
+            next.facePending === prev.facePending
+          ) {
+            return prev;
+          }
+          // patchSession đọc token mới nhất từ storage → không hạ cấp token đã refresh.
+          patchSession({
+            faceEnrolled: next.faceEnrolled,
+            facePending: next.facePending,
+          });
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.accessToken]);
+
   const updateUser = (partial: Partial<AuthUser>) => {
     if (!user) return;
     // patchSession đọc token mới nhất từ storage → không bao giờ hạ cấp token

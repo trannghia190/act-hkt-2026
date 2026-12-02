@@ -72,7 +72,11 @@ export const ProfilePage: React.FC = () => {
         setProfile(p);
         setForm({ fullName: p.fullName || '', phone: p.phone || '' });
         // Đồng bộ cờ khuôn mặt/passkey vào header — phiên đăng nhập cũ có thể đã lệch.
-        updateUser({ faceEnrolled: p.faceEnrolled, hasPasskey: p.hasPasskey });
+        updateUser({
+          faceEnrolled: p.faceEnrolled,
+          facePending: p.facePending,
+          hasPasskey: p.hasPasskey,
+        });
       })
       .catch((e: any) => setError(e?.message || 'Không tải được hồ sơ cá nhân.'))
       .finally(() => setLoading(false));
@@ -86,6 +90,7 @@ export const ProfilePage: React.FC = () => {
       avatarUrl: p.avatarUrl || undefined,
       email: p.email,
       faceEnrolled: p.faceEnrolled,
+      facePending: p.facePending,
       hasPasskey: p.hasPasskey,
     });
   };

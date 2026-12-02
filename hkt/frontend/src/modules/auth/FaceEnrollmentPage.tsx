@@ -85,6 +85,38 @@ export const FaceEnrollmentPage: React.FC = () => {
     };
   }, [user?.accessToken, user?.facePending]);
 
+  // Trạng thái active là nguồn sự thật từ server. Trang "Yêu cầu gần nhất" chỉ nói
+  // APPROVED, còn cờ `user.faceEnrolled` trong phiên có thể vẫn false (đăng nhập
+  // trước khi HR duyệt) → đồng bộ lại để không hiển thị "Chưa đăng ký" sai.
+  useEffect(() => {
+    let token = user?.accessToken;
+    if (!token) {
+      try {
+        token = JSON.parse(localStorage.getItem('pulse_auth_user') || 'null')?.accessToken;
+      } catch {
+        token = undefined;
+      }
+    }
+    if (!token) return;
+    let cancelled = false;
+    fetch('/api/v1/auth/profile', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        const profile = json?.data;
+        if (cancelled || !profile) return;
+        updateUser({
+          faceEnrolled: Boolean(profile.faceEnrolled),
+          facePending: Boolean(profile.facePending),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.accessToken]);
+
   // Start webcam
   const startCamera = async () => {
     try {

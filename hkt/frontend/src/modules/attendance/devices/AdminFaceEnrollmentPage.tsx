@@ -15,6 +15,7 @@ import {
 import { Badge } from '../../../components/common/Badge';
 import { Modal } from '../../../components/common/Modal';
 import { Panel } from '../../../components/common/Panel';
+import { useAuth } from '../../../context/AuthContext';
 
 interface FaceEnrollmentRequest {
   id: string;
@@ -268,6 +269,7 @@ const PhotoLightbox: React.FC<{
 };
 
 export const AdminFaceEnrollmentPage: React.FC = () => {
+  const { user } = useAuth();
   const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'profiles'>('pending');
   const [profiles, setProfiles] = useState<FaceIdentity[]>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
@@ -276,6 +278,8 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
   const [rejected, setRejected] = useState<FaceEnrollmentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Lỗi thao tác hiển thị NGAY TRONG modal — banner ở đầu trang bị overlay che khuất. */
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -287,7 +291,13 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
   const closeDetail = () => {
     setPreview(null);
     setDetail(null);
+    setDetailError(null);
   };
+
+  /** Yêu cầu do chính người đang đăng nhập gửi → backend chặn tự duyệt. */
+  const isOwnRequest = (r: FaceEnrollmentRequest) =>
+    !!user?.employeeCode &&
+    (r.employeeCode || '').toLowerCase() === user.employeeCode.toLowerCase();
 
   const navigatePreview = useCallback((delta: number) => {
     setPreview((p) =>
@@ -358,6 +368,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
     const name = r.fullName || r.employeeCode || 'nhân viên';
     if (!window.confirm(`Duyệt khuôn mặt cho ${name}? Hồ sơ sẽ có hiệu lực chấm công ngay.`)) return;
     setBusyId(r.id);
+    setDetailError(null);
     try {
       const res = await fetch(`/api/v1/admin/face-enrollments/${r.id}/approve`, {
         method: 'POST',
@@ -375,7 +386,11 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       load();
       loadProfiles();
     } catch (err: any) {
-      setError(err?.message || 'Duyệt khuôn mặt thất bại.');
+      const message = err?.message || 'Duyệt khuôn mặt thất bại.';
+      // Giữ modal mở nhưng hiện lỗi ngay trong modal — nếu chỉ đặt `error` ở đầu
+      // trang thì overlay che mất, HR tưởng đã duyệt xong.
+      setDetailError(message);
+      setError(message);
     } finally {
       setBusyId(null);
     }
@@ -404,7 +419,9 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
       window.dispatchEvent(new Event('act_face_enrollments_updated'));
       load();
     } catch (err: any) {
-      setError(err?.message || 'Từ chối yêu cầu thất bại.');
+      const message = err?.message || 'Từ chối yêu cầu thất bại.';
+      setDetailError(message);
+      setError(message);
     } finally {
       setBusyId(null);
     }
@@ -528,6 +545,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setDetailError(null);
                   setDetail(r);
                 }}
                 className={`${actionBtn} border border-line bg-surface text-ink-secondary hover:border-line-hover`}
@@ -537,7 +555,8 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={busyId === r.id}
+                disabled={busyId === r.id || isOwnRequest(r)}
+                title={isOwnRequest(r) ? 'Cần HR/Admin khác duyệt yêu cầu của chính bạn' : undefined}
                 onClick={() => approve(r)}
                 className={`${actionBtn} bg-accent text-on-accent hover:bg-accent-hover`}
               >
@@ -548,6 +567,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
                 type="button"
                 disabled={busyId === r.id}
                 onClick={() => {
+                  setDetailError(null);
                   setRejectTarget(r);
                   setRejectReason('');
                 }}
@@ -561,7 +581,10 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
           {!isPending && (
             <button
               type="button"
-              onClick={() => setDetail(r)}
+              onClick={() => {
+                setDetailError(null);
+                setDetail(r);
+              }}
               className={`${actionBtn} border border-line bg-surface text-ink-secondary hover:border-line-hover`}
             >
               Chi tiết
@@ -836,6 +859,17 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
                   Bấm vào ảnh để xem phóng to, đối chiếu rõ hơn. Ảnh chỉ được giữ đến khi có quyết
                   định và bị xoá ngay sau đó.
                 </p>
+                {isOwnRequest(detail) && (
+                  <div className="rounded-lg border border-status-warn-line bg-status-warn-soft px-3 py-2 text-[11px] leading-relaxed text-status-warn">
+                    Đây là yêu cầu của chính bạn — cần HR/Admin <b>khác</b> duyệt. Hệ thống không cho
+                    tự duyệt hồ sơ khuôn mặt của mình.
+                  </div>
+                )}
+                {detailError && (
+                  <div className="rounded-lg border border-status-danger-line bg-status-danger-soft px-3 py-2 text-[11px] leading-relaxed text-status-danger">
+                    {detailError}
+                  </div>
+                )}
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
@@ -851,7 +885,7 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === detail.id}
+                    disabled={busyId === detail.id || isOwnRequest(detail)}
                     onClick={() => approve(detail)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50"
                   >
@@ -935,12 +969,18 @@ export const AdminFaceEnrollmentPage: React.FC = () => {
               onChange={(e) => setRejectReason(e.target.value)}
             />
           </div>
+          {detailError && (
+            <div className="rounded-lg border border-status-danger-line bg-status-danger-soft px-3 py-2 text-[11px] leading-relaxed text-status-danger">
+              {detailError}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => {
                 setRejectTarget(null);
                 setRejectReason('');
+                setDetailError(null);
               }}
               className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink-secondary"
             >

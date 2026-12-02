@@ -18,6 +18,8 @@ export interface MyProfile {
   officialDate?: string | null;
   status?: string | null;
   faceEnrolled?: boolean;
+  /** Có yêu cầu đăng ký khuôn mặt đang chờ HR duyệt (khác với faceEnrolled = đã active). */
+  facePending?: boolean;
   mustChangePassword?: boolean;
   hasPasskey?: boolean;
 }
