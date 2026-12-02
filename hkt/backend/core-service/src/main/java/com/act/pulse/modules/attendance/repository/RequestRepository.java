@@ -19,6 +19,7 @@ public interface RequestRepository extends JpaRepository<RequestEntity, UUID>, J
     boolean existsByLeaveTypeIgnoreCase(String leaveType);
     List<RequestEntity> findByUserIdInAndStatusOrderByCreatedAtDesc(Collection<UUID> userIds, String status);
     List<RequestEntity> findByUserIdAndStatus(UUID userId, String status);
+    List<RequestEntity> findByStatus(String status);
     List<RequestEntity> findByStatusAndCreatedAtBefore(String status, LocalDateTime cutoff);
     List<RequestEntity> findByUserIdAndRequestTypeAndWorkDate(UUID userId, String requestType, LocalDate workDate);
 

@@ -23,6 +23,7 @@ import com.act.pulse.modules.attendance.repository.AuditLogRepository;
 import com.act.pulse.modules.attendance.repository.LeaveTypeRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.act.pulse.modules.attendance.service.LeaveQuotaService;
+import com.act.pulse.modules.attendance.service.RequestExpiryService;
 import com.act.pulse.modules.attendance.service.RuleService;
 import com.act.pulse.modules.attendance.service.ShiftResolver;
 import com.act.pulse.modules.auth.entity.User;
@@ -66,6 +67,7 @@ public class RequestController {
     private final AuditLogRepository auditLogRepository;
     private final ShiftResolver shiftResolver;
     private final LeaveQuotaService leaveQuotaService;
+    private final RequestExpiryService requestExpiryService;
     private final ObjectMapper objectMapper;
     private final TeamRepository teamRepository;
     private final com.act.pulse.modules.attendance.repository.TimesheetRepository timesheetRepository;
@@ -251,7 +253,7 @@ public class RequestController {
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
             long monthly = requestRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                     .filter(r -> "LATE_EARLY".equals(r.getRequestType()))
-                    .filter(r -> !"REJECTED".equals(r.getStatus()) && !"WITHDRAWN".equals(r.getStatus()) && !"DRAFT".equals(r.getStatus()))
+                    .filter(r -> "PENDING_APPROVAL".equals(r.getStatus()) || "APPROVED".equals(r.getStatus()))
                     .filter(r -> r.getWorkDate() != null && r.getWorkDate().getMonth() == workDate.getMonth()
                             && r.getWorkDate().getYear() == workDate.getYear())
                     .count();
@@ -295,7 +297,7 @@ public class RequestController {
             LocalDate workDate = body.getWorkDate() == null ? LocalDate.now() : body.getWorkDate();
             long monthly = requestRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                     .filter(r -> "ADJUST".equals(r.getRequestType()))
-                    .filter(r -> !"REJECTED".equals(r.getStatus()) && !"WITHDRAWN".equals(r.getStatus()) && !"DRAFT".equals(r.getStatus()))
+                    .filter(r -> "PENDING_APPROVAL".equals(r.getStatus()) || "APPROVED".equals(r.getStatus()))
                     .filter(r -> r.getWorkDate() != null && r.getWorkDate().getMonth() == workDate.getMonth()
                             && r.getWorkDate().getYear() == workDate.getYear())
                     .count();
@@ -436,7 +438,7 @@ public class RequestController {
     }
 
     @GetMapping("/history")
-    @Operation(summary = "Lịch sử đơn đã duyệt/từ chối của quản lý (tab Đã duyệt / Bị từ chối)")
+    @Operation(summary = "Lịch sử đơn đã duyệt/từ chối/quá hạn của quản lý (tab Đã duyệt / Bị từ chối / Quá hạn)")
     public ApiResponse<List<Map<String, Object>>> history() {
         UUID me = CurrentUser.userId();
         String role = CurrentUser.role() == null ? "EMPLOYEE" : CurrentUser.role();
@@ -445,7 +447,9 @@ public class RequestController {
         boolean allCompany = Roles.isHrLike(role);
         List<RequestEntity> list = new ArrayList<>();
         for (RequestEntity r : requestRepository.findAll()) {
-            boolean decidedStatus = "APPROVED".equals(r.getStatus()) || "REJECTED".equals(r.getStatus());
+            boolean decidedStatus = "APPROVED".equals(r.getStatus())
+                    || "REJECTED".equals(r.getStatus())
+                    || RequestExpiryService.STATUS_EXPIRED.equals(r.getStatus());
             if (!decidedStatus) continue;
             if (allCompany || managed.contains(r.getUserId()) || me.equals(r.getDecidedBy())) list.add(r);
         }
@@ -546,8 +550,11 @@ public class RequestController {
         java.util.List<Map<String, Object>> timeline = new java.util.ArrayList<>();
         timeline.add(Map.of("at", String.valueOf(r.getCreatedAt()), "actor", "Nhân viên", "action", "Gửi đơn"));
         if (r.getDecidedAt() != null) {
-            timeline.add(Map.of("at", String.valueOf(r.getDecidedAt()), "actor", "Quản lý",
-                    "action", "APPROVED".equals(r.getStatus()) ? "Đã duyệt" : "Đã từ chối"));
+            boolean expired = RequestExpiryService.STATUS_EXPIRED.equals(r.getStatus());
+            timeline.add(Map.of("at", String.valueOf(r.getDecidedAt()),
+                    "actor", expired ? "Hệ thống" : "Quản lý",
+                    "action", expired ? "Quá hạn duyệt"
+                            : "APPROVED".equals(r.getStatus()) ? "Đã duyệt" : "Đã từ chối"));
         }
         Map<String, Object> out = new HashMap<>();
         out.put("request", r);
@@ -1249,6 +1256,15 @@ public class RequestController {
                 || selfApprove;
         if (!isManager) {
             throw new RuntimeException("Chỉ quản lý trực tiếp (hoặc HR) được duyệt — đơn của chính bạn chỉ được tự duyệt khi quy định cho phép");
+        }
+        // Đơn chưa xử lý trước khi hết tháng của ngày áp dụng là quá hạn: đóng luôn
+        // (phòng khi job định kỳ chưa chạy) và chặn cả duyệt lẫn từ chối.
+        if (RequestExpiryService.STATUS_EXPIRED.equals(r.getStatus())) {
+            throw new RuntimeException("Đơn đã quá hạn duyệt nên không thể duyệt/từ chối nữa.");
+        }
+        if (RequestExpiryService.isOverdue(r, LocalDate.now())) {
+            requestExpiryService.expire(r, LocalDate.now());
+            throw new RuntimeException("Đơn đã quá hạn duyệt theo tháng của ngày áp dụng — đơn đã được tự động đóng.");
         }
         if (selfApprove && (comment == null || comment.isBlank())) {
             comment = "Tự duyệt đơn của tôi theo cấu hình luồng duyệt";

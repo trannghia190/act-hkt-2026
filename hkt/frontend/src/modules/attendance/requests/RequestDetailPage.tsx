@@ -26,6 +26,7 @@ const STATUS_META: Record<string, { variant: 'gray' | 'warn' | 'ok' | 'danger'; 
   APPROVED: { variant: 'ok', label: 'Đã duyệt' },
   REJECTED: { variant: 'danger', label: 'Bị từ chối' },
   WITHDRAWN: { variant: 'gray', label: 'Đã hủy' },
+  EXPIRED: { variant: 'danger', label: 'Quá hạn duyệt' },
 };
 
 /** Ký hiệu trạng thái trên timeline: đã xong = xanh, đang chờ = hổ phách. */
@@ -35,6 +36,7 @@ const TIMELINE_TONE: Record<string, 'ok' | 'wait'> = {
   'Đã gửi duyệt': 'ok',
   'Bị từ chối': 'wait',
   'Đã hủy': 'wait',
+  'Quá hạn duyệt': 'wait',
 };
 
 export const RequestDetailPage: React.FC = () => {
@@ -261,6 +263,14 @@ export const RequestDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Đơn hết tháng mà chưa được duyệt thì tự động đóng — giải thích rõ để người xem không tưởng là bị từ chối */}
+      {req?.status === 'EXPIRED' && (
+        <div className="rounded-[13px] border border-status-danger-line bg-status-danger-soft p-3 text-xs text-status-danger">
+          <span className="font-semibold">Đơn đã quá hạn duyệt.</span>{' '}
+          {req?.decisionComment || 'Đơn chưa được duyệt trước khi hết tháng nên đã tự động đóng — không thể duyệt hoặc hủy nữa.'}
+        </div>
+      )}
 
       {/* Thao tác của chủ đơn — đơn nháp sửa tiếp được; đơn đã gửi chỉ xem hoặc hủy */}
       {isOwner && (req?.status === 'DRAFT' || req?.status === 'PENDING_APPROVAL' || req?.status === 'REJECTED') && (

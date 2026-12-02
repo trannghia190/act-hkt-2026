@@ -38,6 +38,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.text.Collator;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -149,6 +150,8 @@ public class OrgStructureController {
         private String approvalChain; // e.g. "Nguyễn Thanh Tùng (05ACT) → Quản Trị Viên (Admin)"
         private String hireDate;
         private String joinDate;
+        /** Thời điểm hồ sơ được thêm vào hệ thống (ISO-8601) — cột "Thời gian thêm". */
+        private String createdAt;
         private String employmentType; // OFFICIAL | PROBATION
         private String officialDate;
         private Integer seniorityYears;
@@ -364,6 +367,7 @@ public class OrgStructureController {
                 .hireDate(u.getHireDate() != null ? u.getHireDate().toString()
                         : (u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01"))
                 .joinDate(u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01")
+                .createdAt(u.getCreatedAt() != null ? u.getCreatedAt().toString() : null)
                 .employmentType(u.getEmploymentType() != null ? u.getEmploymentType() : "OFFICIAL")
                 .officialDate(u.getOfficialDate() != null ? u.getOfficialDate().toString() : null)
                 .seniorityYears((Integer) leave.get("seniorityYears"))
@@ -563,7 +567,9 @@ public class OrgStructureController {
             @RequestParam(required = false) String position,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String role,
-            @RequestParam(required = false, defaultValue = "false") Boolean activeOnly) {
+            @RequestParam(required = false, defaultValue = "false") Boolean activeOnly,
+            @RequestParam(required = false, defaultValue = "createdAt") String sortBy,
+            @RequestParam(required = false, defaultValue = "desc") String sortDir) {
         // 1. Load all teams into map
         Map<UUID, String> teamMap = new HashMap<>();
         teamRepository.findAll().forEach(t -> teamMap.put(t.getId(), t.getName()));
@@ -627,6 +633,7 @@ public class OrgStructureController {
                     .hireDate(u.getHireDate() != null ? u.getHireDate().toString()
                             : (u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01"))
                     .joinDate(u.getJoinedDate() != null ? u.getJoinedDate().toString() : "2023-01-01")
+                    .createdAt(u.getCreatedAt() != null ? u.getCreatedAt().toString() : null)
                     .employmentType(u.getEmploymentType() != null ? u.getEmploymentType() : "OFFICIAL")
                     .officialDate(u.getOfficialDate() != null ? u.getOfficialDate().toString() : null)
                     .seniorityYears((Integer) leave.get("seniorityYears"))
@@ -678,6 +685,9 @@ public class OrgStructureController {
             }
         }
 
+        // Sắp xếp sau khi lọc và TRƯỚC khi phân trang — đảm bảo mọi trang cùng một thứ tự.
+        sortEmployees(resultList, sortBy, sortDir);
+
         int total = resultList.size();
         int from = Math.min(page * Math.max(size, 1), total);
         int to = Math.min(from + Math.max(size, 1), total);
@@ -689,6 +699,44 @@ public class OrgStructureController {
         res.put("currentPage", page);
 
         return ApiResponse.ok(res, "Lấy danh sách nhân viên thành công");
+    }
+
+    /**
+     * Sắp xếp danh sách nhân viên theo cột HR chọn:
+     * {@code fullName} (collation tiếng Việt), {@code joinDate} (ngày hiển thị ở cột
+     * "Ngày gia nhập") hoặc {@code createdAt} (thời điểm thêm hồ sơ). Ngày/giờ đều là chuỗi
+     * ISO-8601 nên so sánh chuỗi cho đúng thứ tự thời gian. Giá trị null luôn xuống cuối
+     * bất kể chiều sắp xếp; mã nhân viên là khoá phụ để kết quả ổn định.
+     */
+    static void sortEmployees(List<EmployeeDto> list, String sortBy, String sortDir) {
+        String key = sortBy == null ? "" : sortBy.trim();
+        boolean desc = "desc".equalsIgnoreCase(sortDir == null ? "" : sortDir.trim());
+
+        java.util.function.Function<EmployeeDto, String> extractor = switch (key) {
+            case "fullName" -> EmployeeDto::getFullName;
+            case "joinDate" -> dto -> dto.getHireDate() != null ? dto.getHireDate() : dto.getJoinDate();
+            case "createdAt" -> EmployeeDto::getCreatedAt;
+            default -> EmployeeDto::getCreatedAt;
+        };
+
+        // Tên tiếng Việt: collation để "Á" xếp gần "A" thay vì sau "Z" theo code point.
+        Collator collator = "fullName".equals(key)
+                ? Collator.getInstance(Locale.forLanguageTag("vi-VN"))
+                : null;
+
+        Comparator<EmployeeDto> byField = (a, b) -> {
+            String va = extractor.apply(a);
+            String vb = extractor.apply(b);
+            if (va == null && vb == null) return 0;
+            if (va == null) return 1;   // null xuống cuối
+            if (vb == null) return -1;
+            int cmp = collator != null ? collator.compare(va, vb) : va.compareTo(vb);
+            return desc ? -cmp : cmp;
+        };
+
+        list.sort(byField.thenComparing(
+                dto -> dto.getEmployeeCode() == null ? "" : dto.getEmployeeCode(),
+                String.CASE_INSENSITIVE_ORDER));
     }
 
     @GetMapping("/admin/users/active")

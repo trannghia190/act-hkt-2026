@@ -733,6 +733,7 @@ export const RequestsPage: React.FC = () => {
     { key: 'PENDING', label: 'Chờ duyệt', dot: 'bg-status-warn' },
     { key: 'APPROVED', label: 'Đã duyệt', dot: 'bg-status-ok' },
     { key: 'REJECTED', label: 'Bị từ chối', dot: 'bg-status-danger' },
+    { key: 'EXPIRED', label: 'Quá hạn', dot: 'bg-status-danger' },
   ];
 
   const STATUS_BADGE: Record<string, { variant: 'gray' | 'warn' | 'ok' | 'danger'; label: string }> = {
@@ -741,6 +742,7 @@ export const RequestsPage: React.FC = () => {
     APPROVED: { variant: 'ok', label: 'Đã duyệt' },
     REJECTED: { variant: 'danger', label: 'Bị từ chối' },
     WITHDRAWN: { variant: 'gray', label: 'Đã hủy' },
+    EXPIRED: { variant: 'danger', label: 'Quá hạn' },
   };
 
   return (
@@ -1035,6 +1037,8 @@ export const RequestsPage: React.FC = () => {
                       </div>
                     ) : req.status === 'REJECTED' ? (
                       <Button variant="outline" size="sm" onClick={() => openEditRequest(req)}>Sửa & gửi lại</Button>
+                    ) : req.status === 'EXPIRED' ? (
+                      <span className="text-status-danger text-[11px] font-semibold">Quá hạn — tự đóng</span>
                     ) : (
                       <span className="text-ink-muted text-[11px]">Đã xử lý</span>
                     )}
