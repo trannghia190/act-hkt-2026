@@ -33,6 +33,8 @@ export default defineConfig({
       '.ngrok.io',
       '.loca.lt',
       '.ts.net',
+      // Domain demo cố định (Cloudflare Named Tunnel) — apex + mọi subdomain.
+      '.llp-ascend-hr.click',
       ...EXTRA_ALLOWED_HOSTS,
     ],
     proxy: {
