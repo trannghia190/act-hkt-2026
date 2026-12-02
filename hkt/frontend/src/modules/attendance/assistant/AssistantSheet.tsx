@@ -127,6 +127,13 @@ export const AssistantSheet: React.FC = () => {
   const idRef = useRef(0);
   const recRef = useRef<SpeechRecognition | null>(null);
   const finalTextRef = useRef('');
+  // Phần chữ tạm (interim) mới nhất — dùng làm fallback khi trình duyệt không kịp
+  // chốt đoạn cuối thành "final" trước khi onend sau khi người dùng thả nút.
+  const partialRef = useRef('');
+  // Người dùng còn đang giữ nút mic? Có → onend do trình duyệt tự ngắt giữa chừng
+  // (im lặng) thì nghe tiếp; không → người dùng đã thả nút, chốt và gửi lệnh.
+  const pressingRef = useRef(false);
+  const erroredRef = useRef(false);
   const handledRef = useRef(false);
   const endRef = useRef<HTMLDivElement | null>(null);
   const typesLoadedRef = useRef(false);
@@ -192,6 +199,7 @@ export const AssistantSheet: React.FC = () => {
   }, [messages, draft, interim, open]);
 
   const stopListening = useCallback(() => {
+    pressingRef.current = false;
     try {
       recRef.current?.stop();
     } catch {
@@ -208,46 +216,75 @@ export const AssistantSheet: React.FC = () => {
     }
     if (listening) return;
 
-    finalTextRef.current = '';
+    pressingRef.current = true;
+    erroredRef.current = false;
     handledRef.current = false;
+    finalTextRef.current = '';
+    partialRef.current = '';
     setInterim('');
 
-    const rec = new Ctor();
-    rec.lang = 'vi-VN';
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 1;
+    // Push-to-talk: `continuous = true` để trình duyệt KHÔNG tự cắt câu khi người
+    // nói ngừng nghỉ giữa chừng — chỉ chốt khi ta gọi stop() lúc thả nút.
+    const createRecognition = (): SpeechRecognition => {
+      const rec = new Ctor();
+      rec.lang = 'vi-VN';
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 1;
 
-    rec.onresult = (event: SpeechRecognitionEvent) => {
-      let interimStr = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const res = event.results[i];
-        const txt = res[0]?.transcript ?? '';
-        if (res.isFinal) finalTextRef.current += txt;
-        else interimStr += txt;
-      }
-      setInterim(interimStr);
-    };
-    rec.onerror = (event: SpeechRecognitionErrorEvent) => {
-      const msg = speakErrorMap[event.error];
-      if (msg) setSpeechError(msg);
-      setListening(false);
-    };
-    rec.onend = () => {
-      setListening(false);
-      setInterim('');
-      const txt = finalTextRef.current.trim();
-      if (txt && !handledRef.current) {
-        handledRef.current = true;
-        runCommandRef.current?.(txt);
-      }
+      rec.onresult = (event: SpeechRecognitionEvent) => {
+        let interimStr = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const txt = res[0]?.transcript ?? '';
+          if (res.isFinal) finalTextRef.current += txt;
+          else interimStr += txt;
+        }
+        partialRef.current = interimStr.trim();
+        setInterim(`${finalTextRef.current}${interimStr}`.trim());
+      };
+      rec.onerror = (event: SpeechRecognitionErrorEvent) => {
+        // 'aborted'/'no-speech' khi ta chủ động stop hoặc im lặng — không phải lỗi thật.
+        if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          erroredRef.current = true;
+          const msg = speakErrorMap[event.error];
+          if (msg) setSpeechError(msg);
+        }
+      };
+      rec.onend = () => {
+        // Trình duyệt tự ngắt (im lặng kéo dài / hết giờ) trong khi người dùng vẫn
+        // đang giữ nút → khởi động lại và giữ nguyên chữ đã nghe, không gửi sớm.
+        if (pressingRef.current && !erroredRef.current) {
+          try {
+            const next = createRecognition();
+            recRef.current = next;
+            next.start();
+            return;
+          } catch {
+            /* rơi xuống chốt lệnh */
+          }
+        }
+        pressingRef.current = false;
+        setListening(false);
+        setInterim('');
+        if (erroredRef.current) return;
+        const txt = `${finalTextRef.current} ${partialRef.current}`.trim();
+        if (txt && !handledRef.current) {
+          handledRef.current = true;
+          runCommandRef.current?.(txt);
+        }
+      };
+
+      return rec;
     };
 
+    const rec = createRecognition();
     recRef.current = rec;
     try {
       rec.start();
       setListening(true);
     } catch {
+      pressingRef.current = false;
       setListening(false);
       setSpeechError('Không khởi động được micro. Thử lại hoặc gõ lệnh.');
     }
@@ -1026,9 +1063,12 @@ export const AssistantSheet: React.FC = () => {
                 onPointerLeave={() => {
                   if (listening) stopListening();
                 }}
+                onPointerCancel={() => {
+                  if (listening) stopListening();
+                }}
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={submitting}
-                title={speechSupported ? 'Giữ để nói' : 'Thiết bị chưa hỗ trợ micro'}
+                title={speechSupported ? 'Giữ để nói, thả để gửi' : 'Thiết bị chưa hỗ trợ micro'}
                 style={{ touchAction: 'none' }}
                 className={`relative flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full transition active:scale-95 disabled:opacity-40 ${
                   listening ? 'bg-status-danger text-on-danger' : 'bg-accent text-on-accent hover:bg-accent-hover'
@@ -1040,7 +1080,7 @@ export const AssistantSheet: React.FC = () => {
             </div>
             {listening && (
               <div className="px-4 pb-2 text-center text-[11px] text-ink-muted">
-                {interim ? `“${interim}”` : 'Đang nghe — thả nút để gửi lệnh'}
+                {interim ? `“${interim}” — thả nút để gửi` : 'Đang nghe — giữ nút và nói, thả ra để gửi'}
               </div>
             )}
             {thinking && !listening && (
