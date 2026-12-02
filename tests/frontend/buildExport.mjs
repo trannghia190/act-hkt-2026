@@ -24,3 +24,4 @@ function load(entry, name) {
 
 export const loadExportModule = () => load('timesheetExport.ts', 'timesheetExport.test.cjs');
 export const loadXlsxModule = () => load('timesheetXlsx.ts', 'timesheetXlsx.test.cjs');
+export const loadPeriodModule = () => load('periodOptions.ts', 'periodOptions.test.cjs');

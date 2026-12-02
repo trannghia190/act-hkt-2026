@@ -145,8 +145,16 @@ export const AuditLogPage: React.FC = () => {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [actorFilter, setActorFilter] = useState('');
   const [affectedEmployee, setAffectedEmployee] = useState('');
-  const [startDate, setStartDate] = useState('2026-11-01');
-  const [endDate, setEndDate] = useState('2026-11-30');
+  // Mặc định = tháng hiện tại (trước đây viết cứng 11/2026 nên sang tháng mới trang mở ra rỗng).
+  const [startDate, setStartDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [endDate, setEndDate] = useState(() => {
+    const d = new Date();
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
+  });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fetchLogs = async () => {

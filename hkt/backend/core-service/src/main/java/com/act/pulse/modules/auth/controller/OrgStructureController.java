@@ -1857,11 +1857,22 @@ public class OrgStructureController {
         String oldV = req.getOldValue() != null ? req.getOldValue().trim() : "21.5";
         String newV = req.getNewValue() != null ? req.getNewValue().trim() : "22.0";
 
+        // Kỳ ghi trên nhật ký phải suy từ workDate của chính lần sửa — trước đây viết cứng "11/2026"
+        // nên mọi thao tác ở kỳ khác đều bị ghi nhầm kỳ.
+        String periodLabel;
+        try {
+            java.time.LocalDate workDate = java.time.LocalDate.parse(req.getWorkDate().trim());
+            periodLabel = workDate.getMonthValue() + "/" + workDate.getYear();
+        } catch (Exception ignored) {
+            java.time.YearMonth now = java.time.YearMonth.now();
+            periodLabel = now.getMonthValue() + "/" + now.getYear();
+        }
+
         // Ghi Audit Log bắt buộc
         AuditLog audit = AuditLog.builder()
                 .action("UPDATE_TIMESHEET")
                 .entityName("TIMESHEET")
-                .entityId("Bảng công 11/2026 - " + empName + " (" + empCode + ")")
+                .entityId("Bảng công " + periodLabel + " - " + empName + " (" + empCode + ")")
                 .userId(CurrentUser.userId())
                 .userCode(CurrentUser.employeeCode() != null ? CurrentUser.employeeCode() : "01HR")
                 .userName(resolveActorName())

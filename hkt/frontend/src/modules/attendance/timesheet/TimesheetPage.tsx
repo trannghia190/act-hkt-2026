@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { buildTimesheetXlsx } from './timesheetXlsx';
+import { buildMonthOptions, shiftMonth, toMonthValue, toYm } from './periodOptions';
 import { Badge } from '../../../components/common/Badge';
 import { Button } from '../../../components/common/Button';
 import { Modal } from '../../../components/common/Modal';
@@ -8,6 +9,8 @@ import {
   ArrowUpRight,
   Bookmark,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Link2,
   Lock,
@@ -50,7 +53,9 @@ interface TimesheetRow {
 }
 
 export const TimesheetPage: React.FC = () => {
-  const [selectedMonth, setSelectedMonth] = useState('11/2026');
+  // Mặc định là KỲ ĐANG CHẠY — trước đây viết cứng '11/2026' nên sang tháng 12/2026
+  // HR không mở được kỳ mới (dropdown chỉ có 3 kỳ cố định).
+  const [selectedMonth, setSelectedMonth] = useState(() => toMonthValue(new Date()));
   const [filterDept, setFilterDept] = useState('ALL');
   const [quickFilter, setQuickFilter] = useState<'ALL' | 'LATE' | 'OT' | 'DEFICIT'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -148,7 +153,7 @@ export const TimesheetPage: React.FC = () => {
   // Không tự bịa công cho ngày không có dữ liệu.
   const daySymbol = (row: TimesheetRow, day: number): string => dayOverrides[`${row.id}-${day}`] || '';
 
-  const monthOf = () => { const [m, y] = selectedMonth.split('/'); return `${y}-${m.padStart(2, '0')}`; };
+  const monthOf = () => toYm(selectedMonth);
   const selectedYm = monthOf();
   const [calendarYear, calendarMonth] = selectedYm.split('-').map(Number);
   const daysInSelectedMonth = new Date(calendarYear, calendarMonth, 0).getDate();
@@ -187,9 +192,13 @@ export const TimesheetPage: React.FC = () => {
   const bulkSymbolLabel = [...workSymbolOptions, ...fullLeaveOptions, ...halfLeaveOptions]
     .find(o => o.value === bulkAdjustment.symbol)?.label ?? bulkAdjustment.symbol;
   const _now = new Date();
-  const currentYm = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}`;
+  const currentMonthValue = toMonthValue(_now);
+  const currentYm = toYm(currentMonthValue);
   // Kỳ đang chạy/tương lai phải giữ MỞ — chỉ chốt được kỳ đã kết thúc.
   const isCurrentOrFuture = selectedYm >= currentYm;
+  // 12 kỳ gần nhất tính ngược từ hôm nay, mới nhất đứng đầu (kỳ hiện tại luôn có mặt).
+  const monthOptions = buildMonthOptions(_now);
+  const canGoNext = selectedYm < currentYm;
   // Số ngày còn khiếu nại tính từ hạn THẬT (disputeDeadline), không lấy số ngày cấu hình.
   const daysLeftToDeadline = (() => {
     if (!disputeDeadline) return null;
@@ -223,15 +232,15 @@ export const TimesheetPage: React.FC = () => {
       body: JSON.stringify({
         employeeCode: row.code,
         employeeName: row.fullName,
-        workDate: `2026-11-${day < 10 ? '0' + day : day}`,
-        fieldName: `ngày ${day}/11`,
+        workDate: `${selectedYm}-${String(day).padStart(2, '0')}`,
+        fieldName: `ngày ${day}/${calendarMonth}`,
         oldValue: current,
         newValue: next,
-        reason: `Điều chỉnh thủ công ô ngày ${day}/11 theo đề xuất giải trình`
+        reason: `Điều chỉnh thủ công ô ngày ${day}/${calendarMonth} theo đề xuất giải trình`
       })
     }).catch(err => console.error('Lỗi lưu audit log bảng công', err));
 
-    showToast(`Đã sửa ô ngày ${day}/11 của ${row.fullName} — có ghi nhật ký thay đổi`);
+    showToast(`Đã sửa ô ngày ${day}/${calendarMonth} của ${row.fullName} — có ghi nhật ký thay đổi`);
   };
 
   const showToast = (msg: string) => {
@@ -255,7 +264,8 @@ export const TimesheetPage: React.FC = () => {
       body: JSON.stringify({
         employeeCode: editingCell.row.code,
         employeeName: editingCell.row.fullName,
-        workDate: '2026-11-05',
+        // Ô tổng hợp không gắn ngày cụ thể — neo vào ngày đầu kỳ đang xem.
+        workDate: `${selectedYm}-01`,
         fieldName: editingCell.field,
         oldValue: String(oldVal),
         newValue: String(newVal),
@@ -581,15 +591,37 @@ export const TimesheetPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <label className="inline-flex h-[34px] items-center gap-2 rounded-[9px] border border-line bg-canvas px-2.5">
             <span className="text-[11px] font-semibold text-ink-muted">Kỳ</span>
+            <button
+              type="button"
+              onClick={() => setSelectedMonth(m => shiftMonth(m, -1))}
+              className="rounded p-0.5 text-ink-muted transition-colors hover:bg-line/60 hover:text-ink"
+              title="Kỳ trước"
+              aria-label="Kỳ trước"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
             <select
               value={selectedMonth}
               onChange={e => setSelectedMonth(e.target.value)}
               className="border-0 bg-transparent p-0 text-xs font-medium text-ink outline-none"
             >
-              <option value="11/2026">Tháng 11 / 2026 (Hiện tại)</option>
-              <option value="10/2026">Tháng 10 / 2026</option>
-              <option value="09/2026">Tháng 09 / 2026</option>
+              {monthOptions.map(v => (
+                <option key={v} value={v}>
+                  Tháng {v.slice(0, 2)} / {v.slice(3)}
+                  {v === currentMonthValue ? ' (Kỳ đang chạy)' : ''}
+                </option>
+              ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setSelectedMonth(m => shiftMonth(m, 1))}
+              disabled={!canGoNext}
+              className="rounded p-0.5 text-ink-muted transition-colors hover:bg-line/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+              title={canGoNext ? 'Kỳ sau' : 'Kỳ đang chạy là kỳ mới nhất'}
+              aria-label="Kỳ sau"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </label>
 
           <label className="inline-flex h-[34px] items-center gap-2 rounded-[9px] border border-line bg-canvas px-2.5">
