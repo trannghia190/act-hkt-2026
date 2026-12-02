@@ -336,9 +336,13 @@ load_env_defaults() {
     local t
     t="$(env_get ENABLE_TUNNEL)"
     [ -n "$t" ] && ENABLE_TUNNEL="$t"
+    # .env cũ chưa từng ghi ENABLE_TUNNEL nhưng đã có token → coi như đang bật.
+    if [ -z "$t" ] && [ -n "$TUNNEL_TOKEN" ]; then
+      ENABLE_TUNNEL=1
+    fi
   fi
-  # Có token Named Tunnel thì tunnel luôn phải bật.
-  [ -n "$TUNNEL_TOKEN" ] && ENABLE_TUNNEL=1
+  # TUNNEL_FROM_CLI=1: tôn trọng --tunnel / --no-tunnel; nếu không, giá trị trong
+  # .env là nguồn sự thật (tunnel-off ghi 0 và phải giữ 0 qua các lần update).
   ENABLE_TUNNEL="${ENABLE_TUNNEL:-0}"
   return 0
 }
@@ -347,6 +351,17 @@ apply_defaults() {
   HTTP_PORT="${HTTP_PORT:-80}"
   INTERNAL_FRONTEND_PORT="${INTERNAL_FRONTEND_PORT:-13000}"
   ENABLE_TUNNEL="${ENABLE_TUNNEL:-0}"
+  # Token/hostname dán từ dashboard có thể kèm khoảng trắng/xuống dòng.
+  if [ -n "${TUNNEL_TOKEN:-}" ]; then
+    TUNNEL_TOKEN="$(printf '%s' "$TUNNEL_TOKEN" | tr -d '[:space:]')"
+  fi
+  # Cho phép dán nguyên URL từ dashboard; chỉ giữ hostname.
+  if [ -n "${TUNNEL_HOSTNAME:-}" ]; then
+    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME#https://}"
+    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME#http://}"
+    TUNNEL_HOSTNAME="${TUNNEL_HOSTNAME%%/*}"
+    TUNNEL_HOSTNAME="$(printf '%s' "$TUNNEL_HOSTNAME" | tr -d '[:space:]')"
+  fi
   if [ -z "$DOMAIN" ]; then
     case "$HTTP_PORT" in
       5432|16379|8080|8000)
@@ -411,6 +426,14 @@ generate_env() {
     origin="https://${domain_value}"
     rp_id="${domain_value}"
     PUBLIC_URL="https://${domain_value}"
+  elif [ -n "${TUNNEL_HOSTNAME:-}" ]; then
+    # Named Tunnel (không dùng Caddy): người dùng vào qua https://<hostname>.
+    # RP ID phải đúng host đó, nếu là IP/localhost thì passkey sẽ lỗi.
+    tls=0
+    frontend_publish="0.0.0.0:${HTTP_PORT}:80"
+    origin="https://${TUNNEL_HOSTNAME}"
+    rp_id="${TUNNEL_HOSTNAME}"
+    PUBLIC_URL="https://${TUNNEL_HOSTNAME}"
   else
     tls=0
     frontend_publish="0.0.0.0:${HTTP_PORT}:80"

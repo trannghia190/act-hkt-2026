@@ -393,7 +393,8 @@ function Read-DeployEnv {
   $tls = Invoke-WslCapture "grep '^TLS_ENABLED=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $tunnel = Invoke-WslCapture "grep '^ENABLE_TUNNEL=' '$envFile' 2>/dev/null | cut -d= -f2-"
   $tunnelHost = Invoke-WslCapture "grep '^TUNNEL_HOSTNAME=' '$envFile' 2>/dev/null | cut -d= -f2-"
-  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls"; Tunnel = "$tunnel"; TunnelHost = "$tunnelHost" }
+  $rpId = Invoke-WslCapture "grep '^WEBAUTHN_RP_ID=' '$envFile' 2>/dev/null | cut -d= -f2-"
+  return [pscustomobject]@{ Domain = "$domain"; HttpPort = "$http"; Tls = "$tls"; Tunnel = "$tunnel"; TunnelHost = "$tunnelHost"; RpId = "$rpId" }
 }
 
 # ------------------------------ Buoc 4: mang Windows --------------------------
@@ -582,6 +583,10 @@ function Show-Summary {
       Write-Host "  Public (Cloudflare): dang bat nhung chua co URL - xem .\deploy-server.ps1 logs" -ForegroundColor Yellow
     }
   }
+  if ($envInfo.Tunnel -eq '1' -and $envInfo.TunnelHost -and $envInfo.RpId -and $envInfo.RpId -ne $envInfo.TunnelHost) {
+    Write-Host "  [!] Passkey se loi: WEBAUTHN_RP_ID=$($envInfo.RpId) khac domain tunnel $($envInfo.TunnelHost)." -ForegroundColor Yellow
+    Write-Host "      Sua WEBAUTHN_RP_ID/WEBAUTHN_ALLOWED_ORIGINS trong .env roi chay: update -Service core-service" -ForegroundColor Yellow
+  }
   Write-Host "  Ma nguon:       $AppDir (trong WSL: $WslDistro)"
   Write-Host "  Cau hinh:       $AppDir/hkt/deploy/docker/.env  (SAO LUU file nay!)"
   Write-Host "---------------------------------------------------------------------------------------"
@@ -617,6 +622,9 @@ function Invoke-FullDeploy([bool]$IsUpdate) {
   # Named Tunnel: token + hostname duoc ghi vao .env, cac lan sau khong can truyen lai.
   if ($TunnelToken) { $common += @('--tunnel-token', $TunnelToken) }
   if ($TunnelHost)  { $common += @('--tunnel-host', $TunnelHost) }
+  if ($TunnelHost -and -not $TunnelToken) {
+    Write-Warn2 "Co -TunnelHost nhung thieu -TunnelToken: hostname chi de hien thi, tunnel khong duoc bat."
+  }
   if (-not $Domain -and $script:PortExplicit) { $common += @('--port', [string]$Port) }
 
   if ($IsUpdate) {
