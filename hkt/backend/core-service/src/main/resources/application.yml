@@ -92,6 +92,12 @@ spring:
 app:
   # Múi giờ nghiệp vụ mặc định (+7). Đặt APP_TIMEZONE để đổi cho toàn hệ thống.
   timezone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
+  cors:
+    # Origin bổ sung (phân tách bằng dấu phẩy) cho domain thật sau Cloudflare
+    # Tunnel/Caddy. Browser gửi Origin cả khi same-origin với POST/PUT/DELETE;
+    # thiếu origin sẽ bị Spring trả 403 "Invalid CORS request".
+    # deploy-server.sh tự ghi CORS_ALLOWED_ORIGIN_PATTERNS theo domain/tunnel host.
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
   notification:
     # Tự động xoá thông báo ĐÃ ĐỌC cũ hơn số ngày này; chưa đọc luôn được giữ.
     retention-days: ${NOTIFICATION_RETENTION_DAYS:90}

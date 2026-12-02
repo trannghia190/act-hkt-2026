@@ -2,6 +2,7 @@ package com.act.pulse.config;
 
 import com.act.pulse.common.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -18,6 +19,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -33,6 +35,15 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    /**
+     * Origin bổ sung (phân tách bằng dấu phẩy) cho domain thật chạy sau Cloudflare
+     * Tunnel/Caddy — deploy-server.sh tự ghi vào .env theo domain/tunnel host.
+     * Browser luôn gửi Origin cho POST/PUT/DELETE kể cả same-origin; thiếu origin
+     * này Spring sẽ trả 403 "Invalid CORS request" dù request đến cùng domain.
+     */
+    @Value("${app.cors.allowed-origin-patterns:}")
+    private String extraOriginPatternsRaw;
 
     /**
      * Endpoint công khai thực sự — không yêu cầu token đăng nhập.
@@ -114,12 +125,21 @@ public class SecurityConfig {
         // Localhost + domain tunnel cho demo. KHÔNG dùng "*" và KHÔNG gửi
         // credentials: xác thực dùng Bearer/X-Auth-Token (không cookie), nên không
         // origin lạ nào đọc được response với tư cách người dùng đang đăng nhập.
-        configuration.setAllowedOriginPatterns(List.of(
+        List<String> originPatterns = new ArrayList<>(List.of(
                 "http://localhost:*", "http://127.0.0.1:*",
                 "https://*.ngrok-free.app", "https://*.ngrok-free.dev",
                 "https://*.ngrok.app", "https://*.ngrok.io",
                 "https://*.trycloudflare.com", "https://*.loca.lt", "https://*.ts.net"
         ));
+        if (extraOriginPatternsRaw != null && !extraOriginPatternsRaw.isBlank()) {
+            for (String p : extraOriginPatternsRaw.split(",")) {
+                String v = p.trim();
+                if (!v.isEmpty() && !originPatterns.contains(v)) {
+                    originPatterns.add(v);
+                }
+            }
+        }
+        configuration.setAllowedOriginPatterns(originPatterns);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "X-Auth-Token", "Content-Type", "X-Device-Fingerprint"));
         configuration.setExposedHeaders(List.of());

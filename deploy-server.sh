@@ -398,16 +398,20 @@ sync_http_port_env() {
   ok "Đã cập nhật .env theo cổng ${HTTP_PORT}"
 }
 
-sync_webauthn_env() {
-  # Passkey gắn với hostname người dùng truy cập. Host đó phụ thuộc cách phơi bày:
+sync_public_origin_env() {
+  # Hostname người dùng truy cập phụ thuộc cách phơi bày:
   #   --domain (Caddy)          -> https://<DOMAIN>
   #   Named Tunnel (có token)   -> https://<TUNNEL_HOSTNAME>
-  #   Quick tunnel / LAN        -> giữ nguyên (origin pattern tự xử lý tunnel random)
-  # Nếu .env được sinh từ lần chạy IP/cổng (vd --tunnel -Port 8088) rồi chuyển sang
-  # domain/tunnel, RP ID cũ sẽ làm passkey lỗi — hàm này tự cập nhật theo chế độ mới.
+  #   Quick tunnel / LAN        -> giữ nguyên (pattern tự xử lý tunnel random)
+  # Hai cấu hình phải theo host đó:
+  #   WEBAUTHN_RP_ID / ALLOWED_ORIGINS  — passkey gắn với hostname.
+  #   CORS_ALLOWED_ORIGIN_PATTERNS      — browser gửi Origin cả với POST same-origin,
+  #                                       thiếu origin thì Spring trả 403 Invalid CORS.
+  # Nếu .env sinh từ lần chạy IP/cổng (vd --tunnel -Port 8088) rồi chuyển sang
+  # domain/tunnel, các giá trị cũ sẽ gây lỗi — hàm này tự cập nhật theo chế độ mới.
   [ -f "$ENV_FILE" ] || return 0
 
-  local target_host='' target_origin=''
+  local target_host='' target_origin='' target_cors=''
   if [ -n "${DOMAIN:-}" ]; then
     target_host="$DOMAIN"
   elif [ "${ENABLE_TUNNEL:-0}" = "1" ] && [ -n "${TUNNEL_HOSTNAME:-}" ]; then
@@ -415,16 +419,20 @@ sync_webauthn_env() {
   fi
   [ -n "$target_host" ] || return 0
   target_origin="https://${target_host}"
+  target_cors="https://${target_host},https://*.${target_host}"
 
-  local cur_rp cur_origin
+  local cur_rp cur_origin cur_cors
   cur_rp="$(env_get WEBAUTHN_RP_ID)"
   cur_origin="$(env_get WEBAUTHN_ALLOWED_ORIGINS)"
-  if [ "$cur_rp" = "$target_host" ] && [ "$cur_origin" = "$target_origin" ]; then
+  cur_cors="$(env_get CORS_ALLOWED_ORIGIN_PATTERNS)"
+  if [ "$cur_rp" = "$target_host" ] && [ "$cur_origin" = "$target_origin" ] \
+     && [ "$cur_cors" = "$target_cors" ]; then
     return 0
   fi
   env_set WEBAUTHN_RP_ID "$target_host"
   env_set WEBAUTHN_ALLOWED_ORIGINS "$target_origin"
-  ok "WebAuthn theo host public: RP_ID=${target_host}, origin=${target_origin}"
+  env_set CORS_ALLOWED_ORIGIN_PATTERNS "$target_cors"
+  ok "WebAuthn + CORS theo host public: host=${target_host}"
 }
 
 gen_secret_hex() {
@@ -445,15 +453,17 @@ detect_public_ip() {
 
 generate_env() {
   info "Sinh file cấu hình .env (mật khẩu & secret ngẫu nhiên)..."
-  local tls domain_value frontend_publish origin rp_id hostport ip rp_name
+  local tls domain_value frontend_publish origin rp_id hostport ip rp_name cors_patterns
   domain_value="$DOMAIN"
   rp_name="Ascend Tech"
+  cors_patterns=''
 
   if [ -n "$domain_value" ]; then
     tls=1
     frontend_publish="127.0.0.1:${INTERNAL_FRONTEND_PORT}:80"
     origin="https://${domain_value}"
     rp_id="${domain_value}"
+    cors_patterns="https://${domain_value},https://*.${domain_value}"
     PUBLIC_URL="https://${domain_value}"
   elif [ -n "${TUNNEL_HOSTNAME:-}" ]; then
     # Named Tunnel (không dùng Caddy): người dùng vào qua https://<hostname>.
@@ -462,6 +472,7 @@ generate_env() {
     frontend_publish="0.0.0.0:${HTTP_PORT}:80"
     origin="https://${TUNNEL_HOSTNAME}"
     rp_id="${TUNNEL_HOSTNAME}"
+    cors_patterns="https://${TUNNEL_HOSTNAME},https://*.${TUNNEL_HOSTNAME}"
     PUBLIC_URL="https://${TUNNEL_HOSTNAME}"
   else
     tls=0
@@ -524,10 +535,12 @@ generate_env() {
     echo "SPRING_MAIL_USERNAME="
     echo "SPRING_MAIL_PASSWORD="
     echo
-    echo "# --- WebAuthn / Passkey (đổi khi đổi domain) ---"
+    echo "# --- WebAuthn / Passkey + CORS (đổi khi đổi domain) ---"
     echo "WEBAUTHN_RP_ID=${rp_id}"
     echo "WEBAUTHN_RP_NAME=${rp_name}"
     echo "WEBAUTHN_ALLOWED_ORIGINS=${origin}"
+    echo "# Origin bổ sung cho CORS (browser gửi Origin cả với POST same-origin)."
+    echo "CORS_ALLOWED_ORIGIN_PATTERNS=${cors_patterns}"
     echo
     echo "# --- Web Push: để trống -> sinh khoá tạm mỗi lần restart ---"
     echo "PUSH_ENABLED=true"
@@ -829,7 +842,7 @@ cmd_up() {
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
 
   configure_tunnel_command
-  sync_webauthn_env
+  sync_public_origin_env
   gen_caddyfile
   build_compose_args
   open_firewall_ports
@@ -872,7 +885,7 @@ cmd_update() {
   sync_http_port_env
   [ "$ENABLE_TUNNEL" = "1" ] || stop_tunnel_container
   configure_tunnel_command
-  sync_webauthn_env
+  sync_public_origin_env
   gen_caddyfile
   build_compose_args
 
