@@ -9,6 +9,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -124,21 +126,48 @@ public class NotificationDispatcher {
                         dedupeKey == null ? eventKey : dedupeKey, title, content, actionUrl);
             } else {
                 // Đẩy ra luồng nền: SMTP/push có thể mất vài giây, không được giữ request.
-                channelSender.sendPush(userId, eventKey, entity == null ? null : entity.getId(),
-                        dedupeKey, title, content, actionUrl);
+                // Phải chờ transaction này commit — xem runAfterCommit().
+                UUID notificationId = entity == null ? null : entity.getId();
+                runAfterCommit(() -> channelSender.sendPush(userId, eventKey, notificationId,
+                        dedupeKey, title, content, actionUrl));
             }
         }
 
         // ── Kênh EMAIL (nền) ─────────────────────────────────────────────────
         if (wantEmail) {
-            channelSender.sendEmail(userId, eventKey, entity == null ? null : entity.getId(),
-                    dedupeKey, title, content, actionUrl);
+            UUID notificationId = entity == null ? null : entity.getId();
+            runAfterCommit(() -> channelSender.sendEmail(userId, eventKey, notificationId,
+                    dedupeKey, title, content, actionUrl));
         }
 
         // email/push giờ chạy nền nên không biết kết quả ngay — false ở đây nghĩa
         // là "không gửi đồng bộ", không phải "gửi thất bại". Kênh WEB vẫn chính xác.
         return new DispatchResult(eventKey, entity == null ? null : entity.getId().toString(),
                 wantWeb, false, false, deferred, reason);
+    }
+
+    /**
+     * Chạy tác vụ nền SAU khi transaction hiện tại commit.
+     *
+     * <p>Email/push được {@code @Async} nên thread {@code notify-N} chạy ngay lập tức.
+     * Nếu bắn trước khi dòng {@code notifications} của transaction này commit, thread nền
+     * INSERT {@code notification_deliveries(notification_id=...)} trước khi key tồn tại →
+     * vi phạm FK {@code notification_deliveries_notification_id_fkey}. Lỗi chỉ xuất hiện
+     * khi sự kiện bật cả WEB (có dòng notifications) lẫn PUSH/EMAIL.</p>
+     *
+     * <p>Không có transaction đang chạy (gọi ngoài proxy) thì chạy luôn để không mất gửi.</p>
+     */
+    private void runAfterCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 
     /** Đã vượt hạn mức push trong ngày chưa? */
