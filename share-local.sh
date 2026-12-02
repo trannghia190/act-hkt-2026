@@ -30,6 +30,14 @@
 # user/pass trước khi vào trang đăng nhập app.
 #   NGROK_DOMAIN=ten-mien.ngrok.app     (domain tĩnh đã claim trên ngrok)
 #
+# URL CỐ ĐỊNH trên domain Cloudflare (Named Tunnel):
+#   CLOUDFLARE_TUNNEL_TOKEN=<token>  token tunnel lấy từ dashboard
+#   TUNNEL_HOSTNAME=dev.example.com  hostname đã route → http://127.0.0.1:3000
+#   Ví dụ: CLOUDFLARE_TUNNEL_TOKEN='eyJ...' TUNNEL_HOSTNAME=dev.example.com ./share-local.sh
+#   LƯU Ý: tạo tunnel RIÊNG cho máy dev, đừng dùng chung token với tunnel của
+#   server production — 2 connector cùng một tunnel sẽ bị Cloudflare chia tải,
+#   request có thể vào nhầm máy và service route (frontend:80) không tồn tại trên Mac.
+#
 # LƯU Ý BẢO MẬT: URL public cho phép bất kỳ ai có link vào trang đăng nhập.
 # Ngrok có basic auth bảo vệ thêm; các provider khác thì không. Hãy tắt tunnel
 # sau khi demo xong.
@@ -53,6 +61,9 @@ SHARE_USER="${SHARE_USER:-actdemo}"
 SHARE_PASS="${SHARE_PASS:-}"
 SHARE_BASIC_AUTH="${SHARE_BASIC_AUTH:-1}"
 NGROK_DOMAIN="${NGROK_DOMAIN:-}"
+CF_TUNNEL_TOKEN="${CLOUDFLARE_TUNNEL_TOKEN:-${TUNNEL_TOKEN:-}}"
+CF_TUNNEL_HOST="${TUNNEL_HOSTNAME:-${TUNNEL_HOST:-}}"
+NAMED_TUNNEL=0
 
 RUN_DIR="$ROOT_DIR/.run-local"
 LOG_DIR="$RUN_DIR/logs"
@@ -175,7 +186,11 @@ print_result() {
     warn "Không có basic auth ở tầng tunnel — chỉ dựa vào đăng nhập của app."
   fi
   if [ "$PROVIDER_USED" = "cloudflare" ]; then
-    echo "  (Cloudflare Quick Tunnel: URL đổi mỗi lần chạy; không có basic auth)"
+    if [ "$NAMED_TUNNEL" = "1" ]; then
+      echo "  (Cloudflare Named Tunnel: URL cố định trên domain của bạn)"
+    else
+      echo "  (Cloudflare Quick Tunnel: URL đổi mỗi lần chạy; không có basic auth)"
+    fi
   fi
   if [ "$PROVIDER_USED" = "localhostrun" ]; then
     echo "  (localhost.run: URL đổi mỗi lần chạy; có thể cần bấm xác nhận trên trang đầu)"
@@ -207,6 +222,14 @@ fi
 ok "Frontend đang chạy ở http://127.0.0.1:${PORT}"
 
 PROVIDER="$(detect_provider)"
+
+# Có token Named Tunnel → luôn đi Cloudflare (URL cố định), và bắt buộc có hostname
+# vì log của named tunnel không in URL như Quick Tunnel.
+if [ -n "$CF_TUNNEL_TOKEN" ]; then
+  PROVIDER="cloudflare"
+  [ -n "$CF_TUNNEL_HOST" ] || die "Thiếu TUNNEL_HOSTNAME. Named Tunnel cần hostname đã route trên dashboard (vd dev.example.com → http://127.0.0.1:${PORT})."
+fi
+
 [ -n "$PROVIDER" ] || die "Không tìm thấy provider nào.
     → Cài cloudflared: brew install cloudflared
     → Hoặc đăng nhập ngrok: ngrok config add-authtoken <token>"
@@ -282,6 +305,33 @@ start_cloudflare() {
   PROVIDER_USED="cloudflare"
   command -v cloudflared >/dev/null 2>&1 || die "Chưa cài cloudflared. Chạy: brew install cloudflared"
   local cf_log="$LOG_DIR/cloudflared-$$.log"
+
+  # Named Tunnel: URL cố định trên domain đã route (không phải trycloudflare.com).
+  if [ -n "$CF_TUNNEL_TOKEN" ]; then
+    info "Đang mở Cloudflare Named Tunnel (URL cố định) tới :${PORT}…"
+    cloudflared tunnel --no-autoupdate --protocol "${CLOUDFLARED_PROTOCOL:-http2}" \
+      run --token "$CF_TUNNEL_TOKEN" >"$cf_log" 2>&1 &
+    PID=$!
+    echo "$PID" >"$RUN_DIR/tunnel.pid"
+
+    local i
+    for i in $(seq 1 45); do
+      if ! kill -0 "$PID" 2>/dev/null; then
+        tail -20 "$cf_log" >&2
+        die "cloudflared thoát. Kiểm tra token Named Tunnel."
+      fi
+      grep -q 'Registered tunnel connection' "$cf_log" 2>/dev/null && break
+      sleep 1
+    done
+    if ! grep -q 'Registered tunnel connection' "$cf_log" 2>/dev/null; then
+      tail -20 "$cf_log" >&2
+      die "Named Tunnel chưa kết nối. Kiểm tra token, route trên Cloudflare và xem log: $cf_log"
+    fi
+    NAMED_TUNNEL=1
+    print_result "https://${CF_TUNNEL_HOST}"
+    return
+  fi
+
   info "Đang mở Cloudflare Quick Tunnel (port ${PORT})…"
   cloudflared tunnel --url "http://127.0.0.1:${PORT}" --no-autoupdate \
     --protocol "${CLOUDFLARED_PROTOCOL:-http2}" >"$cf_log" 2>&1 &
