@@ -120,7 +120,8 @@ export const HR_GROUPS: NavGroup[] = [
     items: [
       { id: 'rules', label: 'Bộ quy tắc', path: '/admin/rules', icon: 'Sliders', screenId: 'S16' },
       { id: 'audit', label: 'Nhật ký kiểm toán', path: '/admin/audit-logs', icon: 'Shield', screenId: 'S35' },
-      { id: 'sysdomain', label: 'Cấu hình Domain Host', path: '/admin/system-config', icon: 'Globe', screenId: 'S48' },
+      { id: 'sysdomain', label: 'Cấu hình hệ thống', path: '/admin/system-config', icon: 'Settings', screenId: 'S48' },
+      { id: 'assistantcfg', label: 'Trợ lý ảo & LLM', path: '/admin/assistant-config', icon: 'Layers', screenId: 'S49' },
     ],
   },
   {
