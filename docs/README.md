@@ -14,7 +14,7 @@
 
 ## 📚 Bản Đồ Danh Mục Tài Liệu Kỹ Thuật (Sequential Documentation Index)
 
-Danh mục toàn bộ 22 tài liệu kỹ thuật và đặc tả nghiệp vụ của hệ thống được đánh chỉ số tuần tự, không trùng lặp, chia thành 2 nhóm chuyên biệt:
+Danh mục toàn bộ 28 tài liệu kỹ thuật và đặc tả nghiệp vụ của hệ thống được đánh chỉ số tuần tự, không trùng lặp, chia thành 3 nhóm chuyên biệt:
 
 ### 📑 Nhóm 1: Nghiệp Vụ & Đặc Tả Yêu Cầu Sản Phẩm (Business Specifications - BA/PO)
 
@@ -57,6 +57,14 @@ Danh mục toàn bộ 22 tài liệu kỹ thuật và đặc tả nghiệp vụ 
 | **26** | [26-design-system-rules.md](26-design-system-rules.md) | **Quy tắc design system cho 3 theme**: nút (primary/secondary/outline/danger/success/ghost), tab & segmented control, badge trạng thái, form, card/bảng/modal, rail, checklist trước khi merge. |
 | **27** | [27-tech-security-hardening.md](27-tech-security-hardening.md) | **Gia cố bảo mật (2026-11-29)**: reset mật khẩu OTP thật, chặn IDOR đổi mật khẩu, JWT `typ` access/refresh, CORS & security headers/CSP, xác thực HS512 cho AI Face, strip token nội bộ ở Nginx, bind `127.0.0.1`, tắt Swagger mặc định, biến `JWT_SECRET`/`INTERNAL_API_TOKEN` — kèm hướng dẫn nâng cấp & kiểm thử. |
 
+### 👥 Nhóm 3: Hướng Dẫn Sử Dụng Cho Người Dùng Cuối
+
+| Index | Tên Tệp Tài Liệu | Nội Dung Trọng Tâm |
+|:---:|---|---|
+| **28** | [28-user-guide.md](28-user-guide.md) | Hướng dẫn dành cho **nhân viên · quản lý · HR** dùng hệ thống hằng ngày: quy trình đăng nhập lần đầu, chấm công 5 lớp, gửi 4 loại đơn từ, xem phép & bảng công, thiết lập & tự đánh giá OKR, duyệt đơn/OKR, quản trị nhân sự, cấu hình quy định, cùng mục **xử lý sự cố thường gặp** và bảng thuật ngữ. |
+
+> 📖 **Đây là tài liệu để đào tạo người dùng và gửi cho họ đọc** — khác hoàn toàn với Nhóm 1 (đặc tả nghiệp vụ cho BA/PO) và Nhóm 2 (kiến trúc cho developer).
+
 > ⚠️ **Đọc `23-tech-gap-map.md` trước khi code.** Nhóm 2 đang mô tả một hệ thống khác với hệ thống đã chốt (45 cột, xếp loại A/B/C/D, dry-run, ủy quyền, 1 thiết bị, Keycloak…). Khi có mâu thuẫn, **Nhóm 1 (01–09) là nguồn sự thật**. *Phần đăng nhập đã đồng thuận: cả hai đều là Non-SSO — chỉ còn gỡ Keycloak + đồng bộ TTL token.*
 
 ---
@@ -80,7 +88,7 @@ Toàn bộ mã nguồn hệ thống được đặt tập trung trong thư mục
 act-hkt-2026/
 ├── start-dev.sh                    # 🚀 Script khởi chạy toàn bộ hệ thống ở Local trong 1 chạm
 ├── ACT_HR_2026_Project_Tracking.xlsx # Bảng theo dõi tiến độ chi tiết hàng trăm tính năng cho QA/Dev
-├── docs/                           # 22 Tài liệu Markdown đặc tả kiến trúc & nghiệp vụ (01 -> 22)
+├── docs/                           # 28 Tài liệu Markdown đặc tả kiến trúc & nghiệp vụ (01 -> 28)
 ├── mockups/index.html              # 45 Màn hình UI Mockup hoàn chỉnh
 └── hkt/                            # 🚀 Toàn bộ source codes Backend & Frontend
     ├── backend/
