@@ -393,7 +393,7 @@ export function parseCommand(raw: string): ParsedCommand {
   // 2b) Hạn mức đã dùng: WFH / đi muộn / bổ sung công (dữ liệu từ /requests/my-quota).
   //     Chỉ nhận khi có từ khoá chủ đề + cụm hỏi số lượng, để không nuốt lệnh tạo đơn.
   const quotaTopics: QuotaScope[] = [];
-  if (/(wfh|lam viec tu xa|remote|work from home)/.test(t)) quotaTopics.push('WFH');
+  if (/(wfh|lam viec tu xa|remote|work from home|o nha|lam o nha|lam viec o nha|tai nha)/.test(t)) quotaTopics.push('WFH');
   if (/(di muon|ve som|tre gio|late)/.test(t)) quotaTopics.push('LATE_EARLY');
   if (/(bo sung cong|bo sung cham cong|cham cong bu|quen cham cong)/.test(t)) quotaTopics.push('ADJUST');
   const askingCount =
@@ -407,17 +407,23 @@ export function parseCommand(raw: string): ParsedCommand {
   // 2b2) TẠO ĐƠN không phải nghỉ phép: WFH · đi muộn/về sớm · bổ sung chấm công.
   //      Chỉ nhận khi có dấu hiệu TẠO ĐƠN (động từ) hoặc có ngày cụ thể — để câu hỏi
   //      hạn mức (đã xử lý ở trên) không bị biến thành tạo đơn.
-  const hasCreateCue = /(tao don|xin|dang ky|lam don|gui don|tao yeu cau|dat lich|bao)/.test(t);
+  // KHÔNG dùng "bao" trần — "bao nhiêu" cũng chứa "bao" nên sẽ biến câu hỏi số lượng thành tạo đơn.
+  const hasCreateCue = /(tao don|xin|dang ky|lam don|gui don|tao yeu cau|dat lich|bao nghi|bao wfh|bao cham cong)/.test(t);
+  // Câu hỏi số lượng (bao nhiêu/còn mấy…) không bao giờ là tạo đơn.
+  const isQuotaAsk = /(bao nhieu|con may|may (ngay|lan|luot)|con lai|con (may|bao nhieu|luot))/.test(t);
   const hasDateLike =
     /(hom nay|hom qua|mai|ngay kia|thu [2-7]|chu nhat|ngay \d{1,2}|\d{1,2}\s*\/\s*\d{1,2}|nua ngay|sang nay|chieu nay)/.test(t);
 
-  if (/(wfh|lam viec tu xa|remote|o nha)/.test(t) && (hasCreateCue || hasDateLike)) {
+  if (!isQuotaAsk && /(wfh|lam viec tu xa|remote|o nha|lam o nha|lam viec o nha|tai nha)/.test(t)
+      && (hasCreateCue || hasDateLike)) {
     return { intent: 'WFH', raw: text, request: parseWfhRequest(text) };
   }
-  if (/(di muon|ve som|tre gio)/.test(t) && (hasCreateCue || hasDateLike || /\d{1,3}\s*phut/.test(t))) {
+  if (!isQuotaAsk && /(di muon|ve som|tre gio)/.test(t)
+      && (hasCreateCue || hasDateLike || /\d{1,3}\s*phut/.test(t))) {
     return { intent: 'LATE_EARLY', raw: text, request: parseLateEarlyRequest(text) };
   }
-  if (/(bo sung (cham )?cong|bo sung cham cong|quen cham cong|cham cong bu)/.test(t) && (hasCreateCue || hasDateLike)) {
+  if (!isQuotaAsk && /(bo sung (cham )?cong|bo sung cham cong|quen cham cong|cham cong bu)/.test(t)
+      && (hasCreateCue || hasDateLike)) {
     return { intent: 'ADJUST', raw: text, request: parseAdjustRequest(text) };
   }
 

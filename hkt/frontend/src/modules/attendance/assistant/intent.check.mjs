@@ -54,6 +54,12 @@ check('câu nghĩ lan man → HELP', parseCommand('tôi nghĩ hôm nay trời đ
 
 // Tạo đơn 4 loại
 check('tạo đơn wfh → WFH', parseCommand('tạo đơn wfh ngày mai').intent, 'WFH');
+// "ở nhà" = WFH; câu hỏi "bao nhiêu" KHÔNG được biến thành tạo đơn.
+const wfhHomeQ = parseCommand('tôi còn bao nhiêu ngày làm việc ở nhà');
+check('còn bao nhiêu ngày làm việc ở nhà → MY_QUOTA', wfhHomeQ.intent, 'MY_QUOTA');
+check('… → quota WFH', wfhHomeQ.quota, 'WFH');
+check('… → remaining=true', wfhHomeQ.remaining, true);
+check('làm việc ở nhà ngày mai → WFH', parseCommand('làm việc ở nhà ngày mai').intent, 'WFH');
 check('làm việc từ xa → WFH', parseCommand('xin làm việc từ xa thứ 6').intent, 'WFH');
 check('tạo đơn đi muộn → LATE_EARLY', parseCommand('tạo đơn đi muộn hôm nay').intent, 'LATE_EARLY');
 const late20 = parseCommand('đi muộn 20 phút hôm qua');
