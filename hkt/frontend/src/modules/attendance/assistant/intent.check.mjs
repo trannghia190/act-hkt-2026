@@ -52,6 +52,18 @@ check('hạn nộp đơn nghỉ phép → POLICY', parseCommand('hạn nộp đ�
 check('giờ làm việc → MY_SHIFT', parseCommand('giờ làm việc là mấy giờ').intent, 'MY_SHIFT');
 check('câu nghĩ lan man → HELP', parseCommand('tôi nghĩ hôm nay trời đẹp').intent, 'HELP');
 
+// Tạo đơn 4 loại
+check('tạo đơn wfh → WFH', parseCommand('tạo đơn wfh ngày mai').intent, 'WFH');
+check('làm việc từ xa → WFH', parseCommand('xin làm việc từ xa thứ 6').intent, 'WFH');
+check('tạo đơn đi muộn → LATE_EARLY', parseCommand('tạo đơn đi muộn hôm nay').intent, 'LATE_EARLY');
+const late20 = parseCommand('đi muộn 20 phút hôm qua');
+check('đi muộn 20 phút → LATE_EARLY', late20.intent, 'LATE_EARLY');
+check('đi muộn 20 phút → minutes 20', late20.request?.minutes, 20);
+check('bổ sung chấm công → ADJUST', parseCommand('bổ sung chấm công hôm qua').intent, 'ADJUST');
+check('tạo đơn nghỉ phép → LEAVE', parseCommand('tạo đơn nghỉ phép ngày mai').intent, 'LEAVE');
+// Câu hỏi hạn mức vẫn không bị biến thành tạo đơn
+check('còn mấy lần bổ sung → MY_QUOTA', parseCommand('còn mấy lần bổ sung chấm công').intent, 'MY_QUOTA');
+
 let failed = 0;
 for (const r of results) {
   if (!r.ok) {

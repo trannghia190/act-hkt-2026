@@ -836,6 +836,10 @@ Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ l
 
 **Quy định & quy chế** được trả lời bằng **giá trị đang áp dụng** (đọc trực tiếp từ Rule Engine, không bịa): hạn mức, hạn nộp, điều kiện từng loại nghỉ (nghỉ ốm, lễ tết, thai sản, nghỉ bù, không lương, hiếu hỉ…), quy định chấm công, kỳ công & khiếu nại.
 
+**Tạo đơn nhanh (4 loại):** *"nghỉ phép ngày mai"*, *"tạo đơn WFH ngày mai"*, *"đi muộn 20 phút hôm nay"*, *"bổ sung chấm công hôm qua"* — trợ lý điền sẵn form **đúng loại đơn** (nghỉ phép · WFH · đi muộn/về sớm · bổ sung chấm công), bạn kiểm tra rồi bấm **Gửi đơn**. Trợ lý **không bao giờ tự gửi**.
+
+> ⚠️ Loại nghỉ cần giấy tờ (nghỉ ốm, thai sản…) sẽ được cảnh báo và hướng mở *Đơn của tôi* để đính kèm trước khi gửi.
+
 **Khi trợ lý chưa hiểu ý bạn**, nó sẽ gợi ý lại các mẫu câu trên.
 
 > ⚠️ **Tính năng này đang thử nghiệm** và do HR bật/tắt trong *Cấu hình hệ thống*. Nếu không thấy nút trợ lý, hãy liên hệ HR.

@@ -16,7 +16,7 @@ import {
   toLocalIso,
   workingDaysBetween,
 } from './intent';
-import type { HalfDayPeriod, ParsedLeave, QuotaScope } from './intent';
+import type { HalfDayPeriod, ParsedLeave, ParsedRequest, QuotaScope } from './intent';
 import { useAuth } from '../../../context/AuthContext';
 import { useAssistantFeature } from '../../../hooks/useAssistantFeature';
 
@@ -55,6 +55,19 @@ interface DraftLeave {
   reason: string;
 }
 
+/** Đơn WFH / đi muộn / bổ sung công — điền sẵn, người dùng sửa rồi gửi. */
+interface DraftRequest {
+  type: 'WFH' | 'LATE_EARLY' | 'ADJUST';
+  startDate: string;
+  endDate: string;
+  halfDay: boolean;
+  halfDayPeriod: HalfDayPeriod;
+  minutes: number;
+  kind: 'LATE' | 'EARLY' | 'IN' | 'OUT';
+  time: string;
+  reason: string;
+}
+
 let assistantAuthToken: string | undefined;
 
 /** Cập nhật token từ AuthContext — ưu tiên hơn bản trong localStorage (tránh session cũ). */
@@ -75,16 +88,16 @@ const authHeaders = (): Record<string, string> => {
 };
 
 const FALLBACK_LEAVE_TYPES = [
-  { code: 'AL', name: 'Phép năm' },
-  { code: 'S', name: 'Nghỉ ốm' },
-  { code: 'NL', name: 'Nghỉ lễ tết' },
-  { code: 'RO', name: 'Nghỉ bù' },
-  { code: 'CL', name: 'Nghỉ việc riêng có lương' },
-  { code: 'ML', name: 'Thai sản nữ (hưởng BHXH)' },
-  { code: 'PL', name: 'Nghỉ khi có vợ sinh' },
-  { code: 'UP', name: 'Nghỉ không lương' },
-  { code: 'HIEU', name: 'Hiếu hỉ' },
-  { code: 'TANG', name: 'Tang gia' },
+  { code: 'AL', name: 'Phép năm', requiresAttachment: false },
+  { code: 'S', name: 'Nghỉ ốm', requiresAttachment: true },
+  { code: 'NL', name: 'Nghỉ lễ tết', requiresAttachment: false },
+  { code: 'RO', name: 'Nghỉ bù', requiresAttachment: false },
+  { code: 'CL', name: 'Nghỉ việc riêng có lương', requiresAttachment: false },
+  { code: 'ML', name: 'Thai sản nữ (hưởng BHXH)', requiresAttachment: true },
+  { code: 'PL', name: 'Nghỉ khi có vợ sinh', requiresAttachment: true },
+  { code: 'UP', name: 'Nghỉ không lương', requiresAttachment: false },
+  { code: 'HIEU', name: 'Hiếu hỉ', requiresAttachment: false },
+  { code: 'TANG', name: 'Tang gia', requiresAttachment: false },
 ];
 
 const WEEKDAY = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
@@ -135,9 +148,12 @@ export const AssistantSheet: React.FC = () => {
   const [interim, setInterim] = useState('');
   const [speechError, setSpeechError] = useState('');
   const [draft, setDraft] = useState<DraftLeave | null>(null);
+  const [reqDraft, setReqDraft] = useState<DraftRequest | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [leaveTypes, setLeaveTypes] = useState<{ code: string; name: string }[]>(FALLBACK_LEAVE_TYPES);
+  const [leaveTypes, setLeaveTypes] = useState<
+    { code: string; name: string; requiresAttachment?: boolean; defaultDays?: number; submitWithinDays?: number }[]
+  >(FALLBACK_LEAVE_TYPES);
   const [speakEnabled, setSpeakEnabled] = useState(true);
 
   const { user } = useAuth();
@@ -204,6 +220,11 @@ export const AssistantSheet: React.FC = () => {
     [leaveTypes],
   );
 
+  // Loại nghỉ đang chọn bắt buộc giấy tờ → chặn gửi trong chat, hướng người dùng mở trang Đơn.
+  const draftNeedsAttachment = Boolean(
+    draft && leaveTypes.find((t) => t.code === draft.leaveType)?.requiresAttachment,
+  );
+
   // Nạp loại nghỉ một lần khi mở lần đầu (để tên loại hiển thị đúng như cấu hình).
   useEffect(() => {
     if (!open || typesLoadedRef.current) return;
@@ -212,7 +233,15 @@ export const AssistantSheet: React.FC = () => {
       .then((r) => r.json())
       .then((j) => {
         if (Array.isArray(j?.data) && j.data.length > 0) {
-          setLeaveTypes(j.data.map((lt: any) => ({ code: lt.code, name: lt.name })));
+          setLeaveTypes(
+            j.data.map((lt: any) => ({
+              code: lt.code,
+              name: lt.name,
+              requiresAttachment: Boolean(lt.requiresAttachment),
+              defaultDays: num(lt.defaultDays),
+              submitWithinDays: num(lt.submitWithinDays),
+            })),
+          );
         }
       })
       .catch(() => undefined);
@@ -220,7 +249,7 @@ export const AssistantSheet: React.FC = () => {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, draft, interim, open]);
+  }, [messages, draft, reqDraft, interim, open]);
 
   const stopListening = useCallback(() => {
     pressingRef.current = false;
@@ -356,6 +385,7 @@ export const AssistantSheet: React.FC = () => {
 
   const actLeave = useCallback(
     (leave: ParsedLeave) => {
+      setReqDraft(null);
       const next: DraftLeave = {
         startDate: leave.startDate,
         endDate: leave.endDate,
@@ -372,6 +402,40 @@ export const AssistantSheet: React.FC = () => {
       speak(msg);
     },
     [leaveTypeName, push, speak],
+  );
+
+  // Đơn WFH / đi muộn / bổ sung công — mở form điền sẵn (không tự gửi).
+  const actRequest = useCallback(
+    (req: ParsedRequest) => {
+      setDraft(null);
+      setReqDraft({
+        type: req.type,
+        startDate: req.startDate,
+        endDate: req.endDate,
+        halfDay: req.halfDay,
+        halfDayPeriod: req.halfDayPeriod,
+        minutes: req.minutes > 0 ? req.minutes : 15,
+        kind: req.kind,
+        time: req.time,
+        reason: req.reason,
+      });
+      const label =
+        req.type === 'WFH'
+          ? 'WFH'
+          : req.type === 'LATE_EARLY'
+            ? req.kind === 'LATE'
+              ? 'đi muộn'
+              : 'về sớm'
+            : 'bổ sung chấm công';
+      const range =
+        req.type === 'WFH' && req.startDate !== req.endDate
+          ? `${formatVnDate(req.startDate)} → ${formatVnDate(req.endDate)}`
+          : formatVnDate(req.startDate);
+      const msg = `Mình điền sẵn đơn ${label} cho ${range}. Bạn kiểm tra lại rồi bấm “Gửi đơn” nhé.`;
+      push('assistant', msg);
+      speak(msg);
+    },
+    [push, speak],
   );
 
   // ── Tra cứu (read-only, dữ liệu từ endpoint có sẵn + phân quyền) ──────────────
@@ -737,6 +801,15 @@ export const AssistantSheet: React.FC = () => {
       } else if (parsed.intent === 'LEAVE' && parsed.leave) {
         push('user', text);
         actLeave(parsed.leave);
+      } else if (parsed.intent === 'WFH' && parsed.request) {
+        push('user', text);
+        actRequest(parsed.request);
+      } else if (parsed.intent === 'LATE_EARLY' && parsed.request) {
+        push('user', text);
+        actRequest(parsed.request);
+      } else if (parsed.intent === 'ADJUST' && parsed.request) {
+        push('user', text);
+        actRequest(parsed.request);
       } else if (parsed.intent === 'LEAVE_TYPES') {
         push('user', text);
         deliver(await actLeaveTypes());
@@ -767,6 +840,7 @@ export const AssistantSheet: React.FC = () => {
       actBalance,
       actLlmFallback,
       actLeave,
+      actRequest,
       actLeaveTypes,
       actPolicy,
       actMyStatus,
@@ -790,6 +864,10 @@ export const AssistantSheet: React.FC = () => {
     const reason = draft.reason.trim();
     if (!reason) {
       setSpeechError('Vui lòng nhập lý do nghỉ trước khi gửi.');
+      return;
+    }
+    if (draftNeedsAttachment) {
+      setSpeechError('Loại nghỉ này cần giấy tờ — mở trang Đơn để đính kèm trước khi gửi.');
       return;
     }
     setSpeechError('');
@@ -854,7 +932,90 @@ export const AssistantSheet: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
-  }, [draft, submitting, push, speak, leaveTypeName]);
+  }, [draft, draftNeedsAttachment, submitting, push, speak, leaveTypeName]);
+
+  // Gửi đơn WFH / đi muộn / bổ sung công — payload khớp trang Đơn của tôi.
+  const submitRequest = useCallback(async () => {
+    if (!reqDraft || submitting) return;
+    setSpeechError('');
+    setSubmitting(true);
+    const { type } = reqDraft;
+    const halfDay = type === 'WFH' && reqDraft.halfDay;
+    const days = workingDaysBetween(reqDraft.startDate, reqDraft.endDate);
+    const duration =
+      type === 'WFH'
+        ? halfDay
+          ? `0.5 ngày — WFH buổi ${reqDraft.halfDayPeriod === 'MORNING' ? 'sáng' : 'chiều'}`
+          : `${days} ngày làm việc`
+        : type === 'LATE_EARLY'
+          ? `${reqDraft.kind === 'LATE' ? 'Đi muộn' : 'Về sớm'} ${reqDraft.minutes} phút (${reqDraft.time})`
+          : `Bổ sung giờ ${reqDraft.kind === 'IN' ? 'vào' : 'ra'} (${reqDraft.time})`;
+    const payloadObj: Record<string, unknown> = { duration, urgent: false };
+    if (type === 'WFH') payloadObj.unit = halfDay ? 'HALF_DAY' : 'DAY';
+    if (halfDay) payloadObj.half_day_period = reqDraft.halfDayPeriod;
+    if (type === 'LATE_EARLY') {
+      payloadObj.late_early = reqDraft.kind;
+      payloadObj.time = reqDraft.time;
+    }
+    if (type === 'ADJUST') {
+      payloadObj.adjust_kind = reqDraft.kind;
+      payloadObj.time = reqDraft.time;
+    }
+    const baseBody: Record<string, unknown> = {
+      type,
+      payload: JSON.stringify(payloadObj),
+      workDate: reqDraft.startDate,
+      endDate: type === 'WFH' && !halfDay ? reqDraft.endDate : reqDraft.startDate,
+      reason: reqDraft.reason.trim() || duration,
+      draft: false,
+    };
+    if (type === 'LATE_EARLY') baseBody.minutes = reqDraft.minutes;
+
+    try {
+      let res = await fetch('/api/v1/requests', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(baseBody),
+      });
+      let json = await res.json().catch(() => ({}));
+      if (!res.ok && /trùng ngày/.test(json?.message || '')) {
+        const ok = window.confirm(`${json.message}\n\nHủy đơn cũ và tạo đơn mới?`);
+        if (!ok) {
+          push('assistant', 'Đã giữ đơn cũ — đơn mới chưa được tạo.');
+          setSubmitting(false);
+          return;
+        }
+        res = await fetch('/api/v1/requests', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ ...baseBody, replaceConflicts: true }),
+        });
+        json = await res.json().catch(() => ({}));
+      }
+      if (res.ok) {
+        const label =
+          type === 'WFH'
+            ? 'WFH'
+            : type === 'LATE_EARLY'
+              ? reqDraft.kind === 'LATE'
+                ? 'đi muộn'
+                : 'về sớm'
+              : 'bổ sung chấm công';
+        const okMsg = `Đã gửi đơn ${label} cho ${formatVnDate(reqDraft.startDate)} tới quản lý trực tiếp.`;
+        push('assistant', okMsg);
+        speak(okMsg);
+        setReqDraft(null);
+      } else {
+        const errMsg = json?.message || 'Gửi đơn thất bại. Bạn thử lại nhé.';
+        push('assistant', errMsg);
+        setSpeechError(errMsg);
+      }
+    } catch {
+      setSpeechError('Gửi đơn thất bại — kiểm tra kết nối.');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [reqDraft, submitting, push, speak]);
 
   const handleSendInput = () => {
     const text = input.trim();
@@ -869,7 +1030,7 @@ export const AssistantSheet: React.FC = () => {
     if (next && messages.length === 0) {
       push(
         'assistant',
-        'Chào bạn! Giữ nút micro và nói, ví dụ: “phép còn lại”, “nghỉ phép hôm nay”, “nghỉ ốm ngày mai”.',
+        'Chào bạn! Giữ nút micro và nói, ví dụ: “phép còn lại”, “tạo đơn WFH ngày mai”, “nghỉ ốm ngày mai”, “bổ sung chấm công hôm qua”.',
       );
     }
   };
@@ -1046,11 +1207,28 @@ export const AssistantSheet: React.FC = () => {
                     </label>
                   </div>
 
+                  {draftNeedsAttachment && (
+                    <div className="flex items-start gap-1.5 rounded-lg border border-status-warn-line bg-status-warn-soft px-2.5 py-2 text-[11.5px] text-status-warn">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Loại nghỉ này cần giấy tờ. Hãy mở{' '}
+                        <a
+                          href="/attendance/requests"
+                          onClick={() => setOpen(false)}
+                          className="font-semibold underline"
+                        >
+                          trang Đơn của tôi
+                        </a>{' '}
+                        để đính kèm rồi gửi.
+                      </span>
+                    </div>
+                  )}
+
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={submitDraft}
-                      disabled={submitting}
+                      disabled={submitting || draftNeedsAttachment}
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
                     >
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
@@ -1059,6 +1237,171 @@ export const AssistantSheet: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setDraft(null)}
+                      disabled={submitting}
+                      className="rounded-lg border border-line px-3 py-2 text-[13px] font-medium text-ink-secondary transition hover:bg-surface-secondary disabled:opacity-60"
+                    >
+                      Huỷ
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Đơn WFH / đi muộn / bổ sung công — điền sẵn */}
+              {reqDraft && (
+                <div className="rounded-2xl border border-accent-line bg-accent-soft/40 p-3">
+                  <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-accent">
+                    <CalendarDays className="h-4 w-4" />
+                    {reqDraft.type === 'WFH'
+                      ? 'Đơn WFH điền sẵn'
+                      : reqDraft.type === 'LATE_EARLY'
+                        ? 'Đơn đi muộn/về sớm điền sẵn'
+                        : 'Đơn bổ sung chấm công điền sẵn'}{' '}
+                    — kiểm tra rồi gửi
+                  </div>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="col-span-1 block text-[11px] text-ink-muted">
+                        {reqDraft.type === 'WFH' ? 'Từ ngày' : 'Ngày'}
+                        <input
+                          type="date"
+                          value={reqDraft.startDate}
+                          onChange={(e) => {
+                            const v = e.target.value || toLocalIso(new Date());
+                            setReqDraft((d) => (d ? { ...d, startDate: v, endDate: d.endDate < v ? v : d.endDate } : d));
+                          }}
+                          className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                        />
+                      </label>
+                      {reqDraft.type === 'WFH' && !reqDraft.halfDay && (
+                        <label className="col-span-1 block text-[11px] text-ink-muted">
+                          Đến ngày
+                          <input
+                            type="date"
+                            min={reqDraft.startDate}
+                            value={reqDraft.endDate}
+                            onChange={(e) => setReqDraft((d) => (d ? { ...d, endDate: e.target.value || d.startDate } : d))}
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {reqDraft.type === 'WFH' && (
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex items-center gap-1.5 text-[12px] text-ink-secondary">
+                          <input
+                            type="checkbox"
+                            checked={reqDraft.halfDay}
+                            onChange={(e) =>
+                              setReqDraft((d) =>
+                                d ? { ...d, halfDay: e.target.checked, endDate: e.target.checked ? d.startDate : d.endDate } : d,
+                              )
+                            }
+                          />
+                          Nghỉ nửa ngày
+                        </label>
+                        {reqDraft.halfDay && (
+                          <select
+                            value={reqDraft.halfDayPeriod}
+                            onChange={(e) => setReqDraft((d) => (d ? { ...d, halfDayPeriod: e.target.value as HalfDayPeriod } : d))}
+                            className="rounded-lg border border-line bg-surface px-2 py-1 text-[12px] text-ink"
+                          >
+                            <option value="MORNING">Buổi sáng</option>
+                            <option value="AFTERNOON">Buổi chiều</option>
+                          </select>
+                        )}
+                      </div>
+                    )}
+
+                    {reqDraft.type === 'LATE_EARLY' && (
+                      <div className="grid grid-cols-3 gap-2">
+                        <label className="block text-[11px] text-ink-muted">
+                          Loại
+                          <select
+                            value={reqDraft.kind}
+                            onChange={(e) =>
+                              setReqDraft((d) => (d ? { ...d, kind: e.target.value as 'LATE' | 'EARLY' } : d))
+                            }
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          >
+                            <option value="LATE">Đi muộn</option>
+                            <option value="EARLY">Về sớm</option>
+                          </select>
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          Giờ
+                          <input
+                            type="time"
+                            value={reqDraft.time}
+                            onChange={(e) => setReqDraft((d) => (d ? { ...d, time: e.target.value } : d))}
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          />
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          Số phút
+                          <input
+                            type="number"
+                            min={1}
+                            max={480}
+                            value={reqDraft.minutes}
+                            onChange={(e) =>
+                              setReqDraft((d) => (d ? { ...d, minutes: Math.max(1, Number(e.target.value) || 1) } : d))
+                            }
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {reqDraft.type === 'ADJUST' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block text-[11px] text-ink-muted">
+                          Bổ sung giờ
+                          <select
+                            value={reqDraft.kind}
+                            onChange={(e) => setReqDraft((d) => (d ? { ...d, kind: e.target.value as 'IN' | 'OUT' } : d))}
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          >
+                            <option value="OUT">Ra</option>
+                            <option value="IN">Vào</option>
+                          </select>
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          Giờ
+                          <input
+                            type="time"
+                            value={reqDraft.time}
+                            onChange={(e) => setReqDraft((d) => (d ? { ...d, time: e.target.value } : d))}
+                            className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <label className="block text-[11px] text-ink-muted">
+                      Lý do
+                      <input
+                        type="text"
+                        value={reqDraft.reason}
+                        onChange={(e) => setReqDraft((d) => (d ? { ...d, reason: e.target.value } : d))}
+                        className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={submitRequest}
+                      disabled={submitting}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
+                    >
+                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      {submitting ? 'Đang gửi…' : 'Gửi đơn'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReqDraft(null)}
                       disabled={submitting}
                       className="rounded-lg border border-line px-3 py-2 text-[13px] font-medium text-ink-secondary transition hover:bg-surface-secondary disabled:opacity-60"
                     >
@@ -1084,6 +1427,8 @@ export const AssistantSheet: React.FC = () => {
                 { label: 'Phép còn lại', cmd: 'phép còn lại bao nhiêu' },
                 { label: 'WFH tuần này', cmd: 'wfh tuần này mấy ngày' },
                 { label: 'Đi muộn tháng này', cmd: 'tháng này đi muộn mấy lần' },
+                { label: 'Tạo đơn WFH', cmd: 'tạo đơn wfh ngày mai' },
+                { label: 'Bổ sung công', cmd: 'bổ sung chấm công hôm qua' },
                 { label: 'Nghỉ ốm ngày mai', cmd: 'tạo đơn nghỉ ốm ngày mai' },
               ].map((c) => (
                 <button

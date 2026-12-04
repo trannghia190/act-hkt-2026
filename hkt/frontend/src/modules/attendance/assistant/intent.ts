@@ -22,6 +22,9 @@ export type AssistantIntent =
   | 'MY_SHIFT'
   | 'MY_QUOTA'
   | 'TEAM_SCHEDULE'
+  | 'WFH'
+  | 'LATE_EARLY'
+  | 'ADJUST'
   | 'HELP';
 
 export type HalfDayPeriod = 'MORNING' | 'AFTERNOON';
@@ -39,10 +42,27 @@ export interface ParsedLeave {
   reason: string;
 }
 
+/** Đơn KHÔNG phải nghỉ phép: WFH · đi muộn/về sớm · bổ sung chấm công. */
+export interface ParsedRequest {
+  type: 'WFH' | 'LATE_EARLY' | 'ADJUST';
+  startDate: string;
+  endDate: string;
+  halfDay: boolean;
+  halfDayPeriod: HalfDayPeriod;
+  /** Số phút — chỉ dùng cho LATE_EARLY. */
+  minutes: number;
+  /** LATE | EARLY cho đi muộn/về sớm; IN | OUT cho bổ sung giờ. */
+  kind: 'LATE' | 'EARLY' | 'IN' | 'OUT';
+  time: string;
+  reason: string;
+}
+
 export interface ParsedCommand {
   intent: AssistantIntent;
   raw: string;
   leave?: ParsedLeave;
+  /** Đơn WFH / đi muộn / bổ sung công (nếu intent là một trong các loại này). */
+  request?: ParsedRequest;
   /** Tháng dạng YYYY-MM cho các intent tra cứu (nếu người dùng nêu). */
   month?: string;
   /** Phạm vi quota cho intent MY_QUOTA. */
@@ -237,6 +257,63 @@ function parseLeave(raw: string): ParsedLeave {
   };
 }
 
+function parseWfhRequest(raw: string): ParsedRequest {
+  const t = stripDiacritics(raw).toLowerCase();
+  const halfDay = /\b(nua ngay|buoi sang|buoi chieu|sang nay|chieu nay)\b/.test(t);
+  const halfDayPeriod: HalfDayPeriod = /\b(chieu|chieu nay|buoi chieu)\b/.test(t) ? 'AFTERNOON' : 'MORNING';
+  const { start, end } = parseDateRange(raw);
+  const startDate = toLocalIso(start);
+  return {
+    type: 'WFH',
+    startDate,
+    endDate: halfDay ? startDate : toLocalIso(end),
+    halfDay,
+    halfDayPeriod,
+    minutes: 0,
+    kind: 'LATE',
+    time: '',
+    reason: 'Làm việc từ xa',
+  };
+}
+
+function parseLateEarlyRequest(raw: string): ParsedRequest {
+  const t = stripDiacritics(raw).toLowerCase();
+  const kind: 'LATE' | 'EARLY' = /\b(ve som|ra som|som hon)\b/.test(t) ? 'EARLY' : 'LATE';
+  const m = t.match(/(\d{1,3})\s*phut/);
+  const minutes = m ? Math.min(480, Math.max(1, Number(m[1]))) : 15;
+  const d = parseDate(raw);
+  const iso = toLocalIso(d);
+  return {
+    type: 'LATE_EARLY',
+    startDate: iso,
+    endDate: iso,
+    halfDay: false,
+    halfDayPeriod: 'MORNING',
+    minutes,
+    kind,
+    time: kind === 'EARLY' ? '17:00' : '08:45',
+    reason: kind === 'EARLY' ? 'Về sớm' : 'Đi muộn',
+  };
+}
+
+function parseAdjustRequest(raw: string): ParsedRequest {
+  const t = stripDiacritics(raw).toLowerCase();
+  const kind: 'IN' | 'OUT' = /\bvao\b|check.?in|gio vao/.test(t) ? 'IN' : 'OUT';
+  const d = parseDate(raw);
+  const iso = toLocalIso(d);
+  return {
+    type: 'ADJUST',
+    startDate: iso,
+    endDate: iso,
+    halfDay: false,
+    halfDayPeriod: 'MORNING',
+    minutes: 0,
+    kind,
+    time: kind === 'IN' ? '08:30' : '17:30',
+    reason: 'Bổ sung chấm công',
+  };
+}
+
 const monthIso = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
@@ -325,6 +402,23 @@ export function parseCommand(raw: string): ParsedCommand {
     const quota: QuotaScope = quotaTopics.length > 1 ? 'ALL' : quotaTopics[0];
     const remaining = /\bcon\b/.test(t) && /(duoc|the|lai|may|bao nhieu|luot|ngay)/.test(t);
     return { intent: 'MY_QUOTA', raw: text, quota, remaining };
+  }
+
+  // 2b2) TẠO ĐƠN không phải nghỉ phép: WFH · đi muộn/về sớm · bổ sung chấm công.
+  //      Chỉ nhận khi có dấu hiệu TẠO ĐƠN (động từ) hoặc có ngày cụ thể — để câu hỏi
+  //      hạn mức (đã xử lý ở trên) không bị biến thành tạo đơn.
+  const hasCreateCue = /(tao don|xin|dang ky|lam don|gui don|tao yeu cau|dat lich|bao)/.test(t);
+  const hasDateLike =
+    /(hom nay|hom qua|mai|ngay kia|thu [2-7]|chu nhat|ngay \d{1,2}|\d{1,2}\s*\/\s*\d{1,2}|nua ngay|sang nay|chieu nay)/.test(t);
+
+  if (/(wfh|lam viec tu xa|remote|o nha)/.test(t) && (hasCreateCue || hasDateLike)) {
+    return { intent: 'WFH', raw: text, request: parseWfhRequest(text) };
+  }
+  if (/(di muon|ve som|tre gio)/.test(t) && (hasCreateCue || hasDateLike || /\d{1,3}\s*phut/.test(t))) {
+    return { intent: 'LATE_EARLY', raw: text, request: parseLateEarlyRequest(text) };
+  }
+  if (/(bo sung (cham )?cong|bo sung cham cong|quen cham cong|cham cong bu)/.test(t) && (hasCreateCue || hasDateLike)) {
+    return { intent: 'ADJUST', raw: text, request: parseAdjustRequest(text) };
   }
 
   // 2c) Câu HỎI về quy định một loại nghỉ (không phải tạo đơn) → tra quy chế.
