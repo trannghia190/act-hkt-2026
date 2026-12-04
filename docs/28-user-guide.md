@@ -826,11 +826,15 @@ Nhấn **`Ctrl + K`** (hoặc `⌘ + K` trên macOS) mọi lúc để mở ô t�
 Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ lệnh hoặc dùng giọng nói (nếu trình duyệt hỗ trợ).
 
 **Các câu hỏi gợi ý:**
-- *"phép còn lại"*
-- *"WFH tuần này mấy ngày"*
-- *"tháng này đi muộn mấy lần"*
-- *"bảng công tháng này"*
-- *"quy định nghỉ phép"*
+- *"phép còn lại"* · *"tôi còn bao nhiêu ngày nghỉ"*
+- *"một tuần có mấy ngày WFH"* · *"tôi còn WFH được mấy ngày"*
+- *"tháng này đi muộn mấy lần"* · *"còn mấy lần bổ sung chấm công"*
+- *"bảng công tháng này"* · *"ca làm của tôi"*
+- *"quy định nghỉ ốm như thế nào"* · *"bán kính chấm công là bao nhiêu"*
+
+**Hạn mức của bạn** (WFH tuần này, đi muộn, bổ sung công) luôn trả về **số đã dùng / tối đa / còn lại** theo tuần và tháng hiện tại — khớp với thẻ số liệu ở trang *Đơn của tôi*.
+
+**Quy định & quy chế** được trả lời bằng **giá trị đang áp dụng** (đọc trực tiếp từ Rule Engine, không bịa): hạn mức, hạn nộp, điều kiện từng loại nghỉ (nghỉ ốm, lễ tết, thai sản, nghỉ bù, không lương, hiếu hỉ…), quy định chấm công, kỳ công & khiếu nại.
 
 **Khi trợ lý chưa hiểu ý bạn**, nó sẽ gợi ý lại các mẫu câu trên.
 

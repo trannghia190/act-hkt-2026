@@ -34,6 +34,11 @@ public class AssistantParseResponse {
     /** Tham số tháng dạng YYYY-MM cho các intent tra cứu (nếu người dùng nêu). */
     private String month;
     /**
+     * Rule_key trong catalog mà câu hỏi hướng tới (intent POLICY_RULES). Client gọi
+     * /assistant/policy để lấy câu trả lời grounded; luôn nằm trong allowlist 14 rule.
+     */
+    private List<String> ruleKeys;
+    /**
      * Kế hoạch nhiều bước: LLM chọn các nguồn cần query (1..n). Client chạy từng nguồn
      * từ endpoint có sẵn rồi tổng hợp. Với câu đơn giản, danh sách chỉ có 1 phần tử.
      */

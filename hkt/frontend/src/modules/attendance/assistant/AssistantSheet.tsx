@@ -55,11 +55,19 @@ interface DraftLeave {
   reason: string;
 }
 
+let assistantAuthToken: string | undefined;
+
+/** Cập nhật token từ AuthContext — ưu tiên hơn bản trong localStorage (tránh session cũ). */
+export function setAssistantAuthToken(token?: string): void {
+  assistantAuthToken = token;
+}
+
 const authHeaders = (): Record<string, string> => {
   try {
-    const u = JSON.parse(localStorage.getItem('pulse_auth_user') || '{}');
-    return u?.accessToken
-      ? { Authorization: `Bearer ${u.accessToken}`, 'Content-Type': 'application/json' }
+    const token =
+      assistantAuthToken || JSON.parse(localStorage.getItem('pulse_auth_user') || '{}')?.accessToken;
+    return token
+      ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
       : { 'Content-Type': 'application/json' };
   } catch {
     return { 'Content-Type': 'application/json' };
@@ -69,9 +77,14 @@ const authHeaders = (): Record<string, string> => {
 const FALLBACK_LEAVE_TYPES = [
   { code: 'AL', name: 'Phép năm' },
   { code: 'S', name: 'Nghỉ ốm' },
-  { code: 'CL', name: 'Việc riêng' },
+  { code: 'NL', name: 'Nghỉ lễ tết' },
+  { code: 'RO', name: 'Nghỉ bù' },
+  { code: 'CL', name: 'Nghỉ việc riêng có lương' },
   { code: 'ML', name: 'Thai sản nữ (hưởng BHXH)' },
-  { code: 'NL', name: 'Nghỉ lễ, tết' },
+  { code: 'PL', name: 'Nghỉ khi có vợ sinh' },
+  { code: 'UP', name: 'Nghỉ không lương' },
+  { code: 'HIEU', name: 'Hiếu hỉ' },
+  { code: 'TANG', name: 'Tang gia' },
 ];
 
 const WEEKDAY = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
@@ -80,6 +93,13 @@ const formatVnDate = (iso: string): string => {
   const d = new Date(iso + 'T00:00:00');
   if (isNaN(d.getTime())) return iso;
   return `${WEEKDAY[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
+/** "2026-12-02" → "02/12" (gọn cho nhãn tuần). */
+const formatShortDate = (iso: string): string => {
+  const d = new Date(iso + 'T00:00:00');
+  if (isNaN(d.getTime())) return iso;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
 const num = (v: unknown): number => {
@@ -121,6 +141,10 @@ export const AssistantSheet: React.FC = () => {
   const [speakEnabled, setSpeakEnabled] = useState(true);
 
   const { user } = useAuth();
+  // Đồng bộ token mới nhất cho authHeaders (tránh đọc phải token cũ trong localStorage).
+  useEffect(() => {
+    setAssistantAuthToken(user?.accessToken);
+  }, [user?.accessToken]);
   // Cờ tính năng thử nghiệm do HR/Admin bật/tắt (fail-closed: mặc định ẩn).
   const featureEnabled = useAssistantFeature(user?.accessToken);
 
@@ -206,6 +230,23 @@ export const AssistantSheet: React.FC = () => {
       /* ignore */
     }
   }, []);
+
+  // Escape đóng hội thoại + khoá cuộn nền khi mở (giống Modal của dự án).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (listening) stopListening();
+        setOpen(false);
+      }
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, listening, stopListening]);
 
   const startListening = useCallback(() => {
     setSpeechError('');
@@ -350,7 +391,8 @@ export const AssistantSheet: React.FC = () => {
       const lines = list.map((lt) => {
         const days = num(lt.defaultDays) > 0 ? ` — hạn mức ${num(lt.defaultDays)} ngày/năm` : '';
         const attach = lt.requiresAttachment ? ' — cần giấy tờ' : '';
-        return `• ${lt.name} (${lt.code})${days}${attach}`;
+        const submit = num(lt.submitWithinDays) > 0 ? ` — nộp trong ${num(lt.submitWithinDays)} ngày` : '';
+        return `• ${lt.name} (${lt.code})${days}${attach}${submit}`;
       });
       return {
         text: `Công ty có các loại nghỉ:\n${lines.join('\n')}`,
@@ -374,14 +416,23 @@ export const AssistantSheet: React.FC = () => {
         const j = await res.json().catch(() => ({}));
         const d = j?.data;
         if (res.ok && d?.matched) {
+          // Backend trả câu trả lời đã render từ giá trị đang áp dụng (grounded).
+          const answer =
+            typeof d.answer === 'string' && d.answer.trim()
+              ? d.answer.trim()
+              : Array.isArray(d.fields)
+                ? d.fields.map((f: any) => `• ${f.label}: ${f.value}`).join('\n')
+                : '';
           return {
-            text: `${d.question}\n${d.answer}`,
+            text: answer || 'Mình chưa có thông tin cho câu này.',
             link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
             label: 'Quy chế',
           };
         }
+        const suggestions: string[] = Array.isArray(d?.suggestions) ? d.suggestions : [];
+        const hint = suggestions.length ? `\nBạn thử hỏi: ${suggestions.slice(0, 3).join(' · ')}` : '';
         return {
-          text: 'Mình không tìm thấy quy định này trong quy chế công ty. Bạn xem trang Quy chế hoặc liên hệ HR nhé.',
+          text: 'Mình chưa tìm thấy quy định phù hợp. Bạn xem trang Quy chế hoặc liên hệ HR nhé.' + hint,
           link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
           label: 'Quy chế',
         };
@@ -494,31 +545,46 @@ export const AssistantSheet: React.FC = () => {
     [],
   );
 
-  // Hạn mức đã dùng (WFH tuần này / đi muộn & bổ sung công tháng này) — API có sẵn.
-  const actQuota = useCallback(async (scope: QuotaScope): Promise<Reply> => {
+  // Hạn mức của tôi (WFH tuần này / đi muộn & bổ sung công tháng này) — số liệu real-time.
+  const actQuota = useCallback(async (scope: QuotaScope, remainingOnly = false): Promise<Reply> => {
     try {
       const res = await fetch('/api/v1/requests/my-quota', { headers: authHeaders() });
       const j = await res.json().catch(() => ({}));
       const d = j?.data;
       if (!res.ok || !d) {
-        return { text: 'Mình chưa lấy được hạn mức đã dùng. Bạn thử lại sau nhé.' };
+        return { text: 'Mình chưa lấy được hạn mức. Bạn thử lại sau nhé.' };
       }
       const fmt = (v: unknown) => {
         const n = num(v);
         return Number.isInteger(n) ? String(n) : n.toFixed(1);
       };
-      const wfh = `${fmt(d.wfhWeekUsed)}/${fmt(d.wfhMax)} ngày`;
-      const late = `${fmt(d.lateUsed)}/${fmt(d.lateMax)} lần`;
-      const adjust = `${fmt(d.adjustUsed)}/${fmt(d.adjustMax)} lần`;
+      const weekLabel =
+        d.weekStart && d.weekEnd ? ` (${formatShortDate(d.weekStart)}–${formatShortDate(d.weekEnd)})` : '';
+      const wfhUsed = fmt(d.wfhWeekUsed), wfhMax = fmt(d.wfhMax), wfhRem = fmt(d.wfhRemaining);
+      const lateUsed = fmt(d.lateUsed), lateMax = fmt(d.lateMax), lateRem = fmt(d.lateRemaining);
+      const adjUsed = fmt(d.adjustUsed), adjMax = fmt(d.adjustMax), adjRem = fmt(d.adjustRemaining);
       let text: string;
-      if (scope === 'WFH') text = `Tuần này bạn đã đăng ký WFH ${wfh}.`;
-      else if (scope === 'LATE_EARLY') text = `Tháng này bạn đã gửi ${late} đơn đi muộn/về sớm.`;
-      else if (scope === 'ADJUST') text = `Tháng này bạn đã dùng ${adjust} bổ sung chấm công.`;
-      else
-        text = `Tuần này bạn đã đăng ký WFH ${wfh}. Tháng này: đi muộn/về sớm ${late}, bổ sung chấm công ${adjust}.`;
+      if (scope === 'WFH') {
+        text = remainingOnly
+          ? `Tuần này${weekLabel} bạn còn được WFH ${wfhRem} ngày (đã dùng ${wfhUsed}/${wfhMax}).`
+          : `Tuần này${weekLabel} bạn đã WFH ${wfhUsed}/${wfhMax} ngày — còn được WFH ${wfhRem} ngày nữa.`;
+      } else if (scope === 'LATE_EARLY') {
+        text = remainingOnly
+          ? `Tháng này bạn còn được ${lateRem} lần đi muộn/về sớm (đã dùng ${lateUsed}/${lateMax}).`
+          : `Tháng này bạn đã dùng ${lateUsed}/${lateMax} lần đi muộn/về sớm — còn được ${lateRem} lần.`;
+      } else if (scope === 'ADJUST') {
+        text = remainingOnly
+          ? `Tháng này bạn còn được ${adjRem} lần bổ sung chấm công (đã gửi ${adjUsed}/${adjMax}).`
+          : `Tháng này bạn đã gửi ${adjUsed}/${adjMax} đơn bổ sung chấm công — còn được ${adjRem} lần.`;
+      } else {
+        text =
+          `Tuần này${weekLabel} bạn đã WFH ${wfhUsed}/${wfhMax} ngày (còn ${wfhRem}). ` +
+          `Tháng này: đi muộn/về sớm ${lateUsed}/${lateMax} lần (còn ${lateRem}); ` +
+          `bổ sung chấm công ${adjUsed}/${adjMax} lần (còn ${adjRem}).`;
+      }
       return { text, link: { href: '/attendance/requests', label: 'Mở Đơn của tôi' }, label: 'Hạn mức' };
     } catch {
-      return { text: 'Mình chưa lấy được hạn mức đã dùng — kiểm tra kết nối giúp mình nhé.' };
+      return { text: 'Mình chưa lấy được hạn mức — kiểm tra kết nối giúp mình nhé.' };
     }
   }, []);
 
@@ -605,6 +671,12 @@ export const AssistantSheet: React.FC = () => {
           return;
         }
 
+        // LLM chỉ chọn rule_key (POLICY_RULES) → tra quy chế grounded qua endpoint policy.
+        if (res.ok && (data?.intent === 'POLICY_RULES' || (Array.isArray(data?.ruleKeys) && data.ruleKeys.length))) {
+          deliver(await actPolicy(text));
+          return;
+        }
+
         // Chuẩn hoá danh sách intent (mới: intents[]; cũ: intent đơn).
         const plan: { intent: string; month?: string; quota?: string }[] =
           Array.isArray(data?.intents) && data.intents.length
@@ -647,7 +719,7 @@ export const AssistantSheet: React.FC = () => {
         setThinking(false);
       }
     },
-    [actLeave, collectRead, composeReply, deliver, push, speak],
+    [actLeave, actPolicy, collectRead, composeReply, deliver, push, speak],
   );
 
   const runCommand = useCallback(
@@ -679,7 +751,7 @@ export const AssistantSheet: React.FC = () => {
         deliver(await actMyShift());
       } else if (parsed.intent === 'MY_QUOTA') {
         push('user', text);
-        deliver(await actQuota(parsed.quota ?? 'ALL'));
+        deliver(await actQuota(parsed.quota ?? 'ALL', Boolean(parsed.remaining)));
       } else if (parsed.intent === 'MY_TIMESHEET') {
         push('user', text);
         deliver(await actMyTimesheet(parsed.month));
@@ -871,7 +943,7 @@ export const AssistantSheet: React.FC = () => {
             </div>
 
             {/* Hội thoại */}
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+            <div role="log" aria-live="polite" aria-relevant="additions" className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
               {messages.map((m) => (
                 <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                   <div
@@ -1030,6 +1102,7 @@ export const AssistantSheet: React.FC = () => {
             <div className="flex items-center gap-2 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-2.5">
               <input
                 type="text"
+                aria-label="Nhập lệnh cho trợ lý ảo"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {

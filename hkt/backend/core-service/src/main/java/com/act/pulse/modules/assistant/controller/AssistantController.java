@@ -10,6 +10,7 @@ import com.act.pulse.modules.assistant.service.AssistantLlmService;
 import com.act.pulse.modules.assistant.service.AssistantPolicyService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,21 +41,21 @@ public class AssistantController {
 
     @PostMapping("/assistant/parse-intent")
     @Operation(summary = "Phân loại câu lệnh chưa nhận diện bằng LLM (schema chặt, không văn bản tự do)")
-    public ApiResponse<AssistantParseResponse> parseIntent(@RequestBody AssistantParseRequest request) {
+    public ApiResponse<AssistantParseResponse> parseIntent(@Valid @RequestBody AssistantParseRequest request) {
         ensureAssistantEnabled();
         return ApiResponse.ok(assistantLlmService.parse(CurrentUser.userId(), request.getText()), "OK");
     }
 
     @PostMapping("/assistant/policy")
     @Operation(summary = "Tra quy chế/nội quy (grounded từ Rule Engine, không dùng LLM để trả lời)")
-    public ApiResponse<Map<String, Object>> policy(@RequestBody AssistantParseRequest request) {
+    public ApiResponse<Map<String, Object>> policy(@Valid @RequestBody AssistantParseRequest request) {
         ensureAssistantEnabled();
         return ApiResponse.ok(assistantPolicyService.lookup(request.getText()), "OK");
     }
 
     @PostMapping("/assistant/compose")
     @Operation(summary = "Tổng hợp câu trả lời từ dữ liệu client đã lấy (LLM grounded, không thêm số liệu mới)")
-    public ApiResponse<Map<String, Object>> compose(@RequestBody AssistantComposeRequest request) {
+    public ApiResponse<Map<String, Object>> compose(@Valid @RequestBody AssistantComposeRequest request) {
         ensureAssistantEnabled();
         String reply = assistantLlmService.compose(
                 CurrentUser.userId(), request.getQuestion(), request.getSnippets());

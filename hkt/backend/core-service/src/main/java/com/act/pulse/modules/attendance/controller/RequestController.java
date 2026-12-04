@@ -301,7 +301,8 @@ public class RequestController {
                     .filter(r -> r.getWorkDate() != null && r.getWorkDate().getMonth() == workDate.getMonth()
                             && r.getWorkDate().getYear() == workDate.getYear())
                     .count();
-            if (monthly >= 5) throw new RuntimeException("Đã dùng đủ 5 lần bổ sung công trong tháng");
+            int makeupMax = ruleService.getInt("makeup", "max_count", 5);
+            if (monthly >= makeupMax) throw new RuntimeException("Đã dùng đủ " + makeupMax + " lần bổ sung công trong tháng");
             int deadlineDays = ruleService.getInt("makeup", "deadline_working_days", 3);
             if (!Boolean.TRUE.equals(body.getDraft()) && workDate.isAfter(LocalDate.now())) {
                 throw new RuntimeException("Bổ sung chấm công chỉ áp dụng cho hôm nay hoặc ngày đã qua");
@@ -378,14 +379,22 @@ public class RequestController {
             if ("ADJUST".equals(r.getRequestType()) && sameMonth) adjustUsed++;
             if ("WFH".equals(r.getRequestType())) wfhWeekUsed += wfhDaysInRange(r, weekStart, weekEnd);
         }
+        int lateMax = ruleService.getInt("late_early", "max_count", 2);
+        int adjustMax = ruleService.getInt("makeup", "max_count", 5);
+        int wfhMax = ruleService.getInt("wfh", "max_count", 2);
         Map<String, Object> out = new HashMap<>();
         out.put("lateUsed", lateUsed);
-        out.put("lateMax", ruleService.getInt("late_early", "max_count", 2));
+        out.put("lateMax", lateMax);
+        out.put("lateRemaining", Math.max(0L, (long) lateMax - lateUsed));
         out.put("adjustUsed", adjustUsed);
-        out.put("adjustMax", ruleService.getInt("makeup", "max_count", 5));
+        out.put("adjustMax", adjustMax);
+        out.put("adjustRemaining", Math.max(0L, (long) adjustMax - adjustUsed));
         out.put("wfhWeekUsed", wfhWeekUsed);
-        out.put("wfhMax", ruleService.getInt("wfh", "max_count", 2));
+        out.put("wfhMax", wfhMax);
+        out.put("wfhRemaining", Math.max(0.0, (double) wfhMax - wfhWeekUsed));
         out.put("weekStart", weekStart.toString());
+        out.put("weekEnd", weekEnd.toString());
+        out.put("month", today.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM")));
         return ApiResponse.ok(out, "Quota của tôi");
     }
 

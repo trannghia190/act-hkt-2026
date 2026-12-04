@@ -47,6 +47,8 @@ export interface ParsedCommand {
   month?: string;
   /** Phạm vi quota cho intent MY_QUOTA. */
   quota?: QuotaScope;
+  /** Câu hỏi hướng tới "còn lại bao nhiêu" (khác với "đã dùng bao nhiêu") cho MY_QUOTA. */
+  remaining?: boolean;
 }
 
 /** Bỏ dấu tiếng Việt (kể cả đ/Đ vì NFD không tách được) để so khớp từ khoá bền hơn. */
@@ -126,8 +128,14 @@ export function parseDate(text: string, base: Date = new Date()): Date {
 }
 
 function parseLeaveType(t: string): string {
+  // Thứ tự cụ thể → chung, để "nghỉ bù"/"không lương"… không bị nhầm thành phép năm.
   if (/\b(om|benh|sick)\b/.test(t)) return 'S';
+  if (/\b(vo sinh|co vo sinh)\b/.test(t)) return 'PL';
   if (/\b(thai san)\b/.test(t)) return 'ML';
+  if (/\b(khong luong|khong huong luong)\b/.test(t)) return 'UP';
+  if (/\b(hieu hi)\b/.test(t)) return 'HIEU';
+  if (/\b(tang gia|tang le)\b/.test(t)) return 'TANG';
+  if (/\b(nghi bu|nghi den bu)\b/.test(t)) return 'RO';
   if (/\b(viec rieng|rieng)\b/.test(t)) return 'CL';
   if (/\b(nghi le|le tet|nghi le tet)\b/.test(t)) return 'NL';
   // "phép", "phép năm", "annual" và mặc định
@@ -142,11 +150,70 @@ function defaultReason(leaveType: string): string {
       return 'Việc riêng';
     case 'ML':
       return 'Nghỉ thai sản';
+    case 'PL':
+      return 'Nghỉ khi có vợ sinh';
     case 'NL':
       return 'Nghỉ lễ, tết';
+    case 'RO':
+      return 'Nghỉ bù';
+    case 'UP':
+      return 'Nghỉ không lương';
+    case 'HIEU':
+      return 'Hiếu hỉ';
+    case 'TANG':
+      return 'Tang gia';
     default:
       return 'Việc cá nhân';
   }
+}
+
+/** Dựng Date từ bộ ba dd/mm/(yy) — null nếu không hợp lệ. */
+function dateFromParts(ddRaw: string, mmRaw: string, yyRaw: string | undefined, base: Date = new Date()): Date | null {
+  const dd = Number(ddRaw);
+  const mm = Number(mmRaw);
+  let yy = yyRaw ? Number(yyRaw) : base.getFullYear();
+  if (yy < 100) yy += 2000;
+  const d = new Date(yy, mm - 1, dd);
+  if (!isNaN(d.getTime()) && d.getDate() === dd && d.getMonth() === mm - 1) return d;
+  return null;
+}
+
+/** Ngày làm việc cuối của chuỗi `count` ngày làm việc bắt đầu từ `start` (T2–T6). */
+function endOfWorkingDays(start: Date, count: number): Date {
+  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  let remaining = Math.max(1, count);
+  const isWork = (x: Date) => x.getDay() !== 0 && x.getDay() !== 6;
+  // Nếu ngày bắt đầu rơi vào cuối tuần, đếm từ ngày làm việc kế tiếp.
+  while (true) {
+    if (isWork(d)) {
+      remaining -= 1;
+      if (remaining === 0) return d;
+    }
+    d.setDate(d.getDate() + 1);
+  }
+}
+
+/**
+ * Khoảng ngày nghỉ: ưu tiên "từ 25/12 đến 27/12", rồi "N ngày (làm việc)", rồi 1 ngày.
+ * Số đứng TRƯỚC chữ "ngày" = số lượng ngày; "ngày 25" = ngày trong tháng (không nhầm).
+ */
+function parseDateRange(raw: string): { start: Date; end: Date } {
+  const t = stripDiacritics(raw).toLowerCase().replace(/\s+/g, ' ');
+  const range = t.match(
+    /(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{2,4}))?\s*(?:den|toi|->|→|\bto\b)\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{2,4}))?/,
+  );
+  if (range) {
+    const s = dateFromParts(range[1], range[2], range[3]);
+    const e = dateFromParts(range[4], range[5], range[6]);
+    if (s && e && e.getTime() >= s.getTime()) return { start: s, end: e };
+  }
+  const start = parseDate(raw);
+  const count = t.match(/(\d{1,3})\s*ngay\b/);
+  if (count) {
+    const n = Number(count[1]);
+    if (n >= 1 && n <= 60) return { start, end: endOfWorkingDays(start, n) };
+  }
+  return { start, end: start };
 }
 
 function parseLeave(raw: string): ParsedLeave {
@@ -156,11 +223,13 @@ function parseLeave(raw: string): ParsedLeave {
     ? 'AFTERNOON'
     : 'MORNING';
   const leaveType = parseLeaveType(t);
-  const d = parseDate(raw);
-  const startDate = toLocalIso(d);
+  const { start, end } = parseDateRange(raw);
+  const startDate = toLocalIso(start);
+  // Nghỉ nửa ngày chỉ có 1 ngày.
+  const endDate = halfDay ? startDate : toLocalIso(end);
   return {
     startDate,
-    endDate: startDate,
+    endDate,
     halfDay,
     halfDayPeriod,
     leaveType,
@@ -210,16 +279,19 @@ export function parseCommand(raw: string): ParsedCommand {
     /(wfh|lam viec tu xa|di muon|ve som|bo sung cong)/.test(t),
     /(bang cong|timesheet|lich cong)/.test(t),
     /(lich nhom|lich team)/.test(t),
+    /ca lam/.test(t),
+    /(nghi phep|nghi om|nghi le|nghi bu)/.test(t),
   ].filter(Boolean).length;
   if (hasConjunction && topicCount >= 2) return { intent: 'HELP', raw: text };
 
   // 1) Hỏi phép còn lại — phải có "phép" + một cụm hỏi số lượng
   const isPolicyLike = /(quy dinh|quy che|noi quy|chinh sach|bao truoc|ban kinh|gio lam viec|gio vao ca|gio tan ca)/.test(t);
+  const mentionsLeaveFund = /phep/.test(t) || /(ngay nghi|nghi con|con nghi|so ngay nghi)/.test(t);
+  const asksCount = /(bao nhieu|con may|may ngay|con lai|so du|con khong|het phep|con bao nhieu)/.test(t);
   const isBalance =
-    /phep/.test(t) &&
+    mentionsLeaveFund &&
     !isPolicyLike &&
-    (/(bao nhieu|con may|may ngay|con lai|so du|con khong|het phep)/.test(t) ||
-      /phep con|con phep|phep nam con/.test(t));
+    (asksCount || /phep con|con phep|phep nam con|nghi con|con nghi/.test(t));
   if (isBalance) return { intent: 'BALANCE', raw: text };
 
   // 2) Tra cứu (rule-first — chạy KHÔNG cần LLM; dữ liệu lấy từ endpoint có sẵn)
@@ -249,11 +321,18 @@ export function parseCommand(raw: string): ParsedCommand {
     /(bao nhieu|may (ngay|lan|luot)|da (dang ky|lam|gui|su dung|dung)|con (may|bao nhieu|luot)|han muc|toi da|muc toi da|het luot|nhu the nao|ra sao|tinh hinh)/.test(t);
   if (quotaTopics.length > 0 && askingCount) {
     const quota: QuotaScope = quotaTopics.length > 1 ? 'ALL' : quotaTopics[0];
-    return { intent: 'MY_QUOTA', raw: text, quota };
+    const remaining = /\bcon\b/.test(t) && /(duoc|the|lai|may|bao nhieu|luot|ngay)/.test(t);
+    return { intent: 'MY_QUOTA', raw: text, quota, remaining };
   }
 
+  // 2c) Câu HỎI về quy định một loại nghỉ (không phải tạo đơn) → tra quy chế.
+  const asksLeaveRule =
+    /(nghi om|nghi le|thai san|nghi khong luong|hieu hi|tang gia|nghi bu|vo sinh|viec rieng)/.test(t) &&
+    /(nhu the nao|ra sao|quy dinh|dieu kien|can gi|bao lau|the nao|chinh sach|toi da|han nop|may ngay|bao nhieu ngay)/.test(t);
+  if (asksLeaveRule) return withMonth('POLICY');
+
   // 3) Tạo đơn nghỉ phép
-  const isLeave = /(tao don|xin nghi|lam don|gui don|tao yeu cau|dang ky nghi|xin phep|nghi phep|nghi om|nghi bu|nghi hom nay|nghi ngay|nghi sang|nghi chieu|nghi nua ngay|nghi that|don nghi)/.test(t);
+  const isLeave = /(tao don|xin nghi|lam don|gui don|tao yeu cau|dang ky nghi|xin phep|nghi phep|nghi om|nghi bu|nghi le|nghi khong luong|nghi thai san|nghi vo sinh|hieu hi|tang gia|nghi hom nay|nghi ngay|nghi sang|nghi chieu|nghi nua ngay|nghi that|don nghi)/.test(t);
   if (isLeave) {
     return { intent: 'LEAVE', raw: text, leave: parseLeave(text) };
   }

@@ -1,0 +1,62 @@
+/**
+ * Kiểm chứng nhanh bộ phân loại câu lệnh (chạy bằng Node có hỗ trợ TS strip-types):
+ *   node src/modules/attendance/assistant/intent.check.mjs
+ * Không phải test framework — chỉ assert để bắt hồi quy intent.
+ */
+import { parseCommand, workingDaysBetween } from './intent.ts';
+
+const results = [];
+const check = (name, actual, expected) => {
+  const ok = actual === expected;
+  results.push({ ok, name, actual, expected });
+};
+const checkTruthy = (name, cond, detail = '') => {
+  results.push({ ok: Boolean(cond), name, actual: detail, expected: 'truthy' });
+};
+
+check('phép còn lại', parseCommand('phép còn lại bao nhiêu').intent, 'BALANCE');
+check('còn bao nhiêu ngày nghỉ', parseCommand('tôi còn bao nhiêu ngày nghỉ').intent, 'BALANCE');
+
+const leave3 = parseCommand('xin phép nghỉ 3 ngày');
+check('nghỉ 3 ngày → LEAVE', leave3.intent, 'LEAVE');
+checkTruthy(
+  'nghỉ 3 ngày → 3 ngày làm việc',
+  leave3.leave && workingDaysBetween(leave3.leave.startDate, leave3.leave.endDate) === 3,
+  leave3.leave ? `${leave3.leave.startDate}..${leave3.leave.endDate}` : 'no leave',
+);
+
+const range = parseCommand('nghỉ phép từ 25/12 đến 27/12');
+check('khoảng ngày → LEAVE', range.intent, 'LEAVE');
+checkTruthy(
+  'khoảng 25/12→27/12',
+  !!range.leave && range.leave.startDate.endsWith('-12-25') && range.leave.endDate.endsWith('-12-27'),
+  range.leave ? `${range.leave.startDate}..${range.leave.endDate}` : 'no leave',
+);
+
+check('nghỉ bù → LEAVE', parseCommand('nghỉ bù ngày mai').intent, 'LEAVE');
+check('nghỉ bù → mã RO', parseCommand('nghỉ bù ngày mai').leave?.leaveType, 'RO');
+check('nghỉ không lương → mã UP', parseCommand('nghỉ không lương ngày mai').leave?.leaveType, 'UP');
+
+const wfhQ = parseCommand('wfh tuần này mấy ngày');
+check('wfh tuần này → MY_QUOTA', wfhQ.intent, 'MY_QUOTA');
+check('wfh → quota WFH', wfhQ.quota, 'WFH');
+
+const wfhRemain = parseCommand('còn WFH được mấy ngày');
+check('còn WFH → MY_QUOTA', wfhRemain.intent, 'MY_QUOTA');
+checkTruthy('còn WFH → remaining=true', wfhRemain.remaining === true, String(wfhRemain.remaining));
+
+check('đi muộn tháng này → LATE_EARLY', parseCommand('tháng này đi muộn mấy lần').quota, 'LATE_EARLY');
+check('quy định nghỉ ốm → POLICY', parseCommand('quy định nghỉ ốm như thế nào').intent, 'POLICY');
+check('ca làm + lịch nhóm → HELP', parseCommand('ca làm của tôi và lịch nhóm').intent, 'HELP');
+
+let failed = 0;
+for (const r of results) {
+  if (!r.ok) {
+    failed += 1;
+    console.error(`✗ ${r.name}: got=${r.actual} expected=${r.expected}`);
+  } else {
+    console.log(`✓ ${r.name}`);
+  }
+}
+console.log(`\n${results.length - failed}/${results.length} passed`);
+if (failed > 0) process.exit(1);

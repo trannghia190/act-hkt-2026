@@ -27,7 +27,7 @@ Mỗi quy định được lưu thành **nhiều phiên bản nối tiếp**. M�
 | Trường | Ý nghĩa | Ràng buộc / giá trị |
 |---|---|---|
 | `id` | Định danh phiên bản | Khóa chính |
-| `rule_key` | Quy định mà phiên bản này thuộc về | Bắt buộc · trỏ tới 1 trong **13 quy định** trong catalog |
+| `rule_key` | Quy định mà phiên bản này thuộc về | Bắt buộc · trỏ tới 1 trong **14 quy định** trong catalog |
 | `scope_type` | Phạm vi áp dụng của phiên bản | `global` — mọi quy định trong catalog đều chỉ áp dụng cho **toàn công ty** |
 | `scope_ref_id` | Đối tượng cụ thể trong phạm vi (phòng ban / chức danh / ca) | Để trống — quy định luôn áp dụng toàn công ty |
 | `value` | Bộ giá trị của quy định tại phiên bản này | Đầy đủ các trường của quy định tương ứng |
@@ -53,7 +53,7 @@ Mỗi quy định được lưu thành **nhiều phiên bản nối tiếp**. M�
 
 ## 3. Catalog — nguồn sự thật duy nhất
 
-Catalog là **danh sách 13 quy định** mà toàn bộ hệ thống đọc. Mỗi quy định mô tả:
+Catalog là **danh sách 14 quy định** mà toàn bộ hệ thống đọc. Mỗi quy định mô tả:
 
 | Thuộc tính | Ý nghĩa |
 |---|---|
@@ -86,7 +86,7 @@ Mỗi trường cấu hình (`fields`) mô tả:
 
 ### 3.1. Danh sách quy định (13 rule)
 
-Catalog gồm **13 quy định**, chia theo 4 nhóm nghiệp vụ: **Đơn từ** (4), **Chấm công & bảng công** (2), **Nghỉ phép** (5), **Dùng chung & Thông báo** (2).
+Catalog gồm **14 quy định**, chia theo 4 nhóm nghiệp vụ: **Đơn từ** (5), **Chấm công & bảng công** (2), **Nghỉ phép** (5), **Dùng chung & Thông báo** (2).
 
 #### Nhóm "Đơn từ"
 
@@ -382,6 +382,25 @@ Catalog gồm **13 quy định**, chia theo 4 nhóm nghiệp vụ: **Đơn từ*
 | Giá trị mặc định (`default_value`) | `enabled` = Bật · `full_until` = 01/04 · `partial_until` = 01/07 · `partial_days` = 5 · `expire_on` = 01/07 · `manual_exempt` = Bật |
 | Câu thông báo (`policy_template`) | "Phép năm chưa dùng của bạn được chuyển sang năm sau. Bạn dùng được **toàn bộ** phép tồn đến **01/04**, sau đó chỉ còn **5 ngày**, và từ **01/07** phép tồn của năm trước bằng 0." |
 
+##### 3.1.14 · Nhóm có bước HR duyệt thêm — `hr_approval`
+
+| Thuộc tính | Nội dung |
+|---|---|
+| Nhóm nghiệp vụ (`domain`) | `requests` |
+| Danh mục (`category`) | Đơn từ |
+| Phạm vi áp dụng (`allowed_scopes`) | Toàn công ty |
+| Mô tả (`description`) | Chỉ đơn đi muộn / bổ sung công / WFH của một số nhóm mới qua bước HR duyệt thêm; nghỉ phép KHÔNG chuyển HR. |
+
+| Trường | Nhãn hiển thị | Kiểu | Giá trị mặc định | Ràng buộc | Mô tả |
+|---|---|---|---|---|---|
+| `teams` | Nhóm có bước HR duyệt thêm | Danh sách | `CA`, `Mobile` | — | Mã nhóm bắt buộc Leader duyệt rồi tới HR duyệt. |
+| `request_types` | Loại đơn phải qua HR | Danh sách | `LATE_EARLY`, `ADJUST`, `WFH` | — | Các loại đơn áp dụng bước HR duyệt thêm. |
+
+| Thuộc tính | Nội dung |
+|---|---|
+| Giá trị mặc định (`default_value`) | `teams` = CA, Mobile · `request_types` = LATE_EARLY, ADJUST, WFH |
+| Câu thông báo (`policy_template`) | "Đơn **{request_types}** của nhóm **{teams}** phải qua bước HR duyệt thêm." |
+
 #### Nhóm "OKR"
 
 ### 3.2. Bảng đối chiếu với quyết định của HR (Mục 7)
@@ -661,7 +680,7 @@ ghi đè của đơn (tầng 3). Ba rule `leave_*` ở trên đều cộng/trừ
 
 ## 8. Acceptance criteria
 
-- [ ] HR mở màn hình Cấu hình → thấy **tất cả 13 quy định** với giá trị hiện tại bằng ngôn ngữ tự nhiên
+- [ ] HR mở màn hình Cấu hình → thấy **tất cả 14 quy định** với giá trị hiện tại bằng ngôn ngữ tự nhiên
 - [ ] Sửa 1 quy định → form đúng kiểu field theo catalog (số có đơn vị, boolean có switch, select có option)
 - [ ] Field ẩn/hiện động theo `visible_when` không reload trang
 - [ ] Mọi quy định **chỉ áp dụng cho toàn công ty** — không có ô chọn phạm vi trong form, không có ghi đè theo phòng ban / chức danh / ca
