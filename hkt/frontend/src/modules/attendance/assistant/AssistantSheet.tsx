@@ -731,6 +731,32 @@ export const AssistantSheet: React.FC = () => {
     return { text: fallbackText, link, label: 'Tổng hợp' };
   }, []);
 
+  // Agent read-only: LLM chọn tool trong catalog server để trả lời tính năng chưa có intent.
+  // Chỉ chấp nhận khi LLM THỰC SỰ gọi tool (toolsUsed>0) — tránh trả lời lan man.
+  const actAgent = useCallback(
+    async (text: string): Promise<boolean> => {
+      try {
+        const res = await fetch('/api/v1/assistant/chat', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ text }),
+        });
+        const j = await res.json().catch(() => ({}));
+        const d = j?.data;
+        const answer = typeof d?.answer === 'string' ? d.answer.trim() : '';
+        const toolsUsed: string[] = Array.isArray(d?.toolsUsed) ? d.toolsUsed : [];
+        if (res.ok && answer && toolsUsed.length > 0) {
+          deliver({ text: answer, label: 'Tổng hợp' });
+          return true;
+        }
+      } catch {
+        /* rơi về luồng intent cũ */
+      }
+      return false;
+    },
+    [deliver],
+  );
+
   // Rule không nhận ra → hỏi backend (fallback LLM, schema chặt). LLM chọn các nguồn cần
   // query (1..n intent) + tham số; dữ liệu do client lấy từ endpoint có sẵn. Nhiều nguồn thì
   // LLM tổng hợp câu trả lời từ dữ liệu đã lấy (không bịa số). Ngoài phạm vi → câu TỪ CHỐI.
@@ -740,6 +766,8 @@ export const AssistantSheet: React.FC = () => {
         'Mình chưa hiểu ý này. Bạn thử: “phép còn lại”, “WFH tuần này mấy ngày”, “tháng này đi muộn mấy lần”, “bảng công tháng này”, “quy định nghỉ phép” — hoặc bấm gợi ý bên dưới.';
       setThinking(true);
       try {
+        // Ưu tiên agent tool read-only cho tính năng chưa có intent riêng.
+        if (await actAgent(text)) return;
         const res = await fetch('/api/v1/assistant/parse-intent', {
           method: 'POST',
           headers: authHeaders(),
@@ -809,7 +837,7 @@ export const AssistantSheet: React.FC = () => {
         setThinking(false);
       }
     },
-    [actLeave, actPolicy, collectRead, composeReply, deliver, push, speak],
+    [actAgent, actLeave, actPolicy, collectRead, composeReply, deliver, push, speak],
   );
 
   // ── Hành động HÀNG LOẠT cho quản lý/HR (duyệt / từ chối toàn bộ hộp duyệt) ──

@@ -5,6 +5,7 @@ import com.act.pulse.common.security.CurrentUser;
 import com.act.pulse.modules.assistant.dto.AssistantComposeRequest;
 import com.act.pulse.modules.assistant.dto.AssistantParseRequest;
 import com.act.pulse.modules.assistant.dto.AssistantParseResponse;
+import com.act.pulse.modules.assistant.service.AssistantAgentService;
 import com.act.pulse.modules.assistant.service.AssistantFeatureService;
 import com.act.pulse.modules.assistant.service.AssistantLlmService;
 import com.act.pulse.modules.assistant.service.AssistantPolicyService;
@@ -32,6 +33,7 @@ public class AssistantController {
     private final AssistantLlmService assistantLlmService;
     private final AssistantPolicyService assistantPolicyService;
     private final AssistantFeatureService assistantFeatureService;
+    private final AssistantAgentService assistantAgentService;
 
     @GetMapping("/assistant/features")
     @Operation(summary = "Cờ tính năng trợ lý ảo cho client (mọi người dùng đã đăng nhập)")
@@ -63,6 +65,13 @@ public class AssistantController {
         out.put("reply", reply);
         out.put("usedLlm", reply != null);
         return ApiResponse.ok(out, "OK");
+    }
+
+    @PostMapping("/assistant/chat")
+    @Operation(summary = "Trả lời câu hỏi bằng tool read-only (LLM chọn tool, server thực thi — không thao tác ghi)")
+    public ApiResponse<Map<String, Object>> chat(@Valid @RequestBody AssistantParseRequest request) {
+        ensureAssistantEnabled();
+        return ApiResponse.ok(assistantAgentService.ask(CurrentUser.userId(), request.getText()), "OK");
     }
 
     /** Chặn toàn bộ API trợ lý khi HR/Admin đã tắt tính năng thử nghiệm. */

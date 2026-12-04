@@ -844,6 +844,8 @@ Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ l
 
 **Quản lý / HR — duyệt hoặc từ chối hàng loạt:** *"duyệt tất cả đơn đang chờ"* · *"hủy tất cả đơn"*. Trợ lý liệt kê **số đơn đang chờ theo loại** trong hộp duyệt của bạn và dựng **thẻ xác nhận**; **chỉ thực hiện khi bạn bấm Xác nhận**. Với "hủy/từ chối" phải nhập **lý do** (gửi tới nhân viên). Trợ lý xử lý từng đơn và báo số thành công / lỗi.
 
+**Câu hỏi ngoài các mẫu trên:** trợ lý có thể tự chọn nguồn dữ liệu phù hợp (chỉ đọc) để trả lời — ví dụ trạng thái chấm công hôm nay, ca làm, bảng công theo tháng, danh mục loại nghỉ… Dữ liệu luôn là của chính bạn và trợ lý **không thực hiện thao tác ghi**.
+
 **Khi trợ lý chưa hiểu ý bạn**, nó sẽ gợi ý lại các mẫu câu trên.
 
 > ⚠️ **Tính năng này đang thử nghiệm** và do HR bật/tắt trong *Cấu hình hệ thống*. Nếu không thấy nút trợ lý, hãy liên hệ HR.

@@ -194,6 +194,47 @@ public class AssistantLlmService {
         }
     }
 
+    // ── Tool calling (agent read-only) ──────────────────────────────────────
+
+    public record ToolCall(String id, String name, String arguments) { }
+
+    public record ToolChatResult(JsonNode message, String content, List<ToolCall> toolCalls) { }
+
+    /**
+     * Một lượt gọi LLM ở chế độ function-calling: gửi messages + tools, nhận message
+     * (có thể chứa tool_calls). Caller (agent) chạy tool rồi gọi lại với kết quả.
+     */
+    public ToolChatResult chatWithTools(LlmConfig cfg, List<Map<String, Object>> messages,
+                                        List<Map<String, Object>> tools) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", cfg.model());
+        body.put("temperature", 0.1);
+        body.put("messages", messages);
+        if (tools != null && !tools.isEmpty()) {
+            body.put("tools", tools);
+            body.put("tool_choice", "auto");
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(cfg.apiKey());
+        ResponseEntity<String> resp = restTemplateFor((int) cfg.timeoutSeconds())
+                .postForEntity(chatCompletionsUrl(cfg.baseUrl()), new HttpEntity<>(body, headers), String.class);
+        JsonNode root = objectMapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+        JsonNode msg = root.path("choices").path(0).path("message");
+        String content = msg.path("content").asText("");
+        List<ToolCall> calls = new ArrayList<>();
+        JsonNode tc = msg.path("tool_calls");
+        if (tc.isArray()) {
+            for (JsonNode c : tc) {
+                calls.add(new ToolCall(
+                        c.path("id").asText(""),
+                        c.path("function").path("name").asText(""),
+                        c.path("function").path("arguments").asText("{}")));
+            }
+        }
+        return new ToolChatResult(msg, content, calls);
+    }
+
     // ── Prompt ───────────────────────────────────────────────────────────────
 
     /** Mã các loại nghỉ đang active — đưa vào prompt để LLM chọn đúng mã. */
@@ -493,7 +534,7 @@ public class AssistantLlmService {
         });
     }
 
-    private boolean allow(UUID userId) {
+    boolean allow(UUID userId) {
         long now = System.currentTimeMillis();
         pruneIdleUsers(now);
         Deque<Long> q = hits.computeIfAbsent(userId, k -> new ArrayDeque<>());
