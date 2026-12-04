@@ -832,6 +832,8 @@ Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ l
 - *"bảng công tháng này"* · *"ca làm của tôi"*
 - *"quy định nghỉ ốm như thế nào"* · *"bán kính chấm công là bao nhiêu"*
 
+**Không nhớ câu lệnh?** Hỏi *"bạn có thể làm gì"* (hoặc *"hướng dẫn"*, *"các câu lệnh mẫu"*) — trợ lý liệt kê đầy đủ các nhóm khả năng kèm câu mẫu, theo đúng vai trò của bạn (nhân viên / quản lý / HR).
+
 **Hạn mức của bạn** (WFH tuần này, đi muộn, bổ sung công) luôn trả về **số đã dùng / tối đa / còn lại** theo tuần và tháng hiện tại — khớp với thẻ số liệu ở trang *Đơn của tôi*.
 
 **Quy định & quy chế** được trả lời bằng **giá trị đang áp dụng** (đọc trực tiếp từ Rule Engine, không bịa): hạn mức, hạn nộp, điều kiện từng loại nghỉ (nghỉ ốm, lễ tết, thai sản, nghỉ bù, không lương, hiếu hỉ…), quy định chấm công, kỳ công & khiếu nại.

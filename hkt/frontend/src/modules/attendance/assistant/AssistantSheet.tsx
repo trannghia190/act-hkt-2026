@@ -464,6 +464,46 @@ export const AssistantSheet: React.FC = () => {
     [push, speak],
   );
 
+  // Liệt kê khả năng + câu lệnh mẫu (theo vai trò) — deterministic, không gọi LLM.
+  const actCapabilities = useCallback(() => {
+    const lines: string[] = [
+      'Mình có thể hỗ trợ:',
+      '',
+      'HẠN MỨC & PHÉP',
+      '• "phép còn lại" · "tôi còn bao nhiêu ngày nghỉ"',
+      '• "còn WFH được mấy ngày" · "còn mấy lần bổ sung chấm công"',
+      '• "tháng này đi muộn mấy lần"',
+      '',
+      'QUY CHẾ',
+      '• "quy định nghỉ ốm như thế nào" · "hạn nộp đơn nghỉ phép"',
+      '• "bán kính chấm công bao nhiêu" · "tổng hợp quy định về chấm công"',
+      '• "liệt kê toàn bộ quy định"',
+      '',
+      'TẠO ĐƠN (điền sẵn — bạn xác nhận mới gửi)',
+      '• "nghỉ phép ngày mai" · "nghỉ ốm 2 ngày"',
+      '• "tạo đơn WFH ngày mai" · "đi muộn 20 phút hôm nay"',
+      '• "bổ sung chấm công hôm qua"',
+      '',
+      'TRA CỨU',
+      '• "bảng công tháng này" · "ca làm của tôi" · "hôm nay tôi chấm công chưa"',
+      '• "loại nghỉ của công ty" · "lịch nhóm tuần này" · "ngày lễ năm nay"',
+      '• "thông báo mới" · "việc cần làm" · "OKR của tôi"',
+      '• "đơn của tôi duyệt chưa"',
+    ];
+    if (canBulk) {
+      lines.push(
+        '',
+        'QUẢN LÝ / HR',
+        '• "có đơn nào chờ duyệt không"',
+        '• "duyệt tất cả đơn" · "hủy tất cả đơn" (luôn hỏi xác nhận)',
+        '• "review OKR nhóm tôi"',
+      );
+    }
+    if (isHrLike(user?.role)) lines.push('• "tổng hợp OKR công ty"');
+    push('assistant', lines.join('\n'));
+    speak('Mình có thể tra hạn mức, quy chế, tạo đơn và tra cứu. Xem danh sách câu mẫu trong khung chat nhé.');
+  }, [canBulk, push, speak, user?.role]);
+
   // ── Tra cứu (read-only, dữ liệu từ endpoint có sẵn + phân quyền) ──────────────
 
   const actLeaveTypes = useCallback(async (): Promise<Reply> => {
@@ -1031,6 +1071,9 @@ export const AssistantSheet: React.FC = () => {
         const nameMsg = 'Mình là Tiểu Quyên, trợ lý của bạn.';
         push('assistant', nameMsg);
         speak(nameMsg);
+      } else if (parsed.intent === 'CAPABILITIES') {
+        push('user', text);
+        actCapabilities();
       } else if (parsed.intent === 'BULK_APPROVE') {
         push('user', text);
         await prepareBulk('APPROVE');
@@ -1083,6 +1126,7 @@ export const AssistantSheet: React.FC = () => {
       actLlmFallback,
       actLeave,
       actRequest,
+      actCapabilities,
       prepareBulk,
       actPending,
       actLeaveTypes,
@@ -1301,7 +1345,7 @@ export const AssistantSheet: React.FC = () => {
     if (next && messages.length === 0) {
       push(
         'assistant',
-        'Chào bạn! Giữ nút micro và nói, ví dụ: “phép còn lại”, “tạo đơn WFH ngày mai”, “nghỉ ốm ngày mai”, “bổ sung chấm công hôm qua”.',
+        'Chào bạn! Giữ nút micro và nói, ví dụ: “phép còn lại”, “tạo đơn WFH ngày mai”, “nghỉ ốm ngày mai”, “bổ sung chấm công hôm qua”. Hỏi “bạn có thể làm gì” để xem hướng dẫn.',
       );
     }
   };
@@ -1757,6 +1801,7 @@ export const AssistantSheet: React.FC = () => {
             {/* Gợi ý nhanh */}
             <div className="flex flex-wrap gap-1.5 border-t border-line px-4 pt-2.5">
               {[
+                { label: 'Hướng dẫn', cmd: 'bạn có thể làm gì' },
                 { label: 'Phép còn lại', cmd: 'phép còn lại bao nhiêu' },
                 { label: 'WFH tuần này', cmd: 'wfh tuần này mấy ngày' },
                 { label: 'Đi muộn tháng này', cmd: 'tháng này đi muộn mấy lần' },

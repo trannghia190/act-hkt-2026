@@ -72,6 +72,12 @@ check('tạo đơn nghỉ phép → LEAVE', parseCommand('tạo đơn nghỉ ph�
 // Câu hỏi hạn mức vẫn không bị biến thành tạo đơn
 check('còn mấy lần bổ sung → MY_QUOTA', parseCommand('còn mấy lần bổ sung chấm công').intent, 'MY_QUOTA');
 
+// Hướng dẫn / khả năng
+check('bạn có thể làm gì → CAPABILITIES', parseCommand('bạn có thể làm gì').intent, 'CAPABILITIES');
+check('bạn làm được gì → CAPABILITIES', parseCommand('bạn làm được gì').intent, 'CAPABILITIES');
+check('hướng dẫn sử dụng → CAPABILITIES', parseCommand('hướng dẫn sử dụng').intent, 'CAPABILITIES');
+check('các câu lệnh mẫu → CAPABILITIES', parseCommand('các câu lệnh mẫu').intent, 'CAPABILITIES');
+
 // Hành động hàng loạt (quản lý/HR)
 check('duyệt tất cả đơn → BULK_APPROVE', parseCommand('duyệt tất cả đơn đang chờ').intent, 'BULK_APPROVE');
 check('duyệt hết các đơn → BULK_APPROVE', parseCommand('duyệt hết các đơn').intent, 'BULK_APPROVE');

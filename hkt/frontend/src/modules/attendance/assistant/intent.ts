@@ -28,6 +28,7 @@ export type AssistantIntent =
   | 'BULK_APPROVE'
   | 'BULK_REJECT'
   | 'PENDING'
+  | 'CAPABILITIES'
   | 'HELP';
 
 export type HalfDayPeriod = 'MORNING' | 'AFTERNOON';
@@ -354,6 +355,13 @@ export function parseCommand(raw: string): ParsedCommand {
   const isNameAsk =
     /(ten (gi|la gi|ban|may|cau|em|cua (ban|may|cau|em))|(ban|may|cau|em) ten|(ban|may|cau|em) la ai|who are you)/.test(t);
   if (isNameAsk) return { intent: 'NAME', raw: text };
+
+  // 0) Hỏi "bạn làm được gì" → liệt kê khả năng + câu lệnh mẫu (không cần LLM).
+  const isCapability =
+    /(ban|may|cau|em) (co the|lam duoc|giup duoc|ho tro duoc) (lam )?(gi|nhung gi)/.test(t) ||
+    /(co the|lam duoc|giup duoc) (gi|nhung gi)/.test(t) ||
+    /(huong dan|cach dung|cau lenh mau|lenh mau|cac cau lenh|danh sach chuc nang|tro giup|\bhelp\b)/.test(t);
+  if (isCapability) return { intent: 'CAPABILITIES', raw: text };
 
   // 0a) HÀNH ĐỘNG HÀNG LOẠT cho quản lý/HR — nhận diện sớm để câu "duyệt tất cả đơn
   //     nghỉ phép" không bị nhánh LEAVE/tạo đơn nuốt mất. Phải có từ chỉ "toàn bộ".
