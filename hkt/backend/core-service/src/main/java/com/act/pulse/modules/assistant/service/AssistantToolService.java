@@ -3,10 +3,15 @@ package com.act.pulse.modules.assistant.service;
 import com.act.pulse.modules.attendance.controller.BusinessGapController;
 import com.act.pulse.modules.attendance.controller.LeaveController;
 import com.act.pulse.modules.attendance.controller.RequestController;
+import com.act.pulse.modules.attendance.entity.Holiday;
 import com.act.pulse.modules.attendance.entity.LeaveType;
 import com.act.pulse.modules.attendance.entity.RequestEntity;
+import com.act.pulse.modules.attendance.repository.HolidayRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.service.AttendanceService;
+import com.act.pulse.modules.auth.controller.OrgStructureController;
+import com.act.pulse.modules.auth.controller.TodoController;
+import com.act.pulse.modules.okr.controller.OKRController;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -14,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +48,10 @@ public class AssistantToolService {
     private final BusinessGapController businessGapController;
     private final AttendanceService attendanceService;
     private final RequestRepository requestRepository;
+    private final TodoController todoController;
+    private final OrgStructureController orgStructureController;
+    private final OKRController okrController;
+    private final HolidayRepository holidayRepository;
     private final AssistantPolicyService policyService;
     private final ObjectMapper objectMapper;
 
@@ -77,6 +87,50 @@ public class AssistantToolService {
                 "Danh sách đơn của CHÍNH người dùng (nghỉ phép/WFH/đi muộn/bổ sung công) kèm trạng thái.",
                 objectSchema(reqProps, List.of()),
                 (uid, a) -> listMyRequests(uid, a));
+
+        Map<String, Map<String, Object>> teamProps = new LinkedHashMap<>();
+        teamProps.put("month", stringProp("Tháng dạng YYYY-MM (mặc định tháng hiện tại)."));
+        tool("team_schedule",
+                "Lịch làm việc nhóm (theo quyền xem): ai WFH/nghỉ/đi muộn theo ngày, cảnh báo ngày vắng nhiều.",
+                objectSchema(teamProps, List.of()),
+                (uid, a) -> businessGapController.teamSchedule(normMonth(a), null).getData());
+
+        tool("todo_inbox",
+                "Hộp việc cần làm của CHÍNH người dùng (chờ duyệt, cần xử lý…) kèm độ ưu tiên.",
+                noParams,
+                (uid, a) -> limitRows(todoController.getMyInbox().getData(), 20));
+
+        Map<String, Map<String, Object>> holidayProps = new LinkedHashMap<>();
+        holidayProps.put("year", numberProp("Năm (mặc định năm hiện tại)."));
+        tool("holidays",
+                "Danh sách ngày nghỉ lễ của công ty trong năm (tên + khoảng ngày).",
+                objectSchema(holidayProps, List.of()),
+                (uid, a) -> listHolidays(a));
+
+        Map<String, Map<String, Object>> notifProps = new LinkedHashMap<>();
+        notifProps.put("limit", numberProp("Số thông báo gần nhất (1-20, mặc định 10)."));
+        tool("notifications",
+                "Thông báo gần đây của CHÍNH người dùng (đơn được duyệt/từ chối, nhắc việc…).",
+                objectSchema(notifProps, List.of()),
+                (uid, a) -> listNotifications(a));
+
+        Map<String, Map<String, Object>> okrProps = new LinkedHashMap<>();
+        okrProps.put("year", numberProp("Năm OKR (mặc định năm hiện tại)."));
+        tool("okr_my",
+                "OKR cá nhân của CHÍNH người dùng: tiến độ, điểm 2 nhóm Business/People, việc cần làm.",
+                objectSchema(okrProps, List.of()),
+                (uid, a) -> okrController.getMyOkr(intArg(a, "year")).getData());
+
+        tool("okr_team_review",
+                "Review OKR cả nhóm (quản lý): điểm đề xuất + cảnh báo rủi ro. Trả rỗng nếu bạn không quản lý ai.",
+                objectSchema(okrProps, List.of()),
+                (uid, a) -> limitRows(okrController.teamReview(intArg(a, "year")).getData(), 20));
+
+        tool("okr_hr_summary",
+                "Bảng tổng hợp đánh giá OKR toàn công ty (chỉ HR/Admin).",
+                objectSchema(okrProps, List.of()),
+                Set.of("ADMIN", "HR", "HR_MANAGER", "HR_ADMIN"),
+                (uid, a) -> okrController.getHrSummary(intArg(a, "year"), null).getData());
 
         Map<String, Map<String, Object>> tsProps = new LinkedHashMap<>();
         tsProps.put("month", stringProp("Tháng dạng YYYY-MM (mặc định tháng hiện tại)."));
@@ -231,7 +285,62 @@ public class AssistantToolService {
     // ── registration + schema helpers ───────────────────────────────────────
 
     private void tool(String name, String description, Map<String, Object> params, ToolFn fn) {
-        tools.put(name, new Tool(name, description, params, Set.of(), fn));
+        tool(name, description, params, Set.of(), fn);
+    }
+
+    private void tool(String name, String description, Map<String, Object> params, Set<String> roles, ToolFn fn) {
+        tools.put(name, new Tool(name, description, params, roles == null ? Set.of() : roles, fn));
+    }
+
+    // ── helpers cho tool Phase 2 ────────────────────────────────────────────
+
+    private static Integer intArg(Map<String, Object> args, String key) {
+        Object v = args == null ? null : args.get(key);
+        if (v instanceof Number n) return n.intValue();
+        if (v instanceof String s) {
+            try { return Integer.parseInt(s.trim()); } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private static String normMonth(Map<String, Object> args) {
+        String m = str(args, "month");
+        if (m == null || m.isBlank()) return null;
+        if (!m.matches("\\d{4}-(0[1-9]|1[0-2])")) throw new IllegalArgumentException("month phải có dạng YYYY-MM");
+        return m;
+    }
+
+    private static Object limitRows(Object data, int max) {
+        if (data instanceof List<?> list) {
+            return list.size() > max ? list.subList(0, max) : list;
+        }
+        return data;
+    }
+
+    private Object listHolidays(Map<String, Object> args) {
+        Integer yearArg = intArg(args, "year");
+        int year = yearArg == null ? LocalDate.now().getYear() : yearArg;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Holiday h : holidayRepository.findAll()) {
+            List<String> inYear = new ArrayList<>();
+            for (LocalDate d : h.dates()) {
+                if (d.getYear() == year) inYear.add(d.toString());
+            }
+            if (inYear.isEmpty()) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", h.getName());
+            m.put("dates", inYear);
+            rows.add(m);
+            if (rows.size() >= 50) break;
+        }
+        return Map.of("year", year, "count", rows.size(), "holidays", rows);
+    }
+
+    private Object listNotifications(Map<String, Object> args) {
+        int limit = (int) Math.max(1, Math.min(20, num(args, "limit", 10)));
+        var resp = orgStructureController.getNotifications(0, limit, null, false, null, null, null);
+        var body = resp.getBody();
+        return body == null ? List.of() : limitRows(body.getData(), limit);
     }
 
     private Map<String, Object> objectSchema(Map<String, Map<String, Object>> props, List<String> required) {

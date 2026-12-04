@@ -3,8 +3,12 @@ package com.act.pulse.modules.assistant.service;
 import com.act.pulse.modules.attendance.controller.BusinessGapController;
 import com.act.pulse.modules.attendance.controller.LeaveController;
 import com.act.pulse.modules.attendance.controller.RequestController;
+import com.act.pulse.modules.attendance.repository.HolidayRepository;
 import com.act.pulse.modules.attendance.repository.RequestRepository;
 import com.act.pulse.modules.attendance.service.AttendanceService;
+import com.act.pulse.modules.auth.controller.OrgStructureController;
+import com.act.pulse.modules.auth.controller.TodoController;
+import com.act.pulse.modules.okr.controller.OKRController;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
@@ -26,19 +30,32 @@ class AssistantToolServiceTest {
             mock(BusinessGapController.class),
             mock(AttendanceService.class),
             mock(RequestRepository.class),
+            mock(TodoController.class),
+            mock(OrgStructureController.class),
+            mock(OKRController.class),
+            mock(HolidayRepository.class),
             policyService,
             new ObjectMapper());
 
     @Test
-    void exposesNineReadOnlyTools() {
+    void exposesReadOnlyTools() {
         service.init();
         List<Map<String, Object>> tools = service.openAiTools();
-        assertEquals(9, tools.size());
+        assertEquals(16, tools.size());
         List<String> names = tools.stream()
                 .map(t -> String.valueOf(((Map<?, ?>) t.get("function")).get("name")))
                 .toList();
         assertTrue(names.containsAll(List.of("my_balance", "my_quota", "my_requests", "my_timesheet",
-                "my_shift", "today_status", "leave_types", "policy", "rules_summary")));
+                "my_shift", "today_status", "leave_types", "policy", "rules_summary",
+                "team_schedule", "todo_inbox", "holidays", "notifications",
+                "okr_my", "okr_team_review", "okr_hr_summary")));
+    }
+
+    @Test
+    void hrOnlyToolIsRejectedForEmployeeRole() {
+        service.init();
+        String r = service.execute(null, "EMPLOYEE", "okr_hr_summary", "{}");
+        assertTrue(r.startsWith("ERROR") && r.contains("quyền"), r);
     }
 
     @Test
