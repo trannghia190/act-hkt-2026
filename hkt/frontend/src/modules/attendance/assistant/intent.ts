@@ -25,6 +25,8 @@ export type AssistantIntent =
   | 'WFH'
   | 'LATE_EARLY'
   | 'ADJUST'
+  | 'BULK_APPROVE'
+  | 'BULK_REJECT'
   | 'HELP';
 
 export type HalfDayPeriod = 'MORNING' | 'AFTERNOON';
@@ -69,6 +71,8 @@ export interface ParsedCommand {
   quota?: QuotaScope;
   /** Câu hỏi hướng tới "còn lại bao nhiêu" (khác với "đã dùng bao nhiêu") cho MY_QUOTA. */
   remaining?: boolean;
+  /** Lý do (cho hành động hàng loạt từ chối) — trích từ câu nói nếu có. */
+  reason?: string;
 }
 
 /** Bỏ dấu tiếng Việt (kể cả đ/Đ vì NFD không tách được) để so khớp từ khoá bền hơn. */
@@ -347,6 +351,21 @@ export function parseCommand(raw: string): ParsedCommand {
   const isNameAsk =
     /(ten (gi|la gi|ban|may|cau|em|cua (ban|may|cau|em))|(ban|may|cau|em) ten|(ban|may|cau|em) la ai|who are you)/.test(t);
   if (isNameAsk) return { intent: 'NAME', raw: text };
+
+  // 0a) HÀNH ĐỘNG HÀNG LOẠT cho quản lý/HR — nhận diện sớm để câu "duyệt tất cả đơn
+  //     nghỉ phép" không bị nhánh LEAVE/tạo đơn nuốt mất. Phải có từ chỉ "toàn bộ".
+  const bulkWord = /(tat ca|het|toan bo)/.test(t);
+  const approveVerb = /(duyet|phe duyet|approve)/.test(t);
+  const rejectVerb = /(tu choi|huy|huy bo|reject)/.test(t);
+  const mentionsRequest = /(don|yeu cau|request)/.test(t);
+  const queryish = /(xem|liet ke|danh sach|bao nhieu|con may|da duyet|da tu choi)/.test(t);
+  if (bulkWord && mentionsRequest && !queryish && (approveVerb || rejectVerb)) {
+    if (rejectVerb && !approveVerb) {
+      const rm = text.match(/(?:vì|lý do|lí do|ly do)\s*[:\-]?\s*(.+)$/i);
+      return { intent: 'BULK_REJECT', raw: text, reason: rm ? rm[1].trim().slice(0, 200) : undefined };
+    }
+    return { intent: 'BULK_APPROVE', raw: text };
+  }
 
   // 0b) Câu hỏi GỘP nhiều chủ đề → nhường cho LLM lập kế hoạch (nhiều nguồn + tổng hợp).
   //     Chỉ nhận khi có từ nối rõ ràng và ≥2 chủ đề tra cứu khác nhau, tránh nuốt câu đơn.

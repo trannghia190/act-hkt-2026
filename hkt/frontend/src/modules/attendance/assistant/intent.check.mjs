@@ -70,6 +70,15 @@ check('tạo đơn nghỉ phép → LEAVE', parseCommand('tạo đơn nghỉ ph�
 // Câu hỏi hạn mức vẫn không bị biến thành tạo đơn
 check('còn mấy lần bổ sung → MY_QUOTA', parseCommand('còn mấy lần bổ sung chấm công').intent, 'MY_QUOTA');
 
+// Hành động hàng loạt (quản lý/HR)
+check('duyệt tất cả đơn → BULK_APPROVE', parseCommand('duyệt tất cả đơn đang chờ').intent, 'BULK_APPROVE');
+check('duyệt hết các đơn → BULK_APPROVE', parseCommand('duyệt hết các đơn').intent, 'BULK_APPROVE');
+check('hủy tất cả đơn → BULK_REJECT', parseCommand('hủy tất cả đơn đang chờ').intent, 'BULK_REJECT');
+check('từ chối toàn bộ đơn → BULK_REJECT', parseCommand('từ chối toàn bộ đơn').intent, 'BULK_REJECT');
+const rejectReason = parseCommand('hủy tất cả đơn vì quá hạn');
+check('… có lý do', rejectReason.reason, 'quá hạn');
+check('xem tất cả đơn đã duyệt KHÔNG phải bulk', parseCommand('xem tất cả đơn đã duyệt').intent, 'HELP');
+
 let failed = 0;
 for (const r of results) {
   if (!r.ok) {

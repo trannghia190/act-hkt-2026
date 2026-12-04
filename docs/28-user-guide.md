@@ -840,6 +840,8 @@ Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ l
 
 > ⚠️ Loại nghỉ cần giấy tờ (nghỉ ốm, thai sản…) sẽ hiện ô **chọn file (ảnh/PDF ≤ 10MB)** ngay trong form; giấy tờ được tải lên cùng lúc khi gửi đơn.
 
+**Quản lý / HR — duyệt hoặc từ chối hàng loạt:** *"duyệt tất cả đơn đang chờ"* · *"hủy tất cả đơn"*. Trợ lý liệt kê **số đơn đang chờ theo loại** trong hộp duyệt của bạn và dựng **thẻ xác nhận**; **chỉ thực hiện khi bạn bấm Xác nhận**. Với "hủy/từ chối" phải nhập **lý do** (gửi tới nhân viên). Trợ lý xử lý từng đơn và báo số thành công / lỗi.
+
 **Khi trợ lý chưa hiểu ý bạn**, nó sẽ gợi ý lại các mẫu câu trên.
 
 > ⚠️ **Tính năng này đang thử nghiệm** và do HR bật/tắt trong *Cấu hình hệ thống*. Nếu không thấy nút trợ lý, hãy liên hệ HR.

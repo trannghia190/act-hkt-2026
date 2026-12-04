@@ -19,6 +19,7 @@ import {
 import type { HalfDayPeriod, ParsedLeave, ParsedRequest, QuotaScope } from './intent';
 import { useAuth } from '../../../context/AuthContext';
 import { useAssistantFeature } from '../../../hooks/useAssistantFeature';
+import { hasManagerMenu, isHrLike } from '../../../utils/roles';
 
 /**
  * Trợ lý ảo — lớp hội thoại gọn trên giao diện web.
@@ -161,6 +162,14 @@ export const AssistantSheet: React.FC = () => {
   const [draft, setDraft] = useState<DraftLeave | null>(null);
   const [draftFiles, setDraftFiles] = useState<File[]>([]);
   const [reqDraft, setReqDraft] = useState<DraftRequest | null>(null);
+  // Xác nhận hàng loạt (duyệt/từ chối) — chỉ tải lên khi người dùng bấm Xác nhận.
+  const [bulkDraft, setBulkDraft] = useState<{
+    action: 'APPROVE' | 'REJECT';
+    ids: string[];
+    breakdown: { label: string; count: number }[];
+    reason: string;
+  } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [leaveTypes, setLeaveTypes] = useState<
@@ -175,6 +184,9 @@ export const AssistantSheet: React.FC = () => {
   }, [user?.accessToken]);
   // Cờ tính năng thử nghiệm do HR/Admin bật/tắt (fail-closed: mặc định ẩn).
   const featureEnabled = useAssistantFeature(user?.accessToken);
+  // Duyệt/từ chối hàng loạt chỉ dành cho quản lý (kể cả trưởng nhóm có managerScope) hoặc HR.
+  // Backend vẫn kiểm tra lại quyền từng đơn.
+  const canBulk = isHrLike(user?.role) || hasManagerMenu(user?.role, user?.managerScope);
 
   const idRef = useRef(0);
   const recRef = useRef<SpeechRecognition | null>(null);
@@ -800,6 +812,102 @@ export const AssistantSheet: React.FC = () => {
     [actLeave, actPolicy, collectRead, composeReply, deliver, push, speak],
   );
 
+  // ── Hành động HÀNG LOẠT cho quản lý/HR (duyệt / từ chối toàn bộ hộp duyệt) ──
+  const BULK_TYPE_LABELS: Record<string, string> = {
+    LEAVE: 'Nghỉ phép',
+    WFH: 'WFH',
+    LATE_EARLY: 'Đi muộn/về sớm',
+    ADJUST: 'Bổ sung chấm công',
+  };
+
+  /** Tải hộp duyệt và dựng THẺ XÁC NHẬN — chưa gọi API thay đổi nào. */
+  const prepareBulk = useCallback(
+    async (action: 'APPROVE' | 'REJECT', reason?: string) => {
+      if (!canBulk) {
+        const m = 'Chức năng duyệt/hủy hàng loạt chỉ dành cho quản lý hoặc HR.';
+        push('assistant', m);
+        speak(m);
+        return;
+      }
+      setThinking(true);
+      try {
+        const res = await fetch('/api/v1/requests/inbox', { headers: authHeaders() });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j?.message || 'Không tải được hộp duyệt');
+        const list: any[] = Array.isArray(j?.data) ? j.data : [];
+        const pending = list.filter((r) => (r.status || '') === 'PENDING_APPROVAL');
+        if (pending.length === 0) {
+          const m = 'Hộp duyệt của bạn hiện không có đơn nào đang chờ.';
+          push('assistant', m);
+          speak(m);
+          return;
+        }
+        const counts: Record<string, number> = {};
+        for (const r of pending) counts[r.requestType || 'KHAC'] = (counts[r.requestType || 'KHAC'] || 0) + 1;
+        const breakdown = Object.entries(counts).map(([k, v]) => ({ label: BULK_TYPE_LABELS[k] || k, count: v }));
+        setBulkDraft({
+          action,
+          ids: pending.map((r) => String(r.id)),
+          breakdown,
+          reason: reason || 'Quản lý từ chối hàng loạt',
+        });
+        const verb = action === 'APPROVE' ? 'duyệt' : 'từ chối';
+        push('assistant', `Mình thấy ${pending.length} đơn đang chờ trong hộp duyệt. Xác nhận ${verb} bên dưới nhé.`);
+      } catch (e: any) {
+        push('assistant', e?.message || 'Không tải được hộp duyệt.');
+      } finally {
+        setThinking(false);
+      }
+    },
+    [canBulk, push, speak],
+  );
+
+  /** Chỉ chạy sau khi người dùng bấm Xác nhận trong thẻ. Xử lý từng đơn, báo kết quả. */
+  const confirmBulk = useCallback(async () => {
+    if (!bulkDraft || bulkBusy) return;
+    if (bulkDraft.action === 'REJECT' && !bulkDraft.reason.trim()) {
+      setSpeechError('Vui lòng nhập lý do từ chối.');
+      return;
+    }
+    setBulkBusy(true);
+    setSpeechError('');
+    const verbPath = bulkDraft.action === 'APPROVE' ? 'approve' : 'reject';
+    let ok = 0;
+    const errors: string[] = [];
+    for (const id of bulkDraft.ids) {
+      try {
+        const body =
+          bulkDraft.action === 'APPROVE'
+            ? { comment: 'Duyệt hàng loạt qua trợ lý' }
+            : { comment: bulkDraft.reason.trim() };
+        const res = await fetch(`/api/v1/requests/${id}/${verbPath}`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          ok += 1;
+        } else {
+          const j = await res.json().catch(() => ({}));
+          if (errors.length < 3 && j?.message) errors.push(String(j.message));
+        }
+      } catch {
+        /* đếm là lỗi */
+      }
+    }
+    const total = bulkDraft.ids.length;
+    const verb = bulkDraft.action === 'APPROVE' ? 'duyệt' : 'từ chối';
+    let msg = `Đã ${verb} ${ok}/${total} đơn.`;
+    if (ok < total) {
+      const reason = Array.from(new Set(errors)).join('; ');
+      msg += ` ${total - ok} đơn chưa xử lý được` + (reason ? `: ${reason}` : '.');
+    }
+    push('assistant', msg);
+    speak(`Đã ${verb} ${ok} trên ${total} đơn.`);
+    setBulkDraft(null);
+    setBulkBusy(false);
+  }, [bulkDraft, bulkBusy, push, speak]);
+
   const runCommand = useCallback(
     async (text: string) => {
       const parsed = parseCommand(text);
@@ -812,6 +920,12 @@ export const AssistantSheet: React.FC = () => {
         const nameMsg = 'Mình là Tiểu Quyên, trợ lý của bạn.';
         push('assistant', nameMsg);
         speak(nameMsg);
+      } else if (parsed.intent === 'BULK_APPROVE') {
+        push('user', text);
+        await prepareBulk('APPROVE');
+      } else if (parsed.intent === 'BULK_REJECT') {
+        push('user', text);
+        await prepareBulk('REJECT', parsed.reason);
       } else if (parsed.intent === 'LEAVE' && parsed.leave) {
         push('user', text);
         actLeave(parsed.leave);
@@ -855,6 +969,7 @@ export const AssistantSheet: React.FC = () => {
       actLlmFallback,
       actLeave,
       actRequest,
+      prepareBulk,
       actLeaveTypes,
       actPolicy,
       actMyStatus,
@@ -1169,6 +1284,59 @@ export const AssistantSheet: React.FC = () => {
                 </div>
               ))}
 
+              {/* Thẻ xác nhận hành động hàng loạt — chưa gọi API tới khi bấm Xác nhận */}
+              {bulkDraft && (
+                <div className="rounded-2xl border border-status-warn-line bg-status-warn-soft/50 p-3">
+                  <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-status-warn">
+                    <AlertTriangle className="h-4 w-4" />
+                    {bulkDraft.action === 'APPROVE' ? 'Xác nhận duyệt' : 'Xác nhận từ chối'} {bulkDraft.ids.length} đơn?
+                  </div>
+                  <ul className="mb-2 space-y-0.5 text-[12px] text-ink-secondary">
+                    {bulkDraft.breakdown.map((b) => (
+                      <li key={b.label}>
+                        • {b.label}: {b.count}
+                      </li>
+                    ))}
+                  </ul>
+                  {bulkDraft.action === 'REJECT' && (
+                    <label className="block text-[11px] text-ink-muted">
+                      Lý do từ chối (gửi tới nhân viên)
+                      <input
+                        type="text"
+                        value={bulkDraft.reason}
+                        onChange={(e) => setBulkDraft((d) => (d ? { ...d, reason: e.target.value } : d))}
+                        className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[13px] text-ink"
+                      />
+                    </label>
+                  )}
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={confirmBulk}
+                      disabled={bulkBusy || (bulkDraft.action === 'REJECT' && !bulkDraft.reason.trim())}
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-semibold text-on-accent transition disabled:opacity-60 ${
+                        bulkDraft.action === 'APPROVE' ? 'bg-accent hover:bg-accent-hover' : 'bg-status-danger hover:opacity-90'
+                      }`}
+                    >
+                      {bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      {bulkBusy
+                        ? 'Đang xử lý…'
+                        : bulkDraft.action === 'APPROVE'
+                          ? `Xác nhận duyệt ${bulkDraft.ids.length} đơn`
+                          : `Xác nhận từ chối ${bulkDraft.ids.length} đơn`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBulkDraft(null)}
+                      disabled={bulkBusy}
+                      className="rounded-lg border border-line px-3 py-2 text-[13px] font-medium text-ink-secondary transition hover:bg-surface-secondary disabled:opacity-60"
+                    >
+                      Huỷ
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Form điền sẵn */}
               {draft && (
                 <div className="rounded-2xl border border-accent-line bg-accent-soft/40 p-3">
@@ -1480,6 +1648,12 @@ export const AssistantSheet: React.FC = () => {
                 { label: 'Tạo đơn WFH', cmd: 'tạo đơn wfh ngày mai' },
                 { label: 'Bổ sung công', cmd: 'bổ sung chấm công hôm qua' },
                 { label: 'Nghỉ ốm ngày mai', cmd: 'tạo đơn nghỉ ốm ngày mai' },
+                ...(canBulk
+                  ? [
+                      { label: 'Duyệt tất cả', cmd: 'duyệt tất cả đơn đang chờ' },
+                      { label: 'Từ chối tất cả', cmd: 'hủy tất cả đơn đang chờ' },
+                    ]
+                  : []),
               ].map((c) => (
                 <button
                   key={c.label}
