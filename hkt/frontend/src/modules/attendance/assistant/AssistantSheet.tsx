@@ -87,6 +87,17 @@ const authHeaders = (): Record<string, string> => {
   }
 };
 
+/** Header cho multipart: KHÔNG set Content-Type để trình duyệt tự thêm boundary. */
+const authTokenOnly = (): Record<string, string> => {
+  try {
+    const token =
+      assistantAuthToken || JSON.parse(localStorage.getItem('pulse_auth_user') || '{}')?.accessToken;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+};
+
 const FALLBACK_LEAVE_TYPES = [
   { code: 'AL', name: 'Phép năm', requiresAttachment: false },
   { code: 'S', name: 'Nghỉ ốm', requiresAttachment: true },
@@ -148,6 +159,7 @@ export const AssistantSheet: React.FC = () => {
   const [interim, setInterim] = useState('');
   const [speechError, setSpeechError] = useState('');
   const [draft, setDraft] = useState<DraftLeave | null>(null);
+  const [draftFiles, setDraftFiles] = useState<File[]>([]);
   const [reqDraft, setReqDraft] = useState<DraftRequest | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [thinking, setThinking] = useState(false);
@@ -386,6 +398,7 @@ export const AssistantSheet: React.FC = () => {
   const actLeave = useCallback(
     (leave: ParsedLeave) => {
       setReqDraft(null);
+      setDraftFiles([]);
       const next: DraftLeave = {
         startDate: leave.startDate,
         endDate: leave.endDate,
@@ -408,6 +421,7 @@ export const AssistantSheet: React.FC = () => {
   const actRequest = useCallback(
     (req: ParsedRequest) => {
       setDraft(null);
+      setDraftFiles([]);
       setReqDraft({
         type: req.type,
         startDate: req.startDate,
@@ -866,8 +880,8 @@ export const AssistantSheet: React.FC = () => {
       setSpeechError('Vui lòng nhập lý do nghỉ trước khi gửi.');
       return;
     }
-    if (draftNeedsAttachment) {
-      setSpeechError('Loại nghỉ này cần giấy tờ — mở trang Đơn để đính kèm trước khi gửi.');
+    if (draftNeedsAttachment && draftFiles.length === 0) {
+      setSpeechError('Loại nghỉ này cần giấy tờ — hãy chọn file (ảnh/PDF) bên dưới rồi gửi.');
       return;
     }
     setSpeechError('');
@@ -918,10 +932,37 @@ export const AssistantSheet: React.FC = () => {
       }
 
       if (res.ok) {
-        const okMsg = `Đã gửi đơn ${leaveTypeName(draft.leaveType)} cho ${formatVnDate(draft.startDate)} tới quản lý trực tiếp.`;
+        // Đơn đã tạo → tải giấy tờ đính kèm lên (cùng endpoint với trang Đơn).
+        let uploadFailed = false;
+        const createdId = json?.data?.id;
+        if (createdId && draftFiles.length > 0) {
+          for (const file of draftFiles) {
+            try {
+              const fd = new FormData();
+              fd.append('file', file);
+              const up = await fetch(`/api/v1/requests/${createdId}/attachments`, {
+                method: 'POST',
+                headers: authTokenOnly(),
+                body: fd,
+              });
+              if (!up.ok) {
+                uploadFailed = true;
+                break;
+              }
+            } catch {
+              uploadFailed = true;
+              break;
+            }
+          }
+        }
+        const baseMsg = `Đã gửi đơn ${leaveTypeName(draft.leaveType)} cho ${formatVnDate(draft.startDate)} tới quản lý trực tiếp.`;
+        const okMsg = uploadFailed
+          ? `${baseMsg} Tuy nhiên tải giấy tờ thất bại — mở chi tiết đơn để đính kèm lại.`
+          : baseMsg;
         push('assistant', okMsg);
         speak(okMsg);
         setDraft(null);
+        setDraftFiles([]);
       } else {
         const errMsg = json?.message || 'Gửi đơn thất bại. Bạn thử lại nhé.';
         push('assistant', errMsg);
@@ -932,7 +973,7 @@ export const AssistantSheet: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
-  }, [draft, draftNeedsAttachment, submitting, push, speak, leaveTypeName]);
+  }, [draft, draftNeedsAttachment, draftFiles, submitting, push, speak, leaveTypeName]);
 
   // Gửi đơn WFH / đi muộn / bổ sung công — payload khớp trang Đơn của tôi.
   const submitRequest = useCallback(async () => {
@@ -1210,25 +1251,31 @@ export const AssistantSheet: React.FC = () => {
                   {draftNeedsAttachment && (
                     <div className="flex items-start gap-1.5 rounded-lg border border-status-warn-line bg-status-warn-soft px-2.5 py-2 text-[11.5px] text-status-warn">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        Loại nghỉ này cần giấy tờ. Hãy mở{' '}
-                        <a
-                          href="/attendance/requests"
-                          onClick={() => setOpen(false)}
-                          className="font-semibold underline"
-                        >
-                          trang Đơn của tôi
-                        </a>{' '}
-                        để đính kèm rồi gửi.
-                      </span>
+                      <span>Loại nghỉ này cần giấy tờ đính kèm. Chọn ảnh/PDF bên dưới (≤ 10MB).</span>
                     </div>
                   )}
+
+                  <label className="block text-[11px] text-ink-muted">
+                    Giấy tờ đính kèm {draftNeedsAttachment ? '(bắt buộc)' : '(nếu có)'}
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      multiple
+                      onChange={(e) => setDraftFiles(Array.from(e.target.files || []))}
+                      className="mt-1 block w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-[12px] text-ink"
+                    />
+                    {draftFiles.length > 0 && (
+                      <span className="mt-1 block text-[11px] text-status-ok">
+                        Đã chọn: {draftFiles.map((f) => f.name).join(', ')}
+                      </span>
+                    )}
+                  </label>
 
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={submitDraft}
-                      disabled={submitting || draftNeedsAttachment}
+                      disabled={submitting || (draftNeedsAttachment && draftFiles.length === 0)}
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
                     >
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
@@ -1236,7 +1283,10 @@ export const AssistantSheet: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDraft(null)}
+                      onClick={() => {
+                        setDraft(null);
+                        setDraftFiles([]);
+                      }}
                       disabled={submitting}
                       className="rounded-lg border border-line px-3 py-2 text-[13px] font-medium text-ink-secondary transition hover:bg-surface-secondary disabled:opacity-60"
                     >

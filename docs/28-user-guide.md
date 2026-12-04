@@ -838,7 +838,7 @@ Bấm nút **Trợ lý ảo** để hỏi nhanh dữ liệu nghiệp vụ. Gõ l
 
 **Tạo đơn nhanh (4 loại):** *"nghỉ phép ngày mai"*, *"tạo đơn WFH ngày mai"*, *"đi muộn 20 phút hôm nay"*, *"bổ sung chấm công hôm qua"* — trợ lý điền sẵn form **đúng loại đơn** (nghỉ phép · WFH · đi muộn/về sớm · bổ sung chấm công), bạn kiểm tra rồi bấm **Gửi đơn**. Trợ lý **không bao giờ tự gửi**.
 
-> ⚠️ Loại nghỉ cần giấy tờ (nghỉ ốm, thai sản…) sẽ được cảnh báo và hướng mở *Đơn của tôi* để đính kèm trước khi gửi.
+> ⚠️ Loại nghỉ cần giấy tờ (nghỉ ốm, thai sản…) sẽ hiện ô **chọn file (ảnh/PDF ≤ 10MB)** ngay trong form; giấy tờ được tải lên cùng lúc khi gửi đơn.
 
 **Khi trợ lý chưa hiểu ý bạn**, nó sẽ gợi ý lại các mẫu câu trên.
 
