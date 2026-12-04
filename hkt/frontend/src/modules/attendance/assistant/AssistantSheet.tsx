@@ -190,6 +190,8 @@ export const AssistantSheet: React.FC = () => {
 
   const idRef = useRef(0);
   const recRef = useRef<SpeechRecognition | null>(null);
+  // Chốt an toàn: nếu engine không bắn onend sau khi thả nút, tự kết thúc để không kẹt.
+  const stopWatchRef = useRef<number | null>(null);
   const finalTextRef = useRef('');
   // Phần chữ tạm (interim) mới nhất — dùng làm fallback khi trình duyệt không kịp
   // chốt đoạn cuối thành "final" trước khi onend sau khi người dùng thả nút.
@@ -271,9 +273,10 @@ export const AssistantSheet: React.FC = () => {
       .catch(() => undefined);
   }, [open]);
 
+  // KHÔNG phụ thuộc `interim`: mỗi ký tự nhận giọng nói không được kéo panel nhảy.
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, draft, reqDraft, interim, open]);
+  }, [messages, draft, reqDraft, bulkDraft, open]);
 
   const stopListening = useCallback(() => {
     pressingRef.current = false;
@@ -282,6 +285,21 @@ export const AssistantSheet: React.FC = () => {
     } catch {
       /* ignore */
     }
+    // Watchdog: nhỡ trình duyệt không bắn onend (thường gặp khi layout đổi/focus mất),
+    // vẫn phải nhả trạng thái và chốt câu đã nghe thay vì kẹt "đang nghe".
+    if (stopWatchRef.current) window.clearTimeout(stopWatchRef.current);
+    stopWatchRef.current = window.setTimeout(() => {
+      pressingRef.current = false;
+      setListening(false);
+      setInterim('');
+      if (!handledRef.current) {
+        const txt = `${finalTextRef.current} ${partialRef.current}`.trim();
+        if (txt) {
+          handledRef.current = true;
+          runCommandRef.current?.(txt);
+        }
+      }
+    }, 2000);
   }, []);
 
   // Escape đóng hội thoại + khoá cuộn nền khi mở (giống Modal của dự án).
@@ -308,7 +326,11 @@ export const AssistantSheet: React.FC = () => {
       setSpeechError('Trình duyệt này chưa hỗ trợ nhận giọng nói. Bạn gõ lệnh bên dưới nhé.');
       return;
     }
-    if (listening) return;
+    if (pressingRef.current) return;
+    if (stopWatchRef.current) {
+      window.clearTimeout(stopWatchRef.current);
+      stopWatchRef.current = null;
+    }
 
     pressingRef.current = true;
     erroredRef.current = false;
@@ -359,6 +381,11 @@ export const AssistantSheet: React.FC = () => {
           }
         }
         pressingRef.current = false;
+        if (stopWatchRef.current) {
+          window.clearTimeout(stopWatchRef.current);
+          stopWatchRef.current = null;
+        }
+        recRef.current = null;
         setListening(false);
         setInterim('');
         if (erroredRef.current) return;
@@ -382,7 +409,7 @@ export const AssistantSheet: React.FC = () => {
       setListening(false);
       setSpeechError('Không khởi động được micro. Thử lại hoặc gõ lệnh.');
     }
-  }, [listening]);
+  }, []);
 
   // ── Hành động theo intent ────────────────────────────────────────────────
 
@@ -1857,18 +1884,21 @@ export const AssistantSheet: React.FC = () => {
                 type="button"
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  // Giữ con trỏ trên nút: ngón tay/kéo chuột lệch vẫn nhận đúng pointerup
+                  // → không bị kẹt "đang nghe" khi panel co giãn/scroll.
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    /* trình duyệt cũ: bỏ qua */
+                  }
                   startListening();
                 }}
                 onPointerUp={(e) => {
                   e.preventDefault();
                   stopListening();
                 }}
-                onPointerLeave={() => {
-                  if (listening) stopListening();
-                }}
-                onPointerCancel={() => {
-                  if (listening) stopListening();
-                }}
+                onPointerCancel={() => stopListening()}
+                onLostPointerCapture={() => stopListening()}
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={submitting}
                 title={speechSupported ? 'Giữ để nói, thả để gửi' : 'Thiết bị chưa hỗ trợ micro'}
@@ -1881,14 +1911,18 @@ export const AssistantSheet: React.FC = () => {
                 <Mic className="h-4 w-4" />
               </button>
             </div>
-            {listening && (
-              <div className="px-4 pb-2 text-center text-[11px] text-ink-muted">
-                {interim ? `“${interim}” — thả nút để gửi` : 'Đang nghe — giữ nút và nói, thả ra để gửi'}
-              </div>
-            )}
-            {thinking && !listening && (
-              <div className="px-4 pb-2 text-center text-[11px] text-ink-muted">Đang xử lý…</div>
-            )}
+            {/* Dòng trạng thái LUÔN có chiều cao cố định → bấm mic không làm panel nhảy. */}
+            <div className="min-h-[1.1rem] px-4 pb-2 text-center text-[11px] text-ink-muted">
+              <span className="block truncate">
+                {listening
+                  ? interim
+                    ? `“${interim}” — thả nút để gửi`
+                    : 'Đang nghe — giữ nút và nói, thả ra để gửi'
+                  : thinking
+                    ? 'Đang xử lý…'
+                    : ' '}
+              </span>
+            </div>
             {!speechSupported && (
               <div className="px-4 pb-2 text-center text-[11px] text-ink-muted">
                 Trình duyệt chưa hỗ trợ giọng nói — bạn gõ lệnh hoặc bấm gợi ý bên trên.
