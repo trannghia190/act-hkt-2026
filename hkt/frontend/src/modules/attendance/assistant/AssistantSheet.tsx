@@ -908,6 +908,67 @@ export const AssistantSheet: React.FC = () => {
     setBulkBusy(false);
   }, [bulkDraft, bulkBusy, push, speak]);
 
+  /** Xem có đơn nào đang chờ duyệt: nhân viên → đơn của tôi; quản lý/HR → hộp duyệt. */
+  const actPending = useCallback(
+    async (scope?: 'MY' | 'INBOX'): Promise<Reply> => {
+      const mode: 'MY' | 'INBOX' = scope === 'MY' || !canBulk ? 'MY' : 'INBOX';
+      try {
+        if (mode === 'INBOX') {
+          const res = await fetch('/api/v1/requests/inbox', { headers: authHeaders() });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) return { text: 'Mình chưa tải được hộp duyệt. Bạn thử lại sau nhé.' };
+          const list: any[] = Array.isArray(j?.data) ? j.data : [];
+          const pending = list.filter((r) => (r.status || '') === 'PENDING_APPROVAL');
+          if (pending.length === 0) {
+            return {
+              text: 'Hộp duyệt của bạn hiện không có đơn nào đang chờ.',
+              link: { href: '/attendance/approvals', label: 'Mở Duyệt đơn' },
+              label: 'Chờ duyệt',
+            };
+          }
+          const counts: Record<string, number> = {};
+          for (const r of pending) counts[r.requestType || 'KHAC'] = (counts[r.requestType || 'KHAC'] || 0) + 1;
+          const lines = Object.entries(counts).map(([k, v]) => `• ${BULK_TYPE_LABELS[k] || k}: ${v}`);
+          return {
+            text: `Hộp duyệt của bạn có ${pending.length} đơn đang chờ:\n${lines.join('\n')}\nBạn có thể nói “duyệt tất cả đơn” hoặc mở trang Duyệt đơn để xem chi tiết.`,
+            link: { href: '/attendance/approvals', label: 'Mở Duyệt đơn' },
+            label: 'Chờ duyệt',
+          };
+        }
+        const res = await fetch('/api/v1/requests/my-requests?page=0&size=50&status=PENDING', {
+          headers: authHeaders(),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) return { text: 'Mình chưa tải được đơn của bạn. Bạn thử lại sau nhé.' };
+        const content: any[] = Array.isArray(j?.data?.content) ? j.data.content : [];
+        const pending = content.filter((r) => (r.status || '') === 'PENDING_APPROVAL');
+        if (pending.length === 0) {
+          return {
+            text: 'Bạn hiện không có đơn nào đang chờ duyệt.',
+            link: { href: '/attendance/requests', label: 'Mở Đơn của tôi' },
+            label: 'Chờ duyệt',
+          };
+        }
+        const fmtItem = (r: any) => {
+          const t = BULK_TYPE_LABELS[r.requestType] || r.requestType || 'Đơn';
+          const s = r.workDate ? formatShortDate(r.workDate) : '';
+          const e = r.endDate && r.endDate !== r.workDate ? `→${formatShortDate(r.endDate)}` : '';
+          return `• ${t} — ${s}${e}`;
+        };
+        const shown = pending.slice(0, 5).map(fmtItem);
+        const more = pending.length > 5 ? `\n… và ${pending.length - 5} đơn khác.` : '';
+        return {
+          text: `Bạn có ${pending.length} đơn đang chờ duyệt:\n${shown.join('\n')}${more}\nBạn có thể nhờ quản lý trực tiếp duyệt giúp.`,
+          link: { href: '/attendance/requests', label: 'Mở Đơn của tôi' },
+          label: 'Chờ duyệt',
+        };
+      } catch {
+        return { text: 'Mình chưa tải được danh sách đơn chờ duyệt.' };
+      }
+    },
+    [canBulk],
+  );
+
   const runCommand = useCallback(
     async (text: string) => {
       const parsed = parseCommand(text);
@@ -926,6 +987,9 @@ export const AssistantSheet: React.FC = () => {
       } else if (parsed.intent === 'BULK_REJECT') {
         push('user', text);
         await prepareBulk('REJECT', parsed.reason);
+      } else if (parsed.intent === 'PENDING') {
+        push('user', text);
+        deliver(await actPending(parsed.scope));
       } else if (parsed.intent === 'LEAVE' && parsed.leave) {
         push('user', text);
         actLeave(parsed.leave);
@@ -970,6 +1034,7 @@ export const AssistantSheet: React.FC = () => {
       actLeave,
       actRequest,
       prepareBulk,
+      actPending,
       actLeaveTypes,
       actPolicy,
       actMyStatus,
@@ -1647,6 +1712,7 @@ export const AssistantSheet: React.FC = () => {
                 { label: 'Đi muộn tháng này', cmd: 'tháng này đi muộn mấy lần' },
                 { label: 'Tạo đơn WFH', cmd: 'tạo đơn wfh ngày mai' },
                 { label: 'Bổ sung công', cmd: 'bổ sung chấm công hôm qua' },
+                { label: 'Đơn chờ duyệt', cmd: 'có đơn nào đang chờ duyệt không' },
                 { label: 'Nghỉ ốm ngày mai', cmd: 'tạo đơn nghỉ ốm ngày mai' },
                 ...(canBulk
                   ? [

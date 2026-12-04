@@ -27,6 +27,7 @@ export type AssistantIntent =
   | 'ADJUST'
   | 'BULK_APPROVE'
   | 'BULK_REJECT'
+  | 'PENDING'
   | 'HELP';
 
 export type HalfDayPeriod = 'MORNING' | 'AFTERNOON';
@@ -73,6 +74,8 @@ export interface ParsedCommand {
   remaining?: boolean;
   /** Lý do (cho hành động hàng loạt từ chối) — trích từ câu nói nếu có. */
   reason?: string;
+  /** Phạm vi đơn chờ duyệt: 'MY' = đơn của tôi; undefined = tuỳ vai trò. */
+  scope?: 'MY' | 'INBOX';
 }
 
 /** Bỏ dấu tiếng Việt (kể cả đ/Đ vì NFD không tách được) để so khớp từ khoá bền hơn. */
@@ -365,6 +368,14 @@ export function parseCommand(raw: string): ParsedCommand {
       return { intent: 'BULK_REJECT', raw: text, reason: rm ? rm[1].trim().slice(0, 200) : undefined };
     }
     return { intent: 'BULK_APPROVE', raw: text };
+  }
+
+  // 0a2) HỎI "có đơn nào đang chờ duyệt không". Nhân viên → đơn của tôi;
+  //      quản lý/HR (không nói "của tôi") → hộp duyệt của họ (client quyết theo vai trò).
+  const pendingWord = /(cho duyet|cho duoc duyet|dang cho duyet|chua duyet|duyet chua|cho xu ly)/.test(t);
+  if (pendingWord && !bulkWord) {
+    const own = /(cua (toi|em|minh)|don (cua )?(toi|em|minh)|(toi|minh|em) (co|con|da|dang|vua) (gui|tao|nop))/.test(t);
+    return { intent: 'PENDING', raw: text, scope: own ? 'MY' : undefined };
   }
 
   // 0b) Câu hỏi GỘP nhiều chủ đề → nhường cho LLM lập kế hoạch (nhiều nguồn + tổng hợp).

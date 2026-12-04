@@ -79,6 +79,12 @@ const rejectReason = parseCommand('hủy tất cả đơn vì quá hạn');
 check('… có lý do', rejectReason.reason, 'quá hạn');
 check('xem tất cả đơn đã duyệt KHÔNG phải bulk', parseCommand('xem tất cả đơn đã duyệt').intent, 'HELP');
 
+// Hỏi đơn chờ duyệt
+check('có đơn nào chờ duyệt → PENDING', parseCommand('có đơn nào đang chờ duyệt không').intent, 'PENDING');
+check('… scope mặc định (theo vai trò)', parseCommand('có đơn nào đang chờ duyệt không').scope, undefined);
+check('đơn của tôi chờ duyệt → scope MY', parseCommand('đơn của tôi có chờ duyệt không').scope, 'MY');
+check('đơn nghỉ phép của tôi duyệt chưa → scope MY', parseCommand('đơn nghỉ phép của tôi duyệt chưa').scope, 'MY');
+
 let failed = 0;
 for (const r of results) {
   if (!r.ok) {
