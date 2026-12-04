@@ -48,6 +48,9 @@ checkTruthy('còn WFH → remaining=true', wfhRemain.remaining === true, String(
 check('đi muộn tháng này → LATE_EARLY', parseCommand('tháng này đi muộn mấy lần').quota, 'LATE_EARLY');
 check('quy định nghỉ ốm → POLICY', parseCommand('quy định nghỉ ốm như thế nào').intent, 'POLICY');
 check('ca làm + lịch nhóm → HELP', parseCommand('ca làm của tôi và lịch nhóm').intent, 'HELP');
+check('hạn nộp đơn nghỉ phép → POLICY', parseCommand('hạn nộp đơn nghỉ phép là mấy ngày').intent, 'POLICY');
+check('giờ làm việc → MY_SHIFT', parseCommand('giờ làm việc là mấy giờ').intent, 'MY_SHIFT');
+check('câu nghĩ lan man → HELP', parseCommand('tôi nghĩ hôm nay trời đẹp').intent, 'HELP');
 
 let failed = 0;
 for (const r of results) {

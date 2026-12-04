@@ -81,6 +81,18 @@ class AssistantPolicyServiceTest {
     }
 
     @Test
+    void payrollTemplateUsesLiveCloseDayNotMissingPublishDay() {
+        Rule payroll = Rule.builder().ruleKey("payroll_period").name("Kỳ công & khiếu nại")
+                .description("...")
+                .currentValue("{\"close_day\":1,\"dispute_window_days\":2,\"lock_delay_days\":0,\"allow_adjust_after_lock\":true}")
+                .build();
+        AssistantRuleRenderer.RenderedRule rr = renderer.render(payroll);
+        assertFalse(rr.answer().contains("{"), "KHÔNG lộ placeholder/JSON: " + rr.answer());
+        assertTrue(rr.answer().contains("ngày 1"), "phải nêu ngày chốt = 1: " + rr.answer());
+        assertTrue(rr.answer().contains("2 ngày"), "phải nêu 2 ngày khiếu nại: " + rr.answer());
+    }
+
+    @Test
     void rendererFallbackForUnknownRuleHasNoRawJson() {
         Rule unknown = Rule.builder().ruleKey("unknown_rule").name("Quy định lạ")
                 .description("Mô tả").currentValue("{\"so_ngay\":5}").build();

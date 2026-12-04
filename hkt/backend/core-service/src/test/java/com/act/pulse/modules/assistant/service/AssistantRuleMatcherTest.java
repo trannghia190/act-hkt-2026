@@ -60,4 +60,17 @@ class AssistantRuleMatcherTest {
         AssistantRuleMatcher.Match m = matcher.match("thời tiết hôm nay thế nào");
         assertFalse(m.matched(), "câu ngoài phạm vi không được khớp: " + m.ruleKeys() + m.leaveTypeCodes());
     }
+
+    @Test
+    void thinkingChitChatDoesNotMatchLeaveRules() {
+        // "nghĩ" (think) không được nhầm với "nghỉ" (leave) của nhóm nghỉ phép chung.
+        AssistantRuleMatcher.Match m = matcher.match("tôi nghĩ hôm nay trời đẹp");
+        assertFalse(m.matched(), "câu tán gẫu không được khớp: " + m.ruleKeys() + m.leaveTypeCodes());
+    }
+
+    @Test
+    void payrollQuestionUsesCloseDayWindow() {
+        AssistantRuleMatcher.Match m = matcher.match("khiếu nại bảng công trong mấy ngày");
+        assertTrue(m.ruleKeys().contains("payroll_period"), "phải khớp payroll_period: " + m.ruleKeys());
+    }
 }

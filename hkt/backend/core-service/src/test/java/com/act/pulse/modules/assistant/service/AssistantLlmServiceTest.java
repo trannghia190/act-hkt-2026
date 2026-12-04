@@ -33,6 +33,16 @@ class AssistantLlmServiceTest {
     }
 
     @Test
+    void systemPromptIncludesDateLeaveCodesAndPolicyIntent() throws Exception {
+        Method m = AssistantLlmService.class.getDeclaredMethod("buildSystemPrompt", LocalDate.class, String.class);
+        m.setAccessible(true);
+        String prompt = (String) m.invoke(service, LocalDate.of(2026, 12, 4), "AL, S, RO");
+        assertTrue(prompt.contains("2026-12-04"), "prompt phải có ngày hôm nay");
+        assertTrue(prompt.contains("AL, S, RO"), "prompt phải có mã loại nghỉ đang active");
+        assertTrue(prompt.contains("POLICY_RULES"), "prompt phải có intent POLICY_RULES");
+    }
+
+    @Test
     void ruleKeysAreFilteredDedupedAndCapped() throws Exception {
         AssistantParseResponse r = normalize(
                 "{\"ruleKeys\":[\"wfh\",\"bogus\",\"wfh\",\"late_early\",\"makeup\",\"notification\"]}");

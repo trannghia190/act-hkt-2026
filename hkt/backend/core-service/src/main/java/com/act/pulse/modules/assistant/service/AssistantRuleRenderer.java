@@ -66,8 +66,8 @@ public class AssistantRuleRenderer {
                 "Chấm công hợp lệ khi ở trong bán kính {geofence_radius_m}m quanh văn phòng, dùng đúng mạng/thiết bị "
                         + "đã đăng ký (tối đa {max_devices} thiết bị) và khớp khuôn mặt ≥ {face_match_threshold}%.");
         TEMPLATES.put("payroll_period",
-                "Bảng công được công bố vào ngày {publish_day} hàng tháng; bạn có {dispute_window_days} ngày để khiếu nại "
-                        + "và bảng công tự khoá sau {lock_delay_days} ngày.");
+                "Bảng công tháng trước được chốt vào ngày {close_day} tháng sau; bạn có {dispute_window_days} ngày để "
+                        + "khiếu nại và bảng công tự khoá sau {lock_delay_days} ngày.");
         TEMPLATES.put("leave_type_defaults",
                 "Đơn nghỉ phải được gửi trong vòng {submit_within_days} ngày kể từ ngày nghỉ.");
         TEMPLATES.put("leave_request",

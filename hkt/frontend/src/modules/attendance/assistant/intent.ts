@@ -285,7 +285,9 @@ export function parseCommand(raw: string): ParsedCommand {
   if (hasConjunction && topicCount >= 2) return { intent: 'HELP', raw: text };
 
   // 1) Hỏi phép còn lại — phải có "phép" + một cụm hỏi số lượng
-  const isPolicyLike = /(quy dinh|quy che|noi quy|chinh sach|bao truoc|ban kinh|gio lam viec|gio vao ca|gio tan ca)/.test(t);
+  // "hạn nộp/hạn gửi" là câu hỏi QUY ĐỊNH (không phải số dư phép); shift giờ làm KHÔNG
+  // còn là rule (đọc từ bảng shifts) nên không đưa vào policy-like.
+  const isPolicyLike = /(quy dinh|quy che|noi quy|chinh sach|bao truoc|ban kinh|han nop|han gui|nop truoc)/.test(t);
   const mentionsLeaveFund = /phep/.test(t) || /(ngay nghi|nghi con|con nghi|so ngay nghi)/.test(t);
   const asksCount = /(bao nhieu|con may|may ngay|con lai|so du|con khong|het phep|con bao nhieu)/.test(t);
   const isBalance =
@@ -304,7 +306,7 @@ export function parseCommand(raw: string): ParsedCommand {
     return withMonth('POLICY');
   if (/(da cham cong|cham cong chua|check.?in chua|vao lam chua|trang thai cham cong|hom nay.*(cham cong|vao lam))/.test(t))
     return withMonth('MY_STATUS');
-  if (/(ca (cua )?(toi|em|minh)|ca lam (cua )?(toi|em|minh)|ca hom nay|lich lam hom nay|hom nay.*ca lam)/.test(t))
+  if (/(ca (cua )?(toi|em|minh)|ca lam (cua )?(toi|em|minh)|ca hom nay|lich lam hom nay|hom nay.*ca lam|gio (lam|lam viec|vao ca|tan ca|vao|tan))/.test(t))
     return withMonth('MY_SHIFT');
   if (/(bang cong|lich cong|timesheet|may cong|tong cong|so cong|di lam may ngay|vang may ngay|cham cong thang)/.test(t))
     return withMonth('MY_TIMESHEET');
@@ -332,7 +334,11 @@ export function parseCommand(raw: string): ParsedCommand {
   if (asksLeaveRule) return withMonth('POLICY');
 
   // 3) Tạo đơn nghỉ phép
-  const isLeave = /(tao don|xin nghi|lam don|gui don|tao yeu cau|dang ky nghi|xin phep|nghi phep|nghi om|nghi bu|nghi le|nghi khong luong|nghi thai san|nghi vo sinh|hieu hi|tang gia|nghi hom nay|nghi ngay|nghi sang|nghi chieu|nghi nua ngay|nghi that|don nghi)/.test(t);
+  // "nghĩ" (suy nghĩ) và "nghỉ" (nghỉ ngơi) trùng nhau sau khi bỏ dấu; dùng chữ GỐC để
+  // không biến câu tán gẫu ("tôi nghĩ…") thành đơn nghỉ. Chỉ nhận khi không phải "nghĩ".
+  const rawLower = text.toLowerCase();
+  const thinkNotRest = rawLower.includes('nghĩ') && !rawLower.includes('nghỉ');
+  const isLeave = !thinkNotRest && /(tao don|xin nghi|lam don|gui don|tao yeu cau|dang ky nghi|xin phep|nghi phep|nghi om|nghi bu|nghi le|nghi khong luong|nghi thai san|nghi vo sinh|hieu hi|tang gia|nghi hom nay|nghi ngay|nghi sang|nghi chieu|nghi nua ngay|nghi that|don nghi)/.test(t);
   if (isLeave) {
     return { intent: 'LEAVE', raw: text, leave: parseLeave(text) };
   }

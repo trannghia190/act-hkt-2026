@@ -90,7 +90,7 @@ public class AssistantRuleMatcher {
 
         // 6) Nghỉ phép chung (cách cộng phép, hạn nộp) — chỉ khi chưa khớp gì đặc thù.
         if (rules.isEmpty() && codes.isEmpty()
-                && has(t, "quy dinh nghi|noi quy|quy che|cong phep|han nop don|nghi phep|phep nam|nghi")) {
+                && has(t, "quy dinh nghi|noi quy|quy che|cong phep|han nop don|nghi phep|phep nam")) {
             rules.add("leave_type_defaults");
             rules.add("leave_accrual");
             rules.add("leave_request");
