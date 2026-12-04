@@ -100,6 +100,11 @@ public class AssistantToolService {
                 noParams,
                 (uid, a) -> listLeaveTypes());
 
+        tool("rules_summary",
+                "Tổng hợp TOÀN BỘ quy định/quy chế đang áp dụng (14 rule) — dùng khi người dùng hỏi tổng hợp/liệt kê quy định.",
+                noParams,
+                (uid, a) -> policyService.listAll());
+
         Map<String, Map<String, Object>> policyProps = new LinkedHashMap<>();
         policyProps.put("query", stringProp("Câu hỏi quy định/quy chế, VD: 'quy định nghỉ ốm', 'bán kính chấm công'."));
         tool("policy",

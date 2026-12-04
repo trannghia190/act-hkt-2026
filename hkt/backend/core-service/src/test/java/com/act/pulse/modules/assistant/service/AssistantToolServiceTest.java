@@ -30,15 +30,15 @@ class AssistantToolServiceTest {
             new ObjectMapper());
 
     @Test
-    void exposesEightReadOnlyTools() {
+    void exposesNineReadOnlyTools() {
         service.init();
         List<Map<String, Object>> tools = service.openAiTools();
-        assertEquals(8, tools.size());
+        assertEquals(9, tools.size());
         List<String> names = tools.stream()
                 .map(t -> String.valueOf(((Map<?, ?>) t.get("function")).get("name")))
                 .toList();
         assertTrue(names.containsAll(List.of("my_balance", "my_quota", "my_requests", "my_timesheet",
-                "my_shift", "today_status", "leave_types", "policy")));
+                "my_shift", "today_status", "leave_types", "policy", "rules_summary")));
     }
 
     @Test

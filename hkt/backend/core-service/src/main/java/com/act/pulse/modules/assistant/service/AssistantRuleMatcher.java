@@ -30,10 +30,28 @@ public class AssistantRuleMatcher {
 
     private static final List<String> LEAVE_RULE_KEYS = List.of("leave_type_defaults", "leave_request");
 
+    /** Toàn bộ 14 rule đang sống — dùng cho câu "tổng hợp/liệt kê toàn bộ quy định". */
+    public static final List<String> ALL_RULE_KEYS = List.of(
+            "late_early", "makeup", "wfh", "hr_approval", "approval_flow",
+            "attendance_security", "payroll_period",
+            "leave_type_defaults", "leave_request", "leave_accrual",
+            "leave_seniority", "leave_position_bonus", "leave_carryover",
+            "notification");
+
     public Match match(String query) {
         String t = normalize(query);
         if (t.isEmpty()) {
             return new Match(List.of(), List.of());
+        }
+
+        // "tổng hợp / liệt kê / tất cả … quy định" → trả nhiều rule để tổng hợp, không bị
+        // nhánh chủ đề hẹp nuốt mất. Riêng "chấm công" → nhóm rule chấm công & kỳ công.
+        if (has(t, "tong hop|liet ke|tat ca|toan bo") && has(t, "quy dinh|quy che|noi quy")) {
+            if (has(t, "cham cong")) {
+                return new Match(List.of("attendance_security", "payroll_period", "late_early", "makeup"),
+                        List.of());
+            }
+            return new Match(ALL_RULE_KEYS, List.of());
         }
 
         Set<String> rules = new LinkedHashSet<>();

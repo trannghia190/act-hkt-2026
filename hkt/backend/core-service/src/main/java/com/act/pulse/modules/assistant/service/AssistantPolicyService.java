@@ -85,6 +85,25 @@ public class AssistantPolicyService {
         return out;
     }
 
+    /** Toàn bộ rule đang sống đã render — cho câu "tổng hợp/liệt kê quy định" và tool LLM. */
+    public Map<String, Object> listAll() {
+        List<Map<String, Object>> rules = new ArrayList<>();
+        for (String key : AssistantRuleMatcher.ALL_RULE_KEYS) {
+            ruleRepository.findByRuleKey(key).ifPresent(rule -> {
+                AssistantRuleRenderer.RenderedRule rr = renderer.render(rule);
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("ruleKey", key);
+                m.put("title", rr.title());
+                m.put("answer", rr.answer());
+                rules.add(m);
+            });
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", rules.size());
+        out.put("rules", rules);
+        return out;
+    }
+
     private Map<String, Object> leaveTypeItem(LeaveType lt) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("code", lt.getCode());

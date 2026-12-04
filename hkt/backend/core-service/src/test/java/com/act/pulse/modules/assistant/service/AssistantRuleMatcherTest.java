@@ -2,6 +2,8 @@ package com.act.pulse.modules.assistant.service;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +55,19 @@ class AssistantRuleMatcherTest {
         AssistantRuleMatcher.Match m = matcher.match("quy định nghỉ phép");
         assertTrue(m.matched());
         assertTrue(m.ruleKeys().contains("leave_type_defaults"), "phải khớp nhóm nghỉ phép: " + m.ruleKeys());
+    }
+
+    @Test
+    void aggregatePolicyQuestionReturnsMultipleAttendanceRules() {
+        AssistantRuleMatcher.Match m = matcher.match("tổng hợp các quy định về chấm công");
+        assertTrue(m.ruleKeys().containsAll(List.of("attendance_security", "payroll_period", "late_early", "makeup")),
+                "phải trả nhóm rule chấm công: " + m.ruleKeys());
+    }
+
+    @Test
+    void aggregateAllPolicyQuestionReturnsAllRules() {
+        AssistantRuleMatcher.Match m = matcher.match("liệt kê toàn bộ quy định của công ty");
+        assertTrue(m.ruleKeys().size() >= 10, "phải trả toàn bộ rule: " + m.ruleKeys());
     }
 
     @Test

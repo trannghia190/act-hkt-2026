@@ -58,12 +58,14 @@ public class AssistantAgentService {
         if (!cfg.usable() || q.isEmpty() || q.length() > 500) {
             out.put("answer", null);
             out.put("toolsUsed", List.of());
+            out.put("reason", cfg.usable() ? "INVALID_INPUT" : "LLM_NOT_CONFIGURED");
             return out;
         }
         if (userId != null && !llmService.allow(userId)) {
             log.warn("Agent rate limit hit for user {}", userId);
             out.put("answer", null);
             out.put("toolsUsed", List.of());
+            out.put("reason", "RATE_LIMITED");
             return out;
         }
 
@@ -81,9 +83,12 @@ public class AssistantAgentService {
                 ToolChatResult r = llmService.chatWithTools(cfg, messages, tools);
                 if (r.toolCalls().isEmpty()) {
                     String answer = clean(r.content());
-                    if (!answer.isEmpty() && numbersGrounded(answer, q, toolData)) {
+                    // Chỉ nhận khi LLM đã thực sự dùng tool và không bịa số — câu trả lời
+                    // từ kiến thức chung (không tool) không được dùng để tránh sai dữ liệu.
+                    if (!used.isEmpty() && !answer.isEmpty() && numbersGrounded(answer, q, toolData)) {
                         out.put("answer", answer);
                         out.put("toolsUsed", List.copyOf(used));
+                        out.put("reason", "OK");
                         return out;
                     }
                     break;
@@ -107,6 +112,7 @@ public class AssistantAgentService {
 
         out.put("answer", null);
         out.put("toolsUsed", List.copyOf(used));
+        out.put("reason", used.isEmpty() ? "NO_TOOL_USED" : "LLM_EMPTY_OR_UNGROUNDED");
         return out;
     }
 

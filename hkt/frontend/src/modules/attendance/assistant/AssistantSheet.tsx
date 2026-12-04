@@ -749,6 +749,8 @@ export const AssistantSheet: React.FC = () => {
           deliver({ text: answer, label: 'Tổng hợp' });
           return true;
         }
+        // Ghi lý do để chẩn đoán (LLM_NOT_CONFIGURED / NO_TOOL_USED / RATE_LIMITED…).
+        if (d?.reason) console.debug('[assistant] agent không trả lời:', d.reason, toolsUsed);
       } catch {
         /* rơi về luồng intent cũ */
       }
@@ -806,6 +808,26 @@ export const AssistantSheet: React.FC = () => {
         const reads = plan.filter((p) => p.intent && p.intent !== 'OUT_OF_SCOPE').slice(0, 4);
         if (reads.length === 0) {
           if (res.ok && plan.some((p) => p.intent === 'OUT_OF_SCOPE')) {
+            // LLM có thể phân loại nhầm là ngoài phạm vi → thử tra quy chế trực tiếp trước khi từ chối.
+            try {
+              const pr = await fetch('/api/v1/assistant/policy', {
+                method: 'POST',
+                headers: authHeaders(),
+                body: JSON.stringify({ text }),
+              });
+              const pj = await pr.json().catch(() => ({}));
+              const pd = pj?.data;
+              if (pr.ok && pd?.matched && typeof pd.answer === 'string' && pd.answer.trim()) {
+                deliver({
+                  text: pd.answer.trim(),
+                  link: { href: '/attendance/policy-doc', label: 'Mở trang Quy chế' },
+                  label: 'Quy chế',
+                });
+                return;
+              }
+            } catch {
+              /* bỏ qua, hiện câu từ chối */
+            }
             const msg =
               'Mình chỉ hỗ trợ việc nghỉ phép và tra cứu của công ty thôi (phép còn lại, WFH, đi muộn, hạn mức, quy chế, bảng công, lịch nhóm…). Bạn thử lại nhé.';
             push('assistant', msg);
